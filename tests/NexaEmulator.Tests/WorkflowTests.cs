@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using NexaEmulator.Configuration;
+using NexaEmulator.Runtime;
+using NexaEmulator.Tags;
+using NexaEmulator.Workflows;
+using NexaFramework.Workflow.Runtime;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    public class WorkflowTests
+    {
+        private static string[] SampleWorkflows() =>
+            Directory.GetFiles(TestSupport.Sample("workflows", "EQ01_PLC"), "*.workflow").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+
+        [Fact]
+        public void Sample_workflows_compile_and_use_existing_tags()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            Assert.Equal(3, SampleWorkflows().Length);
+            foreach (var path in SampleWorkflows())
+            {
+                var model = WorkflowModel.Load(path);
+                var (compiled, errors) = model.Compile();
+                Assert.True(compiled != null, Path.GetFileName(path) + ": " + string.Join(" / ", errors));
+                Assert.Empty(model.CheckTags(catalog));
+            }
+        }
+
+        [Fact]
+        public void Model_round_trips_through_the_workflow_codec()
+        {
+            var original = WorkflowModel.Load(TestSupport.Sample("workflows", "EQ01_PLC", "lot-start-reply.workflow"));
+            Assert.Equal(TriggerKind.Write, original.Trigger.Kind);
+            Assert.Equal("EQ01_LOT_START_REQ", original.Trigger.Tag);
+            Assert.Equal(7, original.Nodes.Count);
+            Assert.Equal(8, original.Edges.Count);
+            Assert.All(original.Nodes, n => Assert.True(n.X > 0, n.Id + ": 위치가 없는 파일은 자동 배치한다"));
+
+            var path = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N") + ".workflow");
+            try
+            {
+                original.Nodes[0].X = 111;
+                original.Nodes[0].Label = "수량 확인";
+                original.Save(path);
+                var copy = WorkflowModel.Load(path);
+
+                Assert.Equal(original.Name, copy.Name);
+                Assert.Equal(original.Trigger.Describe(), copy.Trigger.Describe());
+                Assert.Equal(original.Nodes.Select(n => n.Id + ":" + n.TypeId + ":" + n.Summary()), copy.Nodes.Select(n => n.Id + ":" + n.TypeId + ":" + n.Summary()));
+                Assert.Equal(original.Edges.Select(e => e.ToString()), copy.Edges.Select(e => e.ToString()));
+                Assert.Equal(111, copy.Nodes[0].X);
+                Assert.Equal("수량 확인", copy.Nodes[0].Label);
+                Assert.Contains("수량 확인", File.ReadAllText(path)); // 한글을 \uXXXX로 바꾸지 않는다
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void New_model_built_in_code_compiles_and_rejects_bad_input()
+        {
+            var model = new WorkflowModel("w", "테스트");
+            var write = model.AddNode(EmulatorNodeTypes.Find("plc.write")!, 0, 0);
+            var wait = model.AddNode(EmulatorNodeTypes.Find("plc.wait")!, 200, 0);
+            Assert.Equal("5000", wait.GetText("timeoutMs"));
+            Assert.Equal("eq", wait.GetText("op"));
+            write.SetText(write.Type!.Properties.Single(p => p.Name == "tag"), "EQ01_STATUS");
+            write.SetText(write.Type!.Properties.Single(p => p.Name == "value"), "1");
+            foreach (var (name, text) in new[] { ("tag", "EQ01_STATUS"), ("item", "MODE"), ("value", "1") })
+                wait.SetText(wait.Type!.Properties.Single(p => p.Name == name), text);
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), write.Id, "out", wait.Id));
+
+            var (compiled, errors) = model.Compile();
+            Assert.True(compiled != null, string.Join(" / ", errors));
+
+            Assert.Throws<FormatException>(() => wait.SetText(wait.Type!.Properties.Single(p => p.Name == "timeoutMs"), "-1"));
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), write.Id, "nope", wait.Id));
+            Assert.Null(model.Compile().Workflow);
+
+            model.RemoveNode(wait.Id);
+            Assert.Empty(model.Edges);
+        }
+
+        [Theory]
+        [InlineData("1", "eq", "1", true)]
+        [InlineData("1.0", "eq", "1", true)]
+        [InlineData("5", "gt", "0", true)]
+        [InlineData("0", "gt", "0", false)]
+        [InlineData("0x10", "eq", "16", true)]
+        [InlineData("LOT1", "eq", "LOT1", true)]
+        [InlineData("LOT1", "!=", "LOT2", true)]
+        public void Condition_compares_numbers_and_text(string actual, string op, string expected, bool result)
+        {
+            Assert.Equal(result, Condition.Evaluate(actual, op, expected));
+        }
+
+        /// <summary>
+        /// 흉내 클라이언트가 MC 프레임으로 LOT 시작을 요청하면, 샘플 워크플로우가 응답하고 클라이언트가 요청을 내리면 응답도 내린다.
+        /// 시작 트리거(초기값)와 간격 트리거(ALIVE 토글)도 같이 돈다.
+        /// </summary>
+        [Fact]
+        public async Task Sample_handshake_answers_client_over_mc_frames()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.json"));
+            settings.Devices[0].Port = 0;
+            var events = new List<RunEvent>();
+            await using var host = await EmulatorHost.StartAsync(settings, engine => engine.Progress += (s, e) => { lock (events) events.Add(e); });
+
+            var runtime = Assert.Single(host.Devices);
+            Assert.Null(runtime.Error);
+            var device = runtime.Device!;
+            Assert.Equal(3, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
+
+            // 시작 트리거: 초기값
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1" && device.ReadItem("EQ01_SIGNAL", "READY") == "1",
+                "시작 워크플로우가 MODE와 READY를 쓴다");
+            Assert.Equal("255E-1", device.ReadItem("EQ01_PROCESS_DATA", "TEMPERATURE"));
+
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+
+            // 간격 트리거: ALIVE가 1초마다 바뀐다(W1000 비트 0).
+            var first = (await client.ReadWordsAsync(McTestClient.W, 0x1000, 1))[0] & 1;
+            await TestSupport.EventuallyAsync(async () => (await client.ReadWordsAsync(McTestClient.W, 0x1000, 1))[0] & 1, v => v != first,
+                "ALIVE 비트가 바뀐다", 3000);
+
+            // 1) 정상 수량: RESULT=1, REPLY=1
+            var request = new List<ushort> { 1 };
+            request.AddRange(ItemCodec.Encode(ItemRepresentation.A, "LOT-0001", 10));
+            request.Add(25);
+            await client.WriteWordsAsync(McTestClient.D, 2000, request.ToArray());
+            await TestSupport.EventuallyAsync(() => client.ReadWordsAsync(McTestClient.D, 2100, 2), r => r[0] == 1 && r[1] == 1, "REPLY=1, RESULT=1");
+
+            // 클라이언트가 REQ를 내리면 응답도 0,0
+            await client.WriteWordsAsync(McTestClient.D, 2000, 0);
+            await TestSupport.EventuallyAsync(() => client.ReadWordsAsync(McTestClient.D, 2100, 2), r => r[0] == 0 && r[1] == 0, "REPLY=0, RESULT=0");
+
+            // 2) 수량 0: RESULT=2
+            await client.WriteWordsAsync(McTestClient.D, 2011, 0);
+            await client.WriteWordsAsync(McTestClient.D, 2000, 1);
+            await TestSupport.EventuallyAsync(() => client.ReadWordsAsync(McTestClient.D, 2100, 2), r => r[0] == 1 && r[1] == 2, "REPLY=1, RESULT=2");
+            await client.WriteWordsAsync(McTestClient.D, 2000, 0);
+            await TestSupport.EventuallyAsync(() => client.ReadWordsAsync(McTestClient.D, 2100, 2), r => r[0] == 0, "REPLY=0");
+
+            await TestSupport.EventuallyAsync(() =>
+            {
+                lock (events)
+                    return events.Count(e => e.WorkflowId == "lot-start-reply" && e.Kind == RunEventKind.RunFinished && e.Status == WorkflowRunStatus.Succeeded.ToString()) == 2;
+            }, "LOT 워크플로우가 두 번 성공한다");
+
+            List<RunEvent> lot;
+            lock (events) lot = events.Where(e => e.WorkflowId == "lot-start-reply").ToList();
+            Assert.Contains(lot, e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "check1" && e.Status == "true");
+            Assert.Contains(lot, e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "check1" && e.Status == "false");
+            Assert.Contains(lot, e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "wait_req_off" && e.Status == "matched");
+        }
+
+        [Fact]
+        public async Task Trigger_ignores_emulator_writes_unless_any_source_and_skips_while_running()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var model = new WorkflowModel("slow", "느린 응답")
+                {
+                    Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = "EQ01_STATUS", Item = "MODE", Op = "eq", Value = "7" },
+                };
+                var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
+                delay.SetText(delay.Type!.Properties[0], "300");
+                model.Save(Path.Combine(folder, "slow.workflow"));
+
+                using var engine = new WorkflowEngine(device, folder);
+                var events = new List<RunEvent>();
+                engine.Progress += (s, e) => { lock (events) events.Add(e); };
+                engine.Reload();
+                engine.Start();
+
+                device.WriteItem("EQ01_STATUS", "MODE", "7"); // 에뮬레이터 자신의 쓰기: 기본 트리거는 무시
+                await Task.Delay(100);
+                lock (events) Assert.Empty(events);
+
+                using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 0);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 7); // 거짓 → 참: 실행
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 0);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 7); // 실행 중: 건너뜀
+                await TestSupport.EventuallyAsync(() => { lock (events) return events.Any(e => e.Kind == RunEventKind.RunFinished); }, "실행이 끝난다");
+
+                lock (events)
+                {
+                    Assert.Equal(1, events.Count(e => e.Kind == RunEventKind.RunStarted));
+                    Assert.Contains(events, e => e.Kind == RunEventKind.Notice && e.Message.Contains("앞 실행"));
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+    }
+}

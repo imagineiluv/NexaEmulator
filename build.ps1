@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-  NexaLogic.Emulator를 복원·빌드·테스트하고 .\dist에 실행 파일을 모은다.
+  NexaEmulator를 복원·빌드·테스트하고 .\dist에 실행 파일을 모은다.
 
 .DESCRIPTION
-  .NET Framework 4.8 프로그램이다. Windows 10(1903 이상)·11에는 이미 있으므로 .\dist를 복사해 NexaLogic.Emulator.exe를 실행하면 된다.
+  .NET Framework 4.8 프로그램이다. Windows 10(1903 이상)·11에는 이미 있으므로 .\dist를 복사해 NexaEmulator.exe를 실행하면 된다.
 
   빌드에는 Visual Studio 2019 16.8 이상(또는 2022, Build Tools)의 MSBuild와 .NET Framework 4.8 Targeting Pack이 필요하다.
   프로젝트는 classic csproj라 .NET SDK는 필요 없다. NuGet 패키지는 사내 미러에서 받는다(README의 목록).
@@ -66,12 +66,12 @@ if ($NoAudit) { $common += '-p:NuGetAudit=false' }
 # VS 2019 컴파일러는 Microsoft.Net.Compilers.Toolset 3.11.0 패키지에서 온다(NuGet 원본에 있어야 한다).
 if ($Vs2019Check) { $common += '-p:Vs2019Compiler=true' }
 
-Invoke-Tool $MSBuild (@('NexaLogic.Emulator.sln', '-t:Restore') + $common)
+Invoke-Tool $MSBuild (@('NexaEmulator.sln', '-t:Restore') + $common)
 # Rebuild: 모든 파일을 다시 컴파일해야 -Vs2019Check가 전부를 검사한다.
-Invoke-Tool $MSBuild (@('NexaLogic.Emulator.sln', '-t:Rebuild', '-maxCpuCount') + $common)
+Invoke-Tool $MSBuild (@('NexaEmulator.sln', '-t:Rebuild', '-maxCpuCount') + $common)
 
 if (-not $SkipTests) {
-    $testDll = "tests\NexaLogic.Emulator.Tests\bin\$Configuration\NexaLogic.Emulator.Tests.dll"
+    $testDll = "tests\NexaEmulator.Tests\bin\$Configuration\NexaEmulator.Tests.dll"
     $vstest = Find-VsFile 'Common7\IDE\Extensions\TestPlatform\vstest.console.exe'
     if ($vstest) {
         $vstestArgs = @($testDll, '/logger:console;verbosity=minimal')
@@ -86,15 +86,15 @@ if (-not $SkipTests) {
     }
 }
 
-# 프로그램(NexaLogic.Emulator.exe), 설정 파일, 함께 쓰는 DLL, 예제.
+# 프로그램(NexaEmulator.exe), 설정 파일, 함께 쓰는 DLL, 예제.
 if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 New-Item -ItemType Directory -Force $Output | Out-Null
-Get-ChildItem "src\NexaLogic.Emulator.Desktop\bin\$Configuration" -File | Where-Object {
+Get-ChildItem "src\NexaEmulator.Desktop\bin\$Configuration" -File | Where-Object {
     $_.Extension -in @('.exe', '.dll', '.config') -or ($_.Extension -eq '.pdb' -and $_.BaseName -match '^NexaLogic\.')
 } | Copy-Item -Destination $Output -Force
-Copy-Item "src\NexaLogic.Emulator.Desktop\bin\$Configuration\samples" (Join-Path $Output 'samples') -Recurse -Force
+Copy-Item "src\NexaEmulator.Desktop\bin\$Configuration\samples" (Join-Path $Output 'samples') -Recurse -Force
 
 Write-Host ''
-Write-Host "완료: $((Resolve-Path $Output).Path)\NexaLogic.Emulator.exe" -ForegroundColor Green
+Write-Host "완료: $((Resolve-Path $Output).Path)\NexaEmulator.exe" -ForegroundColor Green
 Write-Host '  그 폴더를 대상 PC(Windows 10/11)에 복사해 실행한다. 설치할 것은 없다.'
-Write-Host '  설정 파일은 실행할 때 고르거나 명령줄 인자로 준다(예: NexaLogic.Emulator.exe samples\emulator.json).'
+Write-Host '  설정 파일은 실행할 때 고르거나 명령줄 인자로 준다(예: NexaEmulator.exe samples\emulator.json).'

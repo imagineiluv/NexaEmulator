@@ -1,6 +1,6 @@
-# NexaLogic.Emulator
+# Nexa에뮬레이터 (NexaEmulator)
 
-설비 PLC 에뮬레이터다. 실제 설비 PLC 대신 이 프로그램을 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E 바이너리).
+설비 PLC 에뮬레이터다. 이전 이름은 NexaLogic.Emulator다. 실제 설비 PLC 대신 이 프로그램을 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E 바이너리).
 
 - **태그**는 클라이언트가 쓰는 파일에서 읽는다:
   - `bin\IODRIVER\IOConfig.json`: 태그 이름(IOName)과 블록.
@@ -26,7 +26,7 @@
 
 **빌드하는 방법:**
 
-- Visual Studio에서 `NexaLogic.Emulator.sln`을 열고 빌드한다. 시작 프로젝트는 `NexaLogic.Emulator.Desktop`이다.
+- Visual Studio에서 `NexaEmulator.sln`을 열고 빌드한다. 시작 프로젝트는 `NexaEmulator.Desktop`이다.
 - 또는 PowerShell에서:
 
   ```powershell
@@ -39,7 +39,7 @@
 
 ## 실행
 
-`dist\NexaLogic.Emulator.exe`를 실행한다. 설정 파일은 다음 순서로 찾는다.
+`dist\NexaEmulator.exe`를 실행한다. 설정 파일은 다음 순서로 찾는다.
 
 1. 명령줄 인자.
 2. 마지막으로 연 파일.
@@ -180,9 +180,9 @@
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/NexaLogic.Emulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
-| `src/NexaLogic.Emulator.Desktop` | WPF 화면(`NexaLogic.Emulator.exe`) |
-| `tests/NexaLogic.Emulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
+| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
+| `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`) |
+| `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
 | `samples` | 가짜 예제: emulator.json, MAP, IOConfig, 워크플로우 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
 

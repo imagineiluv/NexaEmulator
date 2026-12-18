@@ -32,7 +32,7 @@
 
 - 워크플로우 정의(canonical v2) 읽기·쓰기, 컴파일, 실행.
 - 다시 만들기(.NET SDK 10.0.4xx, NexaFramework 작업 폴더에서): `NexaFramework.Workflow` 프로젝트를 `dotnet pack -c Release`로 묶고, `.nupkg`에서 `lib/net48/NexaFramework.Workflow.dll`만 꺼낸다.
-- net48에서 필요한 패키지는 `src/NexaLogic.Emulator.Core/NexaLogic.Emulator.Core.csproj`에 같은 버전으로 적었다:
+- net48에서 필요한 패키지는 `src/NexaEmulator.Core/NexaEmulator.Core.csproj`에 같은 버전으로 적었다:
   - Microsoft.Bcl.AsyncInterfaces
   - System.Collections.Immutable
   - System.Diagnostics.DiagnosticSource
