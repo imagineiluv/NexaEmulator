@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  가짜 예제다. 실제 클라이언트 MAP 파일이 아니다.
+  형식은 클라이언트 PLC 드라이버의 MAP 검사기로 확인했다(오류 0).
+  - Block은 ItemGroupCollection의 ItemGroup을 이름으로 가리킨다.
+  - HeadDevice: W B X Y SB SW는 16진, D M L R ZR은 10진.
+  - Offset·Points는 10진. 워드 장치의 비트는 Offset="워드:비트", Points="워드:비트".
+    BINARY 통신에서 클라이언트 PLC 드라이버는 BIT 항목을 Points의 앞 숫자만큼 읽으므로 한 비트는 "1:1"로 적었다
+    ("0:1"은 검사는 지나가지만 클라이언트에서 빈 값으로 읽히고 쓰기는 오류가 난다).
+  - 비트 장치(B) 항목은 Representation="BIT"여야 한다.
+-->
+<PLCDriver>
+  <ItemGroupCollection>
+    <ItemGroup Name="IG_EQ_STATUS">
+      <Item Name="ALIVE" Offset="0:0" Points="1:1" Representation="BIT" />
+      <Item Name="RUN" Offset="0:1" Points="1:1" Representation="BIT" />
+      <Item Name="MODE" Offset="1" Points="1" Representation="I" />
+      <Item Name="ALARM_CODE" Offset="2" Points="1" Representation="I" />
+    </ItemGroup>
+    <ItemGroup Name="IG_LOT_START_REQ">
+      <Item Name="REQ" Offset="0" Points="1" Representation="I" />
+      <Item Name="LOT_ID" Offset="1" Points="10" Representation="A" />
+      <Item Name="QTY" Offset="11" Points="1" Representation="I" />
+    </ItemGroup>
+    <ItemGroup Name="IG_LOT_START_REPLY">
+      <Item Name="REPLY" Offset="0" Points="1" Representation="I" />
+      <Item Name="RESULT" Offset="1" Points="1" Representation="I" />
+    </ItemGroup>
+    <ItemGroup Name="IG_EQ_SIGNAL">
+      <Item Name="READY" Offset="0" Points="1" Representation="BIT" />
+      <Item Name="BUSY" Offset="1" Points="1" Representation="BIT" />
+      <Item Name="COMPLETE" Offset="2" Points="1" Representation="BIT" />
+    </ItemGroup>
+    <ItemGroup Name="IG_PROCESS_DATA">
+      <Item Name="TEMPERATURE" Offset="0" Points="2" Representation="EXP" />
+      <Item Name="COUNT" Offset="2" Points="2" Representation="I" />
+      <Item Name="PRESSURE" Offset="4" Points="1" Representation="I" Multiplier="0.1" />
+    </ItemGroup>
+  </ItemGroupCollection>
+  <BlockMap>
+    <Block Name="EQ_STATUS" DeviceCode="W" HeadDevice="1000" Points="4">
+      <ItemGroup Name="IG_EQ_STATUS" />
+    </Block>
+    <Block Name="LOT_START_REQ" DeviceCode="D" HeadDevice="2000" Points="12">
+      <ItemGroup Name="IG_LOT_START_REQ" />
+    </Block>
+    <Block Name="LOT_START_REPLY" DeviceCode="D" HeadDevice="2100" Points="2">
+      <ItemGroup Name="IG_LOT_START_REPLY" />
+    </Block>
+    <Block Name="EQ_SIGNAL" DeviceCode="B" HeadDevice="1A0" Points="16">
+      <ItemGroup Name="IG_EQ_SIGNAL" />
+    </Block>
+    <Block Name="PROCESS_DATA" DeviceCode="ZR" HeadDevice="100" Points="5">
+      <ItemGroup Name="IG_PROCESS_DATA" />
+    </Block>
+  </BlockMap>
+  <DataGathering>
+    <Scan />
+    <OnDemand />
+    <LinkTest />
+  </DataGathering>
+  <Transaction>
+    <Receive />
+    <Send />
+  </Transaction>
+</PLCDriver>

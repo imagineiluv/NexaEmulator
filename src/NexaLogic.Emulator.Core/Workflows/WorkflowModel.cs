@@ -1,0 +1,370 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using NexaFramework.Workflow.Compilation;
+using NexaFramework.Workflow.Definitions;
+using NexaLogic.Emulator.Tags;
+
+namespace NexaLogic.Emulator.Workflows
+{
+    /// <summary>편집할 수 있는 노드 하나.</summary>
+    public sealed class NodeModel
+    {
+        public NodeModel(string id, string typeId)
+        {
+            Id = id;
+            TypeId = typeId;
+        }
+
+        public string Id { get; set; }
+
+        public string TypeId { get; set; }
+
+        public string? Label { get; set; }
+
+        public double X { get; set; }
+
+        public double Y { get; set; }
+
+        public WorkflowJoinPolicy JoinPolicy { get; set; } = WorkflowJoinPolicy.All;
+
+        public Dictionary<string, JsonElement> Properties { get; } = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+
+        /// <summary>모르는 노드 형식의 포트(파일에 적힌 대로 되돌려 쓴다).</summary>
+        internal List<WorkflowPortDefinition> OriginalPorts { get; } = new List<WorkflowPortDefinition>();
+
+        internal IReadOnlyDictionary<string, JsonElement> Extensions { get; set; } = JsonValues.Empty;
+
+        public NodeTypeInfo? Type => EmulatorNodeTypes.Find(TypeId);
+
+        public IReadOnlyList<string> OutputPorts =>
+            Type?.OutputPorts ?? OriginalPorts.Where(p => p.Direction == PortDirection.Output).Select(p => p.Id).ToList();
+
+        public string GetText(string name) => Properties.TryGetValue(name, out var value) ? Condition.ToText(value) : string.Empty;
+
+        /// <summary>편집 칸의 글자를 속성 값으로 넣는다. 비어 있으면 속성을 뺀다.</summary>
+        public void SetText(NodePropertyInfo property, string? text)
+        {
+            if (property is null) throw new ArgumentNullException(nameof(property));
+            var value = (text ?? string.Empty).Trim();
+            if (value.Length == 0)
+            {
+                Properties.Remove(property.Name);
+                return;
+            }
+
+            switch (property.Kind)
+            {
+                case NodePropertyKind.Integer:
+                    if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) || number < 0)
+                        throw new FormatException(property.DisplayName + "은 0 이상의 정수여야 한다: '" + text + "'");
+                    Properties[property.Name] = JsonValues.Number(number);
+                    break;
+                case NodePropertyKind.Operator:
+                    Properties[property.Name] = JsonValues.String(Condition.Normalize(value));
+                    break;
+                default:
+                    Properties[property.Name] = JsonValues.String(text ?? string.Empty);
+                    break;
+            }
+        }
+
+        /// <summary>캔버스에 보일 짧은 설명.</summary>
+        public string Summary()
+        {
+            switch (TypeId)
+            {
+                case "plc.write":
+                    var item = GetText("item");
+                    return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item) + " ← " + GetText("value");
+                case "plc.wait":
+                    return GetText("tag") + "." + GetText("item") + " " + Condition.Describe(GetText("op")) + " " + GetText("value") +
+                           " (" + GetText("timeoutMs") + "ms)";
+                case "plc.check":
+                    return GetText("tag") + "." + GetText("item") + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + " ?";
+                case "delay":
+                    return GetText("ms") + "ms";
+                case "log":
+                    return GetText("message");
+                default:
+                    return string.Join(", ", Properties.Select(p => p.Key + "=" + Condition.ToText(p.Value)));
+            }
+        }
+    }
+
+    /// <summary>편집할 수 있는 연결 하나. 출력 포트에서 다음 노드의 입력("in")으로.</summary>
+    public sealed class EdgeModel
+    {
+        public EdgeModel(string id, string fromNode, string fromPort, string toNode, string toPort = EmulatorNodeTypes.InputPort)
+        {
+            Id = id;
+            FromNode = fromNode;
+            FromPort = fromPort;
+            ToNode = toNode;
+            ToPort = toPort;
+        }
+
+        public string Id { get; set; }
+
+        public string FromNode { get; set; }
+
+        public string FromPort { get; set; }
+
+        public string ToNode { get; set; }
+
+        public string ToPort { get; set; }
+
+        public override string ToString() => FromNode + "." + FromPort + " → " + ToNode;
+    }
+
+    /// <summary>
+    /// 워크플로우 파일(NexaFramework.Workflow canonical v2)을 편집하기 쉽게 펼친 것.
+    /// 파일로 쓸 때는 NexaFramework.Workflow의 코덱을 거친다.
+    /// </summary>
+    public sealed class WorkflowModel
+    {
+        private IReadOnlyDictionary<string, JsonElement> _definitionExtensions = JsonValues.Empty;
+        private IReadOnlyDictionary<string, JsonElement> _metadataExtensions = JsonValues.Empty;
+        private IReadOnlyDictionary<string, JsonElement> _graphExtensions = JsonValues.Empty;
+        private IReadOnlyDictionary<string, JsonElement> _editorExtensions = JsonValues.Empty;
+
+        public WorkflowModel(string id, string name)
+        {
+            Id = id;
+            Name = name;
+        }
+
+        public string Id { get; set; }
+
+        public string Name { get; set; }
+
+        public string? Description { get; set; }
+
+        public TriggerSpec Trigger { get; set; } = new TriggerSpec();
+
+        public List<NodeModel> Nodes { get; } = new List<NodeModel>();
+
+        public List<EdgeModel> Edges { get; } = new List<EdgeModel>();
+
+        public NodeModel? FindNode(string id) => Nodes.FirstOrDefault(n => n.Id == id);
+
+        public static WorkflowModel Load(string path)
+        {
+            var read = new WorkflowDocumentCodec().Read(File.ReadAllBytes(path));
+            if (!read.IsSuccess || read.Definition is null)
+                throw new InvalidDataException(Path.GetFileName(path) + "을 읽지 못했다: " +
+                                               string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)));
+            return FromDefinition(read.Definition);
+        }
+
+        public void Save(string path)
+        {
+            var written = new WorkflowDocumentCodec().Write(ToDefinition());
+            if (!written.IsSuccess)
+                throw new InvalidDataException("워크플로우를 파일로 바꾸지 못했다: " +
+                                               string.Join(" / ", written.Diagnostics.Select(d => d.Code + " " + d.Message)));
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+            // 코덱 출력은 한 줄이고 한글을 \uXXXX로 적는다. git 비교와 사람이 읽기 쉽게 들여쓰고 한글을 그대로 둔다(내용은 같다).
+            using var document = JsonDocument.Parse(written.Utf8Json);
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+            {
+                document.WriteTo(writer);
+            }
+
+            File.WriteAllBytes(path, stream.ToArray());
+        }
+
+        public static WorkflowModel FromDefinition(WorkflowDefinition definition)
+        {
+            if (definition is null) throw new ArgumentNullException(nameof(definition));
+            var metadata = definition.Metadata;
+            var model = new WorkflowModel(metadata?.Id ?? "workflow", metadata?.Name ?? metadata?.Id ?? "workflow")
+            {
+                Description = metadata?.Description,
+                Trigger = TriggerSpec.FromExtensions(metadata?.Extensions),
+                _definitionExtensions = definition.Extensions ?? JsonValues.Empty,
+                _metadataExtensions = metadata?.Extensions ?? JsonValues.Empty,
+                _graphExtensions = definition.Graph?.Extensions ?? JsonValues.Empty,
+                _editorExtensions = definition.Editor?.Extensions ?? JsonValues.Empty,
+            };
+
+            foreach (var node in definition.Graph?.Nodes ?? Array.Empty<WorkflowNodeDefinition>())
+            {
+                var item = new NodeModel(node.Id, node.TypeId) { JoinPolicy = node.JoinPolicy, Extensions = node.Extensions ?? JsonValues.Empty };
+                foreach (var property in node.Properties ?? JsonValues.Empty) item.Properties[property.Key] = property.Value.Clone();
+                item.OriginalPorts.AddRange(node.Ports ?? Array.Empty<WorkflowPortDefinition>());
+                if (definition.Editor?.Nodes != null && definition.Editor.Nodes.TryGetValue(node.Id, out var editor) && editor != null)
+                {
+                    item.Label = editor.Label;
+                    if (editor.Position != null)
+                    {
+                        item.X = editor.Position.X;
+                        item.Y = editor.Position.Y;
+                    }
+                }
+
+                model.Nodes.Add(item);
+            }
+
+            foreach (var edge in definition.Graph?.Edges ?? Array.Empty<WorkflowEdgeDefinition>())
+                model.Edges.Add(new EdgeModel(edge.Id, edge.From.NodeId, edge.From.PortId, edge.To.NodeId, edge.To.PortId));
+
+            if (model.Nodes.Count > 0 && model.Nodes.All(n => n.X == 0 && n.Y == 0)) model.Layout();
+            return model;
+        }
+
+        public WorkflowDefinition ToDefinition()
+        {
+            var nodes = Nodes.Select(n => new WorkflowNodeDefinition(
+                n.Id,
+                n.TypeId,
+                Ports(n),
+                new Dictionary<string, JsonElement>(n.Properties, StringComparer.Ordinal),
+                n.JoinPolicy,
+                n.Extensions)).ToList();
+            var edges = Edges.Select(e => new WorkflowEdgeDefinition(
+                e.Id,
+                new WorkflowEndpoint(e.FromNode, e.FromPort, JsonValues.Empty),
+                new WorkflowEndpoint(e.ToNode, e.ToPort, JsonValues.Empty),
+                JsonValues.Empty)).ToList();
+
+            var editorNodes = Nodes.ToDictionary(
+                n => n.Id,
+                n => new WorkflowNodeEditorMetadata(new WorkflowEditorPosition(Math.Round(n.X), Math.Round(n.Y)),
+                    string.IsNullOrWhiteSpace(n.Label) ? null : n.Label, null, JsonValues.Empty),
+                StringComparer.Ordinal);
+
+            return new WorkflowDefinition(
+                new WorkflowGraphDefinition(nodes, edges, _graphExtensions),
+                new WorkflowMetadata(Id, Name, string.IsNullOrWhiteSpace(Description) ? null : Description, null, Trigger.ToExtensions(_metadataExtensions)),
+                new WorkflowEditorMetadata(editorNodes, new Dictionary<string, WorkflowEdgeEditorMetadata>(StringComparer.Ordinal), _editorExtensions),
+                _definitionExtensions);
+        }
+
+        /// <summary>NexaFramework.Workflow 컴파일러로 검사한다. 실패하면 Workflow는 null이고 Errors에 이유가 있다.</summary>
+        public (CompiledWorkflow? Workflow, IReadOnlyList<string> Errors) Compile()
+        {
+            var errors = new List<string>();
+            var trigger = Trigger.Problem();
+            if (trigger != null) errors.Add(trigger);
+
+            WorkflowCompilationResult result;
+            try
+            {
+                result = new WorkflowCompiler().Compile(ToDefinition(), EmulatorNodeTypes.Catalog);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                errors.Add(ex.Message);
+                return (null, errors);
+            }
+
+            if (!result.IsSuccess)
+                errors.AddRange(result.Diagnostics.Select(d => d.Code + ": " + d.Message + (d.NodeId is null ? string.Empty : " (" + d.NodeId + ")")));
+            return (errors.Count == 0 ? result.Workflow : null, errors);
+        }
+
+        /// <summary>태그·항목 이름이 장치에 있는지. 없는 것을 글로 돌려준다(실행은 막지 않는다).</summary>
+        public IReadOnlyList<string> CheckTags(TagCatalog catalog)
+        {
+            var problems = new List<string>();
+            void Check(string where, string tag, string item)
+            {
+                if (tag.Length == 0) return;
+                var block = catalog.FindBlock(tag);
+                if (block is null) problems.Add(where + ": 태그(블록) '" + tag + "'가 없다.");
+                else if (item.Length > 0 && block.FindItem(item) is null) problems.Add(where + ": 블록 " + block.Name + "에 항목 '" + item + "'가 없다.");
+            }
+
+            if (Trigger.Kind == TriggerKind.Write) Check("트리거", Trigger.Tag ?? string.Empty, Trigger.Item ?? string.Empty);
+            foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("plc.", StringComparison.Ordinal)))
+                Check("노드 " + node.Id, node.GetText("tag"), node.GetText("item"));
+            return problems;
+        }
+
+        public string NewNodeId(string typeId)
+        {
+            var prefix = typeId.Contains(".") ? typeId.Substring(typeId.LastIndexOf('.') + 1) : typeId;
+            for (var i = 1; ; i++)
+            {
+                var id = prefix + i.ToString(CultureInfo.InvariantCulture);
+                if (FindNode(id) is null) return id;
+            }
+        }
+
+        public string NewEdgeId()
+        {
+            for (var i = 1; ; i++)
+            {
+                var id = "e" + i.ToString(CultureInfo.InvariantCulture);
+                if (Edges.All(e => e.Id != id)) return id;
+            }
+        }
+
+        /// <summary>새 노드를 기본 속성 값으로 만든다.</summary>
+        public NodeModel AddNode(NodeTypeInfo type, double x, double y)
+        {
+            var node = new NodeModel(NewNodeId(type.TypeId), type.TypeId) { X = x, Y = y };
+            foreach (var property in type.Properties.Where(p => p.DefaultValue != null)) node.SetText(property, property.DefaultValue);
+            Nodes.Add(node);
+            return node;
+        }
+
+        public void RemoveNode(string id)
+        {
+            Nodes.RemoveAll(n => n.Id == id);
+            Edges.RemoveAll(e => e.FromNode == id || e.ToNode == id);
+        }
+
+        /// <summary>위치가 없으면 연결 깊이에 따라 왼쪽에서 오른쪽으로 놓는다.</summary>
+        public void Layout()
+        {
+            var depth = Nodes.ToDictionary(n => n.Id, _ => 0, StringComparer.Ordinal);
+            for (var pass = 0; pass < Nodes.Count; pass++)
+            {
+                var changed = false;
+                foreach (var edge in Edges)
+                {
+                    if (!depth.TryGetValue(edge.FromNode, out var from) || !depth.ContainsKey(edge.ToNode)) continue;
+                    if (depth[edge.ToNode] < from + 1)
+                    {
+                        depth[edge.ToNode] = from + 1;
+                        changed = true;
+                    }
+                }
+
+                if (!changed) break;
+            }
+
+            foreach (var column in Nodes.GroupBy(n => depth[n.Id]))
+            {
+                var row = 0;
+                foreach (var node in column)
+                {
+                    node.X = 30 + column.Key * 230;
+                    node.Y = 30 + row * 120;
+                    row++;
+                }
+            }
+        }
+
+        private static IReadOnlyList<WorkflowPortDefinition> Ports(NodeModel node)
+        {
+            var type = node.Type;
+            if (type is null) return node.OriginalPorts;
+            var ports = new List<WorkflowPortDefinition>
+            {
+                new WorkflowPortDefinition(EmulatorNodeTypes.InputPort, PortDirection.Input, null, JsonValues.Empty),
+            };
+            ports.AddRange(type.OutputPorts.Select(p => new WorkflowPortDefinition(p, PortDirection.Output, null, JsonValues.Empty)));
+            return ports;
+        }
+    }
+}

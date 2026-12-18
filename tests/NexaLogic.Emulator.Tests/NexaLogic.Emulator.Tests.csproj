@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F04}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <RootNamespace>NexaLogic.Emulator.Tests</RootNamespace>
+    <AssemblyName>NexaLogic.Emulator.Tests</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <!-- 시험 라이브러리도 System.Text.Json 등의 바인딩 리디렉션을 담은 .dll.config를 받는다. -->
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <!-- 시험이 NexaLogic·NexaFramework 형식을 직접 쓴다. -->
+    <Reference Include="NexaLogic.Plc.Simulator">
+      <HintPath>$(NexaLibDir)NexaLogic\NexaLogic.Plc.Simulator.dll</HintPath>
+    </Reference>
+    <Reference Include="NexaFramework.Workflow">
+      <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NexaLogic.Emulator.Core\NexaLogic.Emulator.Core.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F01}</Project>
+      <Name>NexaLogic.Emulator.Core</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Visual Studio 2019 테스트 탐색기에서도 도는 버전. -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="16.11.0" />
+    <PackageReference Include="xunit" Version="2.4.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.4.5" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\SharedAssemblyInfo.cs">
+      <Link>Properties\SharedAssemblyInfo.cs</Link>
+    </Compile>
+    <Compile Include="DeviceTests.cs" />
+    <Compile Include="ProjectFileTests.cs" />
+    <Compile Include="TagTests.cs" />
+    <Compile Include="TestSupport.cs" />
+    <Compile Include="WorkflowTests.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

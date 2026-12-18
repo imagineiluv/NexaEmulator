@@ -1,0 +1,31 @@
+<Project>
+  <!--
+    예전 형식(non-SDK) 프로젝트, .NET Framework 4.8 + C# 9.
+    Visual Studio 2019(16.8 이상)가 .NET SDK 없이 열고 빌드한다. 필요한 것: ".NET 데스크톱 개발" 워크로드(.NET Framework 4.8
+    대상 팩)와 NuGet 복원(PackageReference).
+    SDK 형식(<Project Sdk="Microsoft.NET.Sdk">)으로 바꾸지 않는다. VS 2019는 .NET 6 이상 SDK를 못 써서 그런 프로젝트를 언로드한다.
+    새 .cs 파일은 그 프로젝트의 .csproj에 적어야 컴파일된다(VS에서 추가하면 자동으로 적힌다). ProjectFileTests가 빠진 파일을 잡는다.
+    C# 10 이상 문법(파일 범위 네임스페이스, 원시 문자열, 컬렉션 식, 기본 생성자)을 쓰지 않는다. build.ps1 -Vs2019Check가 잡는다.
+  -->
+  <PropertyGroup>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <Deterministic>true</Deterministic>
+    <FileAlignment>512</FileAlignment>
+    <WarningLevel>4</WarningLevel>
+    <ErrorReport>prompt</ErrorReport>
+    <Prefer32Bit>false</Prefer32Bit>
+    <!-- System.Text.Json 등은 .NET Framework에서 바인딩 리디렉션이 필요하다. 빌드가 .config에 적는다. -->
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <!-- 이 생성기는 VS 2019보다 새 컴파일러가 필요하고, 여기서는 쓰지 않는다. -->
+    <DisableSystemTextJsonSourceGenerator>true</DisableSystemTextJsonSourceGenerator>
+    <!-- NexaLogic·NexaFramework DLL을 둔 폴더(lib\README.md 참고). -->
+    <NexaLibDir>$(MSBuildThisFileDirectory)lib\</NexaLibDir>
+  </PropertyGroup>
+
+  <!-- -p:Vs2019Compiler=true: Visual Studio 2019 16.11의 C# 컴파일러(Roslyn 3.11)로 컴파일한다. -->
+  <ItemGroup Condition="'$(Vs2019Compiler)' == 'true'">
+    <PackageReference Include="Microsoft.Net.Compilers.Toolset" Version="3.11.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

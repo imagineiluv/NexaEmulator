@@ -1,0 +1,6 @@
+# 줄 끝은 저장소에 LF로 두고, Windows에서 받으면 CRLF가 된다. .sln과 .ps1은 GitHub ZIP으로 받아도 CRLF다.
+* text=auto
+*.sln text eol=crlf
+*.ps1 text eol=crlf
+*.dll binary
+*.png binary

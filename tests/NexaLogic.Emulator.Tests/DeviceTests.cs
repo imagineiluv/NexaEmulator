@@ -1,0 +1,142 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
+using NexaLogic.Emulator.Runtime;
+using NexaLogic.Emulator.Tags;
+using NexaLogic.Plc.Simulator;
+using Xunit;
+
+namespace NexaLogic.Emulator.Tests
+{
+    /// <summary>장치가 MAP 항목 단위 읽기·쓰기를 MC 회선 값과 맞게 하는지, 클라이언트 쓰기를 블록 알림으로 주는지.</summary>
+    public class DeviceTests
+    {
+        private static TagCatalog SampleCatalog() =>
+            TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+
+        private static async Task<PlcDevice> StartAsync()
+        {
+            var device = new PlcDevice("EQ01_PLC", IPAddress.Loopback, 0, SampleCatalog());
+            await device.StartAsync();
+            return device;
+        }
+
+        [Fact]
+        public async Task Host_writes_reach_the_wire_in_plc_layout()
+        {
+            await using var device = await StartAsync();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+
+            device.WriteItem("EQ01_PROCESS_DATA", "TEMPERATURE", "255E-1");
+            device.WriteItem("EQ01_PROCESS_DATA", "COUNT", "70000");
+            device.WriteItem("EQ01_PROCESS_DATA", "PRESSURE", "12.3"); // Multiplier 0.1: PLC에는 123
+            Assert.Equal(new ushort[] { 0x00FF, 0xFFFF, 0x1170, 0x0001, 123 }, await client.ReadWordsAsync(McTestClient.ZR, 100, 5));
+            Assert.Equal("255E-1,70000,12.3", device.ReadBlock(device.RequireBlock("PROCESS_DATA")));
+
+            device.WriteItem("EQ01_STATUS", "RUN", "1");
+            device.WriteItem("EQ01_STATUS", "MODE", "3");
+            Assert.Equal(new ushort[] { 0x0002, 3 }, await client.ReadWordsAsync(McTestClient.W, 0x1000, 2));
+
+            // B(비트 장치)를 워드 단위로 읽으면 16점이 한 워드, 앞 번호가 아래 비트.
+            device.WriteItem("EQ01_SIGNAL", "BUSY", "1");
+            device.WriteItem("EQ01_SIGNAL", "COMPLETE", "1");
+            Assert.Equal(new ushort[] { 0x0006 }, await client.ReadWordsAsync(McTestClient.B, 0x1A0, 1));
+        }
+
+        [Fact]
+        public async Task Bit_item_write_keeps_the_other_bits_of_the_word()
+        {
+            await using var device = await StartAsync();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            await client.WriteWordsAsync(McTestClient.W, 0x1000, 0xFF00);
+
+            device.WriteItem("EQ01_STATUS", "ALIVE", "1");
+            Assert.Equal(new ushort[] { 0xFF01 }, await client.ReadWordsAsync(McTestClient.W, 0x1000, 1));
+            device.WriteItem("EQ01_STATUS", "ALIVE", "0");
+            Assert.Equal(new ushort[] { 0xFF00 }, await client.ReadWordsAsync(McTestClient.W, 0x1000, 1));
+        }
+
+        [Fact]
+        public async Task Word_bit_items_span_words_and_bit_device_items_span_points()
+        {
+            var map = PlcMapReader.Parse(
+                "<PLCDriver><BlockMap>" +
+                "<Block Name='WB' DeviceCode='W' HeadDevice='100' Points='2'>" +
+                "<Item Name='HI' Offset='0:16' Points='1:1' Representation='BIT' />" +
+                "<Item Name='NIB' Offset='0:14' Points='4:4' Representation='BIT' /></Block>" +
+                "<Block Name='BB' DeviceCode='B' HeadDevice='200' Points='16'>" +
+                "<Item Name='P0' Offset='0' Points='1' Representation='BIT' />" +
+                "<Item Name='P1_3' Offset='1' Points='3' Representation='BIT' /></Block>" +
+                "</BlockMap></PLCDriver>");
+            await using var device = new PlcDevice("T", IPAddress.Loopback, 0, new TagCatalog(map.Blocks, new IoTag[0]));
+            await device.StartAsync();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+
+            // NIB는 W100의 비트 14·15와 W101의 비트 0·1(앞 비트가 앞 글자).
+            device.WriteItem("WB", "NIB", "1011");
+            Assert.Equal(new ushort[] { 0x4000, 0x0003 }, await client.ReadWordsAsync(McTestClient.W, 0x100, 2));
+            Assert.Equal("1", device.ReadItem("WB", "HI")); // "0:16" = W101의 비트 0
+            await client.WriteWordsAsync(McTestClient.W, 0x100, 0x8000, 0x0002);
+            Assert.Equal("0101", device.ReadItem("WB", "NIB"));
+            Assert.Equal("0,0101", device.ReadBlock(device.RequireBlock("WB")));
+
+            // 비트 장치: 클라이언트 PLC 드라이버에 B200..B203 = 1,0,1,1을 주면 P0=1, P1_3=011로 읽혔다.
+            device.WriteBlock(device.RequireBlock("BB"), "1,011");
+            Assert.Equal(new ushort[] { 0x000D }, await client.ReadWordsAsync(McTestClient.B, 0x200, 1));
+            Assert.Equal("1,011", device.ReadBlock(device.RequireBlock("BB")));
+            Assert.Throws<System.FormatException>(() => device.WriteItem("BB", "P1_3", "1"));
+        }
+
+        [Fact]
+        public async Task Client_writes_are_read_back_per_item_and_notified_per_block()
+        {
+            await using var device = await StartAsync();
+            var written = new List<BlockWrittenEventArgs>();
+            device.BlockWritten += (s, e) => { lock (written) written.Add(e); };
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+
+            // 클라이언트가 LOT_START_REQ 블록 전체를 한 번에 쓴다: REQ=1, LOT_ID="LOT-0001", QTY=25.
+            var block = new List<ushort> { 1 };
+            block.AddRange(ItemCodec.Encode(ItemRepresentation.A, "LOT-0001", 10));
+            block.Add(25);
+            await client.WriteWordsAsync(McTestClient.D, 2000, block.ToArray());
+
+            Assert.Equal("1", device.ReadItem("EQ01_LOT_START_REQ", "REQ"));
+            Assert.Equal("LOT-0001", device.ReadItem("EQ01_LOT_START_REQ", "LOT_ID"));
+            Assert.Equal("25", device.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+            Assert.Equal("1,LOT-0001,25", device.ReadBlock(device.RequireBlock("LOT_START_REQ")));
+
+            var single = Assert.Single(written);
+            Assert.Equal("LOT_START_REQ", single.Block.Name);
+            Assert.Equal(McWriteSource.Client, single.Source);
+
+            // 옆 블록(D2100)에 쓰면 LOT_START_REQ는 알리지 않는다.
+            written.Clear();
+            device.WriteItem("EQ01_LOT_START_REPLY", "REPLY", "1");
+            Assert.Equal(new[] { "LOT_START_REPLY" }, written.Select(w => w.Block.Name));
+            Assert.Equal(McWriteSource.Host, written[0].Source);
+        }
+
+        [Fact]
+        public async Task Block_write_uses_comma_separated_values_like_client()
+        {
+            await using var device = await StartAsync();
+            var reply = device.RequireBlock("EQ01_LOT_START_REPLY");
+
+            device.WriteBlock(reply, "1,2");
+            Assert.Equal("1,2", device.ReadBlock(reply));
+            Assert.Throws<System.FormatException>(() => device.WriteBlock(reply, "1,2,3"));
+        }
+
+        [Fact]
+        public async Task Unknown_tag_or_item_is_reported_by_name()
+        {
+            await using var device = await StartAsync();
+            var tag = Assert.Throws<KeyNotFoundException>(() => device.ReadItem("NOPE", "X"));
+            Assert.Contains("NOPE", tag.Message);
+            var item = Assert.Throws<KeyNotFoundException>(() => device.ReadItem("EQ01_STATUS", "NOPE"));
+            Assert.Contains("EQ_STATUS", item.Message);
+        }
+    }
+}

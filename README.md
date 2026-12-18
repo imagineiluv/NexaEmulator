@@ -1,0 +1,189 @@
+# NexaLogic.Emulator
+
+설비 PLC 에뮬레이터다. 실제 설비 PLC 대신 이 프로그램을 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E 바이너리).
+
+- **태그**는 클라이언트가 쓰는 파일에서 읽는다:
+  - `bin\IODRIVER\IOConfig.json`: 태그 이름(IOName)과 블록.
+  - MAP XML: 블록의 장치 주소와 항목.
+- **설비 동작**은 NexaFramework.Workflow 워크플로우로 만든다. 예를 들어 클라이언트가 요청 비트를 올리면 응답을 쓰고, ALIVE 비트를 1초마다 뒤집는다.
+- **장치 목록**(어떤 PLC를 어느 포트에 띄울지)은 사람이 `emulator.json`에 적는다. EqInfo.txt는 읽지 않는다.
+- **범위:** 설비 쪽 PLC만 흉내 낸다. MC 서버는 NexaLogic의 `NexaLogic.Plc.Simulator`를 그대로 쓴다(`lib\`).
+
+## 빌드(Visual Studio 2019, 폐쇄망)
+
+이 레포만 받아서 빌드한다. 하위 모듈은 없다. NexaLogic·NexaFramework는 빌드한 DLL을 `lib\`에 넣어 두었다. 출처와 해시는 [lib/README.md](lib/README.md)에 있다.
+
+**필요한 것:**
+
+- Visual Studio 2019 16.8 이상(2022도 된다)의 ".NET 데스크톱 개발" 워크로드. .NET Framework 4.8 Targeting Pack이 들어 있다.
+- NuGet 미러에서 받을 패키지:
+
+  | 프로젝트 | 패키지 |
+  | --- | --- |
+  | Core | System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions(버전은 Core 프로젝트 파일) |
+  | Tests | xunit 2.4.2, xunit.runner.visualstudio 2.4.5, Microsoft.NET.Test.Sdk 16.11.0 |
+  | `-Vs2019Check`일 때만 | Microsoft.Net.Compilers.Toolset 3.11.0 |
+
+**빌드하는 방법:**
+
+- Visual Studio에서 `NexaLogic.Emulator.sln`을 열고 빌드한다. 시작 프로젝트는 `NexaLogic.Emulator.Desktop`이다.
+- 또는 PowerShell에서:
+
+  ```powershell
+  .\build.ps1                # 복원, 빌드, 테스트, .\dist로 복사
+  .\build.ps1 -SkipTests
+  .\build.ps1 -Vs2019Check   # VS 2019 컴파일러(Roslyn 3.11)로 빌드해 C# 10 이상 문법을 잡는다
+  ```
+
+**프로젝트 규칙:** 프로젝트는 classic csproj, .NET Framework 4.8, C# 9이다. SDK 형식으로 바꾸면 VS 2019가 프로젝트를 언로드한다. 새 `.cs` 파일은 `.csproj`에 적어야 컴파일된다. `ProjectFileTests`가 빠진 파일을 잡는다.
+
+## 실행
+
+`dist\NexaLogic.Emulator.exe`를 실행한다. 설정 파일은 다음 순서로 찾는다.
+
+1. 명령줄 인자.
+2. 마지막으로 연 파일.
+3. 실행 폴더의 `emulator.json`.
+4. 실행 폴더의 `samples\emulator.json`.
+
+화면 위의 "설정 열기…"로 다른 파일을 고를 수도 있다.
+
+```jsonc
+// emulator.json. 상대 경로는 이 파일이 있는 폴더 기준이다.
+{
+  "devices": [
+    {
+      "name": "EQ01_PLC",
+      "listenAddress": "0.0.0.0",     // 다른 PC(클라이언트)에서 붙으려면 0.0.0.0, 이 PC 안에서만 쓰면 127.0.0.1
+      "port": 5000,                   // 클라이언트 PLC 드라이버 설정의 포트와 같게
+      "mapFile": "EQ01_PLC_MAP.xml",  // 클라이언트가 쓰는 MAP 파일
+      "ioConfigFile": "IOConfig.json",  // 클라이언트의 bin\IODRIVER\IOConfig.json을 그대로 가리켜도 된다
+      "ioDriverName": "EQ01_PLC",     // IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
+      "workflowFolder": "workflows/EQ01_PLC"
+    }
+  ]
+}
+```
+
+클라이언트 쪽에서는 PLC 드라이버 설정의 IP 주소와 포트를 에뮬레이터 PC로 바꾼다. 에뮬레이터는 네트워크 번호와 국번을 가리지 않고 받는다.
+
+**화면:**
+
+- **워크플로우:** 장치의 워크플로우 목록과 편집기. 노드를 놓고 잇고, 노드·연결·트리거 속성을 고친다. 실행 중인 노드는 색으로 보인다.
+- **진행:** 실행 기록. 시작, 노드 시작·끝, 결과, 쓴 값이 보인다. 간격 트리거 실행은 숨길 수 있다.
+- **태그:** MAP 블록·항목의 지금 값. 값을 고치면 장치에 쓴다. MAP·IOConfig를 읽으며 생긴 경고도 여기에 나온다.
+- **통신:** 클라이언트 접속·끊김과 클라이언트가 쓴 주소·값.
+
+## 워크플로우
+
+워크플로우는 장치의 `workflowFolder`에 있는 `*.workflow` 파일(NexaFramework.Workflow canonical v2 JSON) 하나에 하나씩 들어 있다. 화면에서 만들고 저장하면 된다.
+
+**트리거** (`metadata.extensions["nexa.plcemu"].trigger`):
+
+| on | 뜻 | 속성 |
+| --- | --- | --- |
+| `startup` | 장치가 시작할 때 한 번 | |
+| `write` | 클라이언트가 블록에 쓰고, 그 항목 값이 조건에 맞을 때 | `tag`, `item`, `op`, `value`, `source`(`client` 기본: 클라이언트가 쓴 것만, `any`: 에뮬레이터가 쓴 것도) |
+| `interval` | 정한 간격마다 | `intervalMs`(50 이상) |
+| `manual` | 화면에서 실행할 때만 | |
+
+같은 워크플로우가 실행 중이면 다음 트리거는 건너뛴다.
+
+**노드:**
+
+| typeId | 하는 일 | 속성 |
+| --- | --- | --- |
+| `plc.write` | 항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 쓴다(클라이언트와 같은 모양). | `tag`, `item`, `value` |
+| `plc.check` | 값을 한 번 보고 `true`/`false` 포트로 나간다. | `tag`, `item`, `op`, `value` |
+| `plc.wait` | 값이 조건에 맞을 때까지 기다린다. 시간이 지나면 `timeout` 포트로 나간다. | `tag`, `item`, `op`, `value`, `timeoutMs` |
+| `delay` | 정한 시간만큼 기다린다. | `ms` |
+| `log` | 진행 기록에 글을 남긴다. | `message` |
+
+- `tag`는 IOConfig의 IOName이나 MAP의 블록 이름이다.
+- `op`는 `eq` `ne` `gt` `ge` `lt` `le` 중 하나다. 두 값이 모두 숫자로 읽히면 숫자로 비교하고(`12345E-2` = 123.45), 아니면 글자로 비교한다(`eq`, `ne`만 된다).
+- 예제는 `samples\workflows\EQ01_PLC`에 있다: 시작 초기값, ALIVE 토글, LOT 시작 요청 응답.
+
+## MAP 형식(클라이언트 PLC 드라이버로 확인)
+
+```xml
+<PLCDriver>
+  <ItemGroupCollection>
+    <ItemGroup Name="IG_EQ_STATUS">
+      <Item Name="ALIVE" Offset="0:0" Points="1:1" Representation="BIT" />
+      <Item Name="MODE" Offset="1" Points="1" Representation="I" />
+    </ItemGroup>
+  </ItemGroupCollection>
+  <BlockMap>
+    <Block Name="EQ_STATUS" DeviceCode="W" HeadDevice="1000" Points="4">
+      <ItemGroup Name="IG_EQ_STATUS" />
+    </Block>
+  </BlockMap>
+  <DataGathering><Scan /><OnDemand /><LinkTest /></DataGathering>
+  <Transaction><Receive /><Send /></Transaction>
+</PLCDriver>
+```
+
+**블록과 항목:**
+
+- Block은 ItemGroup을 이름으로 가리킨다. 여러 개를 가리킬 수 있고, Block 안에 Item을 바로 적어도 된다. 한 블록 안에서 항목 이름은 겹치면 안 된다.
+- HeadDevice는 W·B·X·Y·SB·SW면 16진, D·M·L·R·ZR이면 10진이다. D에 `1A0`을 적으면 MAP 검사가 오류를 낸다.
+- Offset과 Points는 10진이다.
+- 워드 장치의 비트는 `Offset="워드:비트"`로 적는다. 비트 쪽도 10진이라 `0:10`은 첫 워드의 비트 10이고, `0:16`은 둘째 워드의 비트 0이다. `0.A`나 `0:A`는 틀린 표기다.
+- 비트 장치(B 등)의 항목은 `Representation="BIT"`여야 한다. Points는 점 수다.
+
+**값 모양:** 클라이언트가 드라이버에서 받는 글자와 같게 보이고 받는다.
+
+| Representation | 워드 → 글자 | 예 |
+| --- | --- | --- |
+| I / SI | 정수, 1~2워드(아래 워드 먼저). Multiplier가 있으면 곱한 값 | `1170 0001` → `70000`, `007B`(×0.1) → `12.3` |
+| DBL / SDBL | 2워드: `워드0.워드1`, 1워드: `아래바이트.위바이트`(SDBL은 정수 쪽만 부호) | `1170 0001` → `4464.1` |
+| EXP | 워드0 가수, 워드1 지수(지수가 양수면 `E+`) | `3039 FFFE` → `12345E-2` |
+| A | 워드마다 2글자, 아래 바이트가 앞 글자 | `4241 4443` → `ABCD` |
+| H / B | 16진 4글자 / 2진 16글자, 뒤 워드부터 | `ABCD` → `ABCD` |
+| BIT | 점마다 한 글자, 앞 점이 앞 글자 | B2A1..B2A3 = 0,1,1 → `011` |
+
+**값을 쓸 때의 규칙:**
+
+- DBL·SDBL의 소수 쪽은 클라이언트 PLC 드라이버처럼 뒤의 0을 떼고 정수로 읽는다. `4464.1`, `4464.10`, `4464.0001`은 모두 워드1 = 1이 된다. 소수 쪽은 4자리(1워드면 2자리)까지다.
+- EXP는 `가수E지수`로 쓴다. 에뮬레이터 화면에서는 `25.5`처럼 보통 수도 받아 `255E-1`로 쓴다.
+
+## 클라이언트 PLC 드라이버에서 확인한 주의점
+
+클라이언트 PLC 드라이버를 이 에뮬레이터에 붙여 확인했다. 에뮬레이터는 MC 규격대로 동작하므로 아래 동작은 실제 PLC에서도 같다고 본다.
+
+- **`Points="0:1"`인 워드 비트 항목은 BINARY 통신에서 빈 값으로 읽힌다.** 쓰면 "Check points of value" 오류가 난다.
+  - 원인: 클라이언트 PLC 드라이버는 비트 개수를 Points의 비트 쪽으로 잡지만, BIT 값을 만들 때는 앞 숫자(워드 쪽)를 쓴다.
+  - `Points="1:1"`(여러 비트면 `"n:n"`)로 적으면 읽기와 쓰기가 모두 맞았다.
+  - 클라이언트 PLC 드라이버의 MAP 검사기는 `0:1` 형식을 권하므로, 실제 클라이언트 MAP이 어떤지 확인이 필요하다.
+  - 에뮬레이터는 `0:1`을 1비트로 다루고 태그 탭에 경고를 낸다.
+- **비트 장치 블록을 3점 이상 쓰면 바이트 순서가 뒤집혀 온다.** 예를 들어 B300 16점 블록에 `1,101`을 쓰면 B30D~B30F가 켜진다. 에뮬레이터는 받은 프레임대로 적는다.
+- **A 항목:** 클라이언트 PLC 드라이버는 남는 자리를 NUL로 채워 쓰고, 읽을 때 NUL을 공백으로 바꾼다. 그래서 클라이언트에서는 `LOT-0001` 뒤에 공백이 붙는다. 에뮬레이터 화면과 워크플로우 비교에서는 뒤 공백을 뗀다.
+- **워드 단위 BIT 항목**(`Offset="1" Points="1" Representation="BIT"`)은 읽기(아래 바이트의 비트 4)와 쓰기(`0x1000`)가 서로 맞지 않는다. 비트는 `워드:비트`로 적는다.
+- 비트 항목은 화면에서 MELSEC 표기(`W1000.1`)로 보인다.
+
+## 확인한 것과 남은 것
+
+**확인했다:**
+
+- 클라이언트 PLC 드라이버가 에뮬레이터에 접속했고, 예제 MAP 5블록을 모두 읽었다.
+- 클라이언트 PLC 드라이버의 LOT 시작 요청 쓰기가 예제 워크플로우 응답(RESULT=1, REPLY=1, 5초 뒤 해제)으로 이어졌다.
+- 값 모양은 위 표와 같다(테스트 `TagTests`, `DeviceTests`).
+- 예제 MAP은 MAP 검사에서 오류 0이다.
+
+**남았다:**
+
+- 실제 클라이언트의 MAP 파일과 IOConfig.json으로 확인하지 않았다(레포에는 가짜 예제만 둔다). 워드 비트 Points 형식(`0:1`이냐 `1:1`이냐)을 거기서 봐야 한다.
+- 클라이언트 프로그램 전체를 붙여 보지는 않았다. 드라이버 DLL만 붙였다.
+- 다중 블록 명령(0406/1406)은 에뮬레이터가 받지만, 이번 시험에서 클라이언트 PLC 드라이버는 단일 블록 명령(0401/1401)만 보냈다.
+
+## 레포 구조
+
+| 경로 | 내용 |
+| --- | --- |
+| `src/NexaLogic.Emulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
+| `src/NexaLogic.Emulator.Desktop` | WPF 화면(`NexaLogic.Emulator.exe`) |
+| `tests/NexaLogic.Emulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
+| `samples` | 가짜 예제: emulator.json, MAP, IOConfig, 워크플로우 |
+| `lib` | NexaLogic·NexaFramework DLL과 출처 |
+
+실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.

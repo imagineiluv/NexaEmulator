@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    예전 형식 프로젝트에서는 SatelliteResourceLanguages가 듣지 않아 패키지의 언어별 리소스 폴더(cs, de, ..., ko, ...)가 복사된다.
+    출력 폴더를 가볍게 하려고 뺀다.
+  -->
+  <Target Name="NexaEmulatorRemoveSatelliteAssemblies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(ReferenceCopyLocalPaths.DestinationSubDirectory)' != '' and $([System.String]::Copy('%(ReferenceCopyLocalPaths.Filename)').EndsWith('.resources'))" />
+    </ItemGroup>
+  </Target>
+</Project>

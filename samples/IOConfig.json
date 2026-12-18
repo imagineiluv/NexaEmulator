@@ -1,0 +1,39 @@
+{
+  "IOS": [
+    {
+      "groupkey": "EQ01",
+      "iodata": [
+        {
+          "IOName": "EQ01_STATUS",
+          "IOProperty": { "dataType": "string", "readOnly": true, "initValue": "", "comment": "가짜 예제: 설비 상태", "enable": true,
+            "indriver": { "name": "EQ01_PLC", "args": [ "EQ_STATUS" ] } }
+        },
+        {
+          "IOName": "EQ01_LOT_START_REQ",
+          "IOProperty": { "dataType": "string", "readOnly": false, "initValue": "0,,0", "comment": "가짜 예제: 클라이언트가 쓰는 LOT 시작 요청", "enable": true,
+            "outdriver": { "name": "EQ01_PLC", "args": [ "LOT_START_REQ" ] } }
+        },
+        {
+          "IOName": "EQ01_LOT_START_REPLY",
+          "IOProperty": { "dataType": "string", "readOnly": true, "initValue": "", "comment": "가짜 예제: 설비가 쓰는 응답", "enable": true,
+            "indriver": { "name": "EQ01_PLC", "args": [ "LOT_START_REPLY" ] } }
+        },
+        {
+          "IOName": "EQ01_SIGNAL",
+          "IOProperty": { "dataType": "string", "readOnly": true, "initValue": "", "comment": "가짜 예제: 설비 신호(B)", "enable": true,
+            "indriver": { "name": "EQ01_PLC", "args": [ "EQ_SIGNAL" ] } }
+        },
+        {
+          "IOName": "EQ01_PROCESS_DATA",
+          "IOProperty": { "dataType": "string", "readOnly": true, "initValue": "", "comment": "가짜 예제: 공정 데이터(ZR)", "enable": true,
+            "indriver": { "name": "EQ01_PLC", "args": [ "PROCESS_DATA" ] } }
+        },
+        {
+          "IOName": "EQ02_STATUS",
+          "IOProperty": { "dataType": "string", "readOnly": true, "initValue": "", "comment": "가짜 예제: 다른 드라이버라 EQ01_PLC 장치는 읽지 않는다", "enable": true,
+            "indriver": { "name": "EQ02_PLC", "args": [ "EQ_STATUS" ] } }
+        }
+      ]
+    }
+  ]
+}
