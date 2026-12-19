@@ -57,6 +57,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
+    <Page Include="Controls\NoticeBar.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -93,7 +97,11 @@
       <DependentUpon>SettingsWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="AccessibleName.cs" />
+    <Compile Include="Controls\NoticeBar.xaml.cs">
+      <DependentUpon>NoticeBar.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\WorkflowCanvas.cs" />
+    <Compile Include="FieldError.cs" />
     <Compile Include="FolderPicker.cs" />
     <Compile Include="ThemeManager.cs" />
     <Compile Include="ViewModels\Rows.cs" />

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
@@ -254,6 +255,7 @@ namespace NexaEmulator.Desktop.ViewModels
     public sealed class PropertyRow : ObservableObject
     {
         private string _value;
+        private string? _error;
 
         public PropertyRow(NodePropertyInfo info, string value)
         {
@@ -290,12 +292,56 @@ namespace NexaEmulator.Desktop.ViewModels
             set => Set(ref _value, value ?? string.Empty);
         }
 
+        /// <summary>형식 오류(입력 칸 아래에 빨갛게 보인다). 없으면 null.</summary>
+        public string? Error
+        {
+            get => _error;
+            set
+            {
+                if (Set(ref _error, value)) Raise(nameof(HasError));
+            }
+        }
+
+        public bool HasError => !string.IsNullOrEmpty(_error);
+
         /// <summary>화면만 바꾼다(모델에 다시 쓰지 않는다).</summary>
         public void Reset(string value)
         {
             _value = value;
             Raise(nameof(Value));
         }
+    }
+
+    /// <summary>알림 목록 한 줄.</summary>
+    public sealed class NoticeRow
+    {
+        public NoticeRow(Notice notice)
+        {
+            Notice = notice;
+            var look = Controls.NoticeBar.Look(notice.Level);
+            Glyph = look.Glyph;
+            Foreground = System.Windows.Application.Current?.TryFindResource(look.Brush) as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
+            Time = notice.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        }
+
+        public Notice Notice { get; }
+
+        public string Glyph { get; }
+
+        public System.Windows.Media.Brush Foreground { get; }
+
+        public string Time { get; }
+
+        public string Title => Notice.Title;
+
+        public string? Detail => Notice.Detail;
+
+        public bool HasDetail => Notice.Detail != null;
+
+        /// <summary>화면 읽기 프로그램이 읽는 글.</summary>
+        public string SpokenText =>
+            (Notice.Level == NoticeLevel.Error ? "오류, " : Notice.Level == NoticeLevel.Warning ? "경고, " : string.Empty) + Time + ", " + Title +
+            (Detail is null ? string.Empty : ". " + Detail);
     }
 
     /// <summary>고른 노드의 출력 포트와 그 포트에서 이어지는 노드.</summary>

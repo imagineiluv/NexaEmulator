@@ -240,6 +240,10 @@
             <Trigger Property="IsReadOnly" Value="True">
               <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
             </Trigger>
+            <!-- 형식 오류(FieldError.Text)는 마우스·포커스 색보다 앞선다. -->
+            <Trigger Property="local:FieldError.HasError" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Nx.Danger}" />
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

@@ -67,8 +67,16 @@ namespace NexaEmulator.Desktop.ViewModels
         public string PortText
         {
             get => _portText;
-            set { if (Set(ref _portText, value)) Raise(nameof(Endpoint)); }
+            set
+            {
+                if (!Set(ref _portText, value)) return;
+                Raise(nameof(Endpoint));
+                Raise(nameof(PortError));
+            }
         }
+
+        /// <summary>포트 칸의 형식 오류(칸 옆에 빨갛게 보인다). 괜찮으면 null.</summary>
+        public string? PortError => TryGetPort(out _) ? null : "0~65535 사이의 숫자로 적는다.";
 
         public string MapFile
         {

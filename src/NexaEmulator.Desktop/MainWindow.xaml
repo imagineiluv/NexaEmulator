@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
+        xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
         Title="NexaEmulator — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
         Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
@@ -366,6 +367,9 @@
       </DockPanel>
     </Border>
 
+    <!-- ───────── 알림 막대(메시지 상자 대신) ───────── -->
+    <controls:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
+
     <!-- ───────── 상태 줄 ───────── -->
     <Border DockPanel.Dock="Bottom" Height="32" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
             BorderThickness="0,1,0,0" Padding="16,0">
@@ -375,6 +379,76 @@
           <TextBlock x:Name="DeviceSummaryText" FontSize="{StaticResource Nx.FontSmall}" />
         </StackPanel>
         <TextBlock DockPanel.Dock="Right" x:Name="LastEventText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" />
+        <Grid DockPanel.Dock="Right" Margin="0,0,16,0" VerticalAlignment="Center">
+          <Button x:Name="NoticeButton" Style="{StaticResource Nx.GhostButton}" Padding="8,2" Click="OnNoticeButton"
+                  AutomationProperties.Name="알림 목록" ToolTip="알림 목록(상태 줄에 지나간 알림, 경고, 오류)">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xEA8F;" FontSize="{StaticResource Nx.FontSmall}" />
+              <TextBlock Text="알림" Margin="6,0,0,0" FontSize="{StaticResource Nx.FontSmall}" />
+              <Border x:Name="NoticeBadge" CornerRadius="8" Padding="6,0,6,1" Margin="6,0,0,0" Visibility="Collapsed" Background="{DynamicResource Nx.Danger}">
+                <TextBlock x:Name="NoticeBadgeText" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource Nx.AccentText}" />
+              </Border>
+            </StackPanel>
+          </Button>
+          <Popup x:Name="NoticePopup" PlacementTarget="{Binding ElementName=NoticeButton}" Placement="Top" VerticalOffset="-6" StaysOpen="False"
+                 AllowsTransparency="True" PopupAnimation="Fade" Closed="OnNoticePopupClosed">
+            <Border Width="480" MaxHeight="460" Margin="8" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
+                    BorderThickness="1" CornerRadius="8" PreviewKeyDown="OnNoticePopupKey">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.18" />
+              </Border.Effect>
+              <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="16,12,10,10">
+                  <Button DockPanel.Dock="Right" x:Name="ClearNoticesButton" Style="{StaticResource Nx.GhostButton}" Padding="8,2" Click="OnClearNotices"
+                          Content="모두 지우기" />
+                  <TextBlock Text="알림" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock x:Name="NoticeCountText" Style="{StaticResource Nx.Muted}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock x:Name="NoNoticeText" DockPanel.Dock="Top" Style="{StaticResource Nx.Muted}" Margin="16,4,16,16" Text="알림이 없다." />
+                <ListBox x:Name="NoticeList" AutomationProperties.Name="알림" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
+                         Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="0,4">
+                  <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                      <Setter Property="AutomationProperties.Name" Value="{Binding SpokenText}" />
+                      <Setter Property="Template">
+                        <Setter.Value>
+                          <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" Background="Transparent" Padding="16,7,14,7">
+                              <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+                              </Trigger>
+                              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.AccentFaint}" />
+                              </Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Setter.Value>
+                      </Setter>
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Nx.Icon}" Text="{Binding Glyph}" FontSize="{StaticResource Nx.FontSmall}"
+                                   VerticalAlignment="Top" Margin="0,2,10,0" Foreground="{Binding Foreground}" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource Nx.Muted}" FontFamily="{StaticResource Nx.MonoFont}"
+                                   VerticalAlignment="Top" Margin="10,1,0,0" />
+                        <StackPanel>
+                          <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                     Visibility="{Binding HasDetail, Converter={StaticResource Nx.BoolToVisibility}}" />
+                        </StackPanel>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+          </Popup>
+        </Grid>
         <TextBlock x:Name="StatusText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" Margin="24,0"
                    TextTrimming="CharacterEllipsis" />
       </DockPanel>
@@ -700,7 +774,7 @@
                             <ColumnDefinition Width="*" />
                           </Grid.ColumnDefinitions>
                           <TextBlock Text="표시 이름" Style="{StaticResource Nx.FormLabel}" />
-                          <TextBox Grid.Column="1" x:Name="NodeLabelBox" LostFocus="OnNodeLabelChanged" ToolTip="비우면 노드 id를 보인다" />
+                          <TextBox Grid.Column="1" x:Name="NodeLabelBox" AutomationProperties.Name="표시 이름" LostFocus="OnNodeLabelChanged" ToolTip="비우면 노드 id를 보인다" />
                         </Grid>
 
                         <ItemsControl x:Name="PropertyItems" Focusable="False">
@@ -711,9 +785,17 @@
                                   <ColumnDefinition Width="104" />
                                   <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                  <RowDefinition Height="Auto" />
+                                  <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}" />
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}"
+                                         desktop:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
                                          Visibility="{Binding IsText, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}"
+                                           FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Visibility="{Binding HasError, Converter={StaticResource Nx.BoolToVisibility}}" />
                                 <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:PropertyRow.Operators}" SelectedValuePath="Value" DisplayMemberPath="Text"
                                           SelectedValue="{Binding Value}"
                                           Visibility="{Binding IsOperator, Converter={StaticResource Nx.BoolToVisibility}}" />

@@ -2,6 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:cfg="clr-namespace:NexaEmulator.Configuration;assembly=NexaEmulator.Core"
+        xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
+        xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
         Title="에뮬레이터 설정" Height="740" Width="1060" MinWidth="880" MinHeight="560"
         Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
@@ -108,6 +110,9 @@
         </StackPanel>
       </DockPanel>
     </Border>
+
+    <!-- 열기·저장이 안 될 때 알린다(메시지 상자 대신). -->
+    <controls:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
 
     <!-- ───────── 아래 줄 ───────── -->
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
@@ -242,8 +247,11 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="포트" Style="{StaticResource Nx.FormLabel}" />
-            <TextBox Grid.Column="1" x:Name="PortBox" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="포트"
-                     FontFamily="{StaticResource Nx.MonoFont}" Text="{Binding PortText, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+              <TextBox x:Name="PortBox" Width="120" AutomationProperties.Name="포트" desktop:FieldError.Text="{Binding PortError}"
+                       FontFamily="{StaticResource Nx.MonoFont}" Text="{Binding PortText, UpdateSourceTrigger=PropertyChanged}" />
+              <TextBlock Text="{Binding PortError}" Foreground="{DynamicResource Nx.Danger}" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </StackPanel>
           </Grid>
           <TextBlock Style="{StaticResource Hint}" Text="클라이언트 PLC 드라이버 설정의 포트와 같게 적는다. 장치마다 달라야 한다." />
 

@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 
@@ -84,7 +85,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException ||
                                        ex is ArgumentException || ex is NotSupportedException)
             {
-                MessageBox.Show(this, "설정을 읽지 못했다.\n\n" + ex.Message, "설정 열기", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowNotice(NoticeLevel.Error, "설정을 읽지 못했다: " + Path.GetFileName(path), ex.Message);
                 return false;
             }
 
@@ -431,9 +432,9 @@ namespace NexaEmulator.Desktop
             var badPort = _rows.FirstOrDefault(r => !r.TryGetPort(out _));
             if (badPort != null)
             {
+                // 포트 칸 옆에 이미 빨갛게 보인다. 그 장치를 골라 칸으로 간다.
                 DeviceList.SelectedItem = badPort;
-                MessageBox.Show(this, badPort.DisplayName + "의 포트 '" + badPort.PortText.Trim() + "'는 숫자가 아니다. 0~65535로 적는다.", "설정 저장",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowNotice(NoticeLevel.Warning, "저장하지 않았다: " + badPort.DisplayName + "의 포트를 고친다.", badPort.PortError);
                 PortBox.Focus();
                 return false;
             }
@@ -455,7 +456,7 @@ namespace NexaEmulator.Desktop
             }
             catch (InvalidDataException ex)
             {
-                MessageBox.Show(this, "저장하지 못했다: " + ex.Message, "설정 저장", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowNotice(NoticeLevel.Warning, "저장하지 않았다: 설정이 맞지 않는다.", ex.Message);
                 return false;
             }
 
@@ -495,7 +496,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
-                MessageBox.Show(this, "저장하지 못했다: " + ex.Message, "설정 저장", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowNotice(NoticeLevel.Error, "저장하지 못했다: " + Path.GetFileName(path), ex.Message);
                 return false;
             }
 
@@ -513,8 +514,13 @@ namespace NexaEmulator.Desktop
             _checkTimer.Stop();
             MarkClean();
             RunCheck();
+            ShowNotice(NoticeLevel.Success, "저장했다: " + Path.GetFileName(path));
             return true;
         }
+
+        /// <summary>창 위 알림 막대에 띄운다(메시지 상자 대신). 성공은 잠깐 뒤 저절로 닫힌다.</summary>
+        private void ShowNotice(NoticeLevel level, string title, string? detail = null) =>
+            NoticeBar.Show(new Notice(DateTimeOffset.Now, level, title, detail));
 
         /// <summary>
         /// 저장할 때 경로를 고친다. 절대 경로가 설정 폴더 아래면 상대 경로로 바꾸고,

@@ -24,6 +24,7 @@ using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
@@ -56,6 +57,8 @@ namespace NexaEmulator.Desktop
         private readonly List<CommRow> _commPending = new List<CommRow>();
         private readonly Dictionary<DeviceRuntime, CommStats> _commStats = new Dictionary<DeviceRuntime, CommStats>();
         private readonly ObservableCollection<WatchRow> _watch = new ObservableCollection<WatchRow>();
+        private readonly NoticeLog _notices = new NoticeLog();
+        private DateTime _noticeClosedAt;
         private readonly Dictionary<DeviceRuntime, TagWatch> _tagWatches = new Dictionary<DeviceRuntime, TagWatch>();
 
         /// <summary>장치 이름마다 고정한 "블록.항목". 다시 시작해도 같은 이름의 장치에 다시 고정한다.</summary>
@@ -112,6 +115,8 @@ namespace NexaEmulator.Desktop
             WatchGrid.ItemsSource = _watch;
             CommGrid.ItemsSource = _comm;
             PropertyItems.ItemsSource = _properties;
+            _notices.Changed += (s, e) => UpdateNoticeBadge();
+            NoticeBar.MoreRequested += (s, e) => OpenNotices();
             NodeTypeList.ItemsSource = EmulatorNodeTypes.All.Select(t => new NodeTypeChoice(t)).ToList();
 
             _commView = CollectionViewSource.GetDefaultView(_comm);
@@ -274,8 +279,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                SetStatus("장치를 띄우지 못했다: " + ex.Message);
-                MessageBox.Show(this, ex.Message, "장치를 띄우지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "장치를 띄우지 못했다", ex.Message);
             }
             finally
             {
@@ -309,8 +313,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                SetStatus("설정을 읽지 못했다: " + ex.Message);
-                MessageBox.Show(this, ex.Message, "설정 오류", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "설정을 읽지 못했다: " + Path.GetFileName(settingsPath), ex.Message);
                 return;
             }
 
@@ -357,8 +360,15 @@ namespace NexaEmulator.Desktop
 
             WatchReads();
 
-            var failed = _host.Devices.Count(d => d.Error != null);
-            SetStatus(_host.Devices.Count + "개 장치 시작" + (failed > 0 ? ", " + failed + "개 실패(장치 카드에 이유)" : string.Empty));
+            var failed = _host.Devices.Where(d => d.Error != null).ToList();
+            if (failed.Count > 0)
+                Notify(NoticeLevel.Error, _host.Devices.Count + "개 장치 가운데 " + failed.Count + "개를 띄우지 못했다(장치 카드에 이유)",
+                    string.Join(Environment.NewLine, failed.Select(d => d.Name + ": " + d.Error)));
+            else SetStatus(_host.Devices.Count + "개 장치 시작");
+
+            // 띄울 때 쓰지 못한 IOConfig 초기값·메모리 상태(태그 탭 아래에도 보인다).
+            var skipped = _host.Devices.SelectMany(d => d.InitValues.Problems.Concat(d.Snapshot.Problems).Select(p => d.Name + ": " + p)).ToList();
+            if (skipped.Count > 0) Notify(NoticeLevel.Warning, "띄울 때 쓰지 못한 값이 " + skipped.Count + "개 있다", string.Join(Environment.NewLine, skipped));
             if (_devices.Count > 0) DeviceList.SelectedIndex = 0;
             UpdateStatusBar();
         }
@@ -483,7 +493,83 @@ namespace NexaEmulator.Desktop
             await RestartAsync(_settingsPath);
         }
 
-        private void SetStatus(string text) => StatusText.Text = DateTime.Now.ToString("HH:mm:ss ", CultureInfo.InvariantCulture) + text;
+        /// <summary>상태 줄에 보이고 알림 목록에 남긴다(정보).</summary>
+        private void SetStatus(string text) => Notify(NoticeLevel.Info, text);
+
+        /// <summary>
+        /// 알린다(메시지 상자 대신). 상태 줄에 보이고 알림 목록에 남는다. 성공·경고·오류는 창 위 알림 막대에도 띄운다.
+        /// 경고·오류는 알림 목록을 열어 볼 때까지 상태 줄의 알림 배지에 센다.
+        /// </summary>
+        private void Notify(NoticeLevel level, string title, string? detail = null)
+        {
+            var notice = _notices.Add(level, title, detail);
+            StatusText.Text = notice.Time.ToString("HH:mm:ss ", CultureInfo.InvariantCulture) + title;
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty,
+                level == NoticeLevel.Error ? "Nx.Danger" : level == NoticeLevel.Warning ? "Nx.Warning" : "Nx.TextMuted");
+            if (notice.ShowsBar) NoticeBar.Show(notice);
+            if (NoticePopup.IsOpen) ShowNoticeList();
+        }
+
+        private void UpdateNoticeBadge()
+        {
+            var text = _notices.BadgeText();
+            NoticeBadge.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            NoticeBadgeText.Text = text;
+            NoticeBadge.SetResourceReference(Border.BackgroundProperty, _notices.UnreadErrors > 0 ? "Nx.Danger" : "Nx.Warning");
+            AutomationProperties.SetName(NoticeButton, text.Length == 0 ? "알림 목록" : "알림 목록, 안 본 " + text);
+        }
+
+        private void OnNoticeButton(object sender, RoutedEventArgs e)
+        {
+            // 열린 목록 밖(이 단추)을 누르면 목록이 먼저 닫힌다. 그 누름으로 다시 열지 않는다.
+            if ((DateTime.UtcNow - _noticeClosedAt).TotalMilliseconds < 300) return;
+            OpenNotices();
+        }
+
+        private void OpenNotices()
+        {
+            ShowNoticeList();
+            NoticePopup.IsOpen = true;
+            _notices.MarkAllRead();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (NoticeList.Items.Count > 0 && NoticeList.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem first) first.Focus();
+                else ClearNoticesButton.Focus();
+            }), DispatcherPriority.Input);
+        }
+
+        private void ShowNoticeList()
+        {
+            var count = _notices.Items.Count;
+            NoticeList.ItemsSource = _notices.Items.Select(n => new NoticeRow(n)).ToList();
+            var problems = _notices.Problems;
+            NoticeCountText.Text = count == 0 ? string.Empty : count + "개" + (problems > 0 ? " · 경고·오류 " + problems + "개" : string.Empty);
+            NoNoticeText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            NoticeList.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void OnClearNotices(object sender, RoutedEventArgs e)
+        {
+            _notices.Clear();
+            ShowNoticeList();
+            NoticeBar.Hide();
+            ClearNoticesButton.Focus();
+        }
+
+        private void OnNoticePopupKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            NoticePopup.IsOpen = false;
+            NoticeButton.Focus();
+            e.Handled = true;
+        }
+
+        private void OnNoticePopupClosed(object? sender, EventArgs e)
+        {
+            _noticeClosedAt = DateTime.UtcNow;
+            // 목록을 연 동안 온 경고·오류도 본 것으로 한다.
+            _notices.MarkAllRead();
+        }
 
         /// <summary>에뮬레이터가 삼킨 예외(처리기 오류 등)를 통신 기록에 알림으로 남긴다.</summary>
         private void OnEmulatorLog(object? sender, EmulatorLogEventArgs e)
@@ -491,7 +577,7 @@ namespace NexaEmulator.Desktop
             Post(() =>
             {
                 InsertComm(CommRow.ForNotice("에뮬레이터", "오류 — " + e.Source + ": " + e.Message));
-                SetStatus("오류를 통신 기록에 남겼다: " + e.Source);
+                Notify(NoticeLevel.Error, "에뮬레이터 오류: " + e.Source, e.Message + Environment.NewLine + "통신 기록과 기록 파일에도 남겼다.");
             });
         }
 
@@ -886,7 +972,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex)
             {
                 ShowEditor(null, null);
-                MessageBox.Show(this, row.Entry.FilePath + Environment.NewLine + ex.Message, "워크플로우를 열지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "워크플로우를 열지 못했다: " + Path.GetFileName(row.Entry.FilePath), row.Entry.FilePath + Environment.NewLine + ex.Message);
             }
         }
 
@@ -935,7 +1021,7 @@ namespace NexaEmulator.Desktop
             {
                 if (_dirty)
                 {
-                    SetStatus("폴더에서 없어졌다: " + name + ". 고친 내용은 남아 있고, 저장하면 다시 만든다.");
+                    Notify(NoticeLevel.Warning, "폴더에서 없어졌다: " + name + ". 고친 내용은 남아 있고, 저장하면 다시 만든다.");
                     return;
                 }
 
@@ -946,7 +1032,7 @@ namespace NexaEmulator.Desktop
 
             if (_dirty)
             {
-                SetStatus("밖에서 바뀌었다: " + name + ". 고친 내용은 그대로 두었다. 저장하면 덮어쓰고, 다시 읽기(↻)를 누르면 파일 내용으로 바꾼다.");
+                Notify(NoticeLevel.Warning, "밖에서 바뀌었다: " + name + ". 고친 내용은 그대로 두었다. 저장하면 덮어쓰고, 다시 읽기(↻)를 누르면 파일 내용으로 바꾼다.");
                 return;
             }
 
@@ -957,7 +1043,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
-                SetStatus("밖에서 바뀌었는데 읽지 못했다: " + name + " — " + ex.Message);
+                Notify(NoticeLevel.Warning, "밖에서 바뀌었는데 읽지 못했다: " + name + " — " + ex.Message);
                 return;
             }
 
@@ -1051,7 +1137,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is OperationCanceledException)
             {
-                MessageBox.Show(this, path + Environment.NewLine + ex.Message, "워크플로우를 지우지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "워크플로우를 지우지 못했다: " + Path.GetFileName(path), path + Environment.NewLine + ex.Message);
                 return;
             }
 
@@ -1162,7 +1248,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "저장하지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "저장하지 못했다: " + _editing.Name, _editingPath + Environment.NewLine + ex.Message);
                 return false;
             }
 
@@ -1171,7 +1257,9 @@ namespace NexaEmulator.Desktop
             ShowWorkflowInfo();
             _device?.Engine?.Reload();
             var (_, errors) = _editing.Compile();
-            SetStatus("저장: " + _editingPath + (errors.Count > 0 ? " — 오류 " + errors.Count + "개(실행 안 됨)" : string.Empty));
+            if (errors.Count > 0)
+                Notify(NoticeLevel.Warning, "저장했지만 오류가 " + errors.Count + "개 있어 실행되지 않는다: " + _editing.Name, string.Join(Environment.NewLine, errors));
+            else SetStatus("저장: " + _editingPath);
             return true;
         }
 
@@ -1191,11 +1279,13 @@ namespace NexaEmulator.Desktop
             CommitPendingEdits();
             var (_, errors) = _editing.Compile();
             var warnings = _device?.Device is PlcDevice device ? _editing.CheckTags(device.Catalog) : Array.Empty<string>();
-            var text = new StringBuilder();
-            foreach (var error in errors) text.AppendLine("오류: " + error);
-            foreach (var warning in warnings) text.AppendLine("경고: " + warning);
-            MessageBox.Show(this, text.Length == 0 ? "문제 없음" : text.ToString(), "검사: " + _editing.Name, MessageBoxButton.OK,
-                errors.Count > 0 ? MessageBoxImage.Error : warnings.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            var lines = errors.Select(error => "오류: " + error).Concat(warnings.Select(warning => "경고: " + warning)).ToList();
+            if (lines.Count == 0) Notify(NoticeLevel.Success, "검사: " + _editing.Name + " — 문제 없음");
+            else
+                Notify(errors.Count > 0 ? NoticeLevel.Error : NoticeLevel.Warning,
+                    "검사: " + _editing.Name + " — " + (errors.Count > 0 ? "오류 " + errors.Count + "개" : string.Empty) +
+                    (errors.Count > 0 && warnings.Count > 0 ? ", " : string.Empty) + (warnings.Count > 0 ? "경고 " + warnings.Count + "개" : string.Empty),
+                    string.Join(Environment.NewLine, lines));
         }
 
         private async void OnRunWorkflow(object sender, RoutedEventArgs e)
@@ -1213,7 +1303,10 @@ namespace NexaEmulator.Desktop
             var entry = engine.Workflows.FirstOrDefault(w => PathEquals(w.FilePath, _editingPath));
             if (entry is null) return;
             var summary = await engine.RunAsync(entry, "수동 실행");
-            if (summary != null) SetStatus(entry.Name + " 실행 #" + summary.RunId + ": " + summary.Status + (summary.Fault is null ? string.Empty : " — " + summary.Fault));
+            if (summary is null) return;
+            var ran = entry.Name + " 실행 #" + summary.RunId + ": " + summary.Status;
+            if (summary.Fault is null) SetStatus(ran);
+            else Notify(NoticeLevel.Warning, ran, summary.Fault);
         }
 
         // ── 정지·재개
@@ -1395,7 +1488,7 @@ namespace NexaEmulator.Desktop
             _editing.Trigger = trigger;
             MarkDirty();
             var problem = trigger.Problem();
-            if (problem != null) SetStatus("트리거: " + problem);
+            if (problem != null) Notify(NoticeLevel.Warning, "트리거: " + problem);
         }
 
         private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text!.Trim();
@@ -1544,18 +1637,24 @@ namespace NexaEmulator.Desktop
         {
             var node = _shownNode;
             if (_loading || node is null || e.PropertyName != nameof(PropertyRow.Value) || !(sender is PropertyRow row)) return;
-            if (row.Value == node.GetText(row.Info.Name)) return;
+            if (row.Value == node.GetText(row.Info.Name))
+            {
+                row.Error = null;
+                return;
+            }
+
             try
             {
                 node.SetText(row.Info, row.Value);
             }
             catch (FormatException ex)
             {
-                MessageBox.Show(this, ex.Message, row.Info.DisplayName, MessageBoxButton.OK, MessageBoxImage.Warning);
-                Dispatcher.BeginInvoke(new Action(() => row.Reset(node.GetText(row.Info.Name))));
+                // 고칠 수 있게 친 글은 두고, 칸 아래에 이유를 보인다(모델은 앞 값 그대로).
+                row.Error = ex.Message;
                 return;
             }
 
+            row.Error = null;
             MarkDirty();
             Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -1727,7 +1826,14 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, row.BlockName + "." + row.ItemName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                // 칸을 닫지 않고 빨갛게 둔다. Esc로 되돌린다.
+                e.Cancel = true;
+                _tagEditing = true;
+                box.SetResourceReference(BackgroundProperty, "Nx.DangerSoft");
+                box.ToolTip = ex.Message;
+                AutomationProperties.SetItemStatus(box, "오류: " + ex.Message);
+                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + " 값을 쓰지 못했다: " + ex.Message, "칸을 고치거나 Esc로 되돌린다.");
+                return;
             }
 
             Dispatcher.BeginInvoke(new Action(RefreshTagValues));
@@ -1738,7 +1844,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             if (device is null)
             {
-                SetStatus("떠 있는 장치가 없어 상태를 저장하지 못한다.");
+                Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 상태를 저장하지 못한다.");
                 return;
             }
 
@@ -1758,7 +1864,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                MessageBox.Show(this, ex.Message, "상태를 저장하지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "메모리 상태를 저장하지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
@@ -1767,7 +1873,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             if (device is null)
             {
-                SetStatus("떠 있는 장치가 없어 상태를 불러오지 못한다.");
+                Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 상태를 불러오지 못한다.");
                 return;
             }
 
@@ -1781,7 +1887,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is System.Text.Json.JsonException)
             {
-                MessageBox.Show(this, ex.Message, "상태를 불러오지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "메모리 상태를 불러오지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
                 return;
             }
 
@@ -1793,9 +1899,7 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
-            SetStatus(text + ", " + report.Problems.Count + "개는 건너뜀");
-            MessageBox.Show(this, text + Environment.NewLine + Environment.NewLine + "쓰지 못한 블록" + Environment.NewLine + string.Join(Environment.NewLine, report.Problems),
-                "일부만 불러왔다", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Notify(NoticeLevel.Warning, text + ", " + report.Problems.Count + "개는 건너뜀", "쓰지 못한 블록" + Environment.NewLine + string.Join(Environment.NewLine, report.Problems));
         }
 
         /// <summary>핀을 누르거나 화면 읽기 프로그램이 바꿀 때. 줄을 다시 쓸 때 바인딩이 바꾼 것은 값이 같아 그냥 지나간다.</summary>
@@ -1881,7 +1985,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                MessageBox.Show(this, ex.Message, "내보내지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
@@ -1973,7 +2077,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
             {
-                SetStatus("기록 폴더를 열지 못했다: " + ex.Message);
+                Notify(NoticeLevel.Error, "기록 폴더를 열지 못했다", folder + Environment.NewLine + ex.Message);
             }
         }
 
@@ -2065,7 +2169,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                MessageBox.Show(this, ex.Message, "내보내지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                Notify(NoticeLevel.Error, "내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
