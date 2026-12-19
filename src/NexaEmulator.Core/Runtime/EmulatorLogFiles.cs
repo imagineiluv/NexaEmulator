@@ -15,7 +15,8 @@ namespace NexaEmulator.Runtime
 {
     /// <summary>
     /// 진행·통신 기록을 날짜마다 파일에 남긴다(comm-yyyyMMdd.log, run-yyyyMMdd.log, 탭으로 나눈 UTF-8).
-    /// 장치 통신 스레드를 막지 않도록 줄을 큐에 넣고 한 스레드가 쓴다. 화면의 일시정지·거르기와 관계없다.
+    /// 장치 통신 스레드를 막지 않도록 값의 복사본만 큐에 넣고, 블록 찾기·글자 만들기·쓰기는 기록 스레드 하나가 한다.
+    /// 화면의 일시정지·거르기와 관계없다.
     /// 오래된 날짜 파일은 열 때와 날짜가 바뀔 때 지운다.
     /// </summary>
     public sealed class EmulatorLogFiles : IDisposable
@@ -101,13 +102,11 @@ namespace NexaEmulator.Runtime
         {
             if (device is null) throw new ArgumentNullException(nameof(device));
             var name = device.Name;
-            device.Written += (s, e) => Comm(e.Timestamp, name, e.Source == McWriteSource.Client ? "쓰기" : "내부 쓰기",
-                DeviceAddress.Format(e.Device, e.StartNumber),
-                "×" + e.Count.ToString(CultureInfo.InvariantCulture) + (e.Unit == McAccessUnit.Bit ? "점" : string.Empty),
-                string.Join(", ", device.Catalog.Blocks.Where(b => b.Overlaps(e)).Select(b => b.Name)),
-                e.Unit == McAccessUnit.Word
-                    ? string.Join(" ", e.Words.Select(w => w.ToString("X4", CultureInfo.InvariantCulture)))
-                    : string.Concat(e.Bits.Select(b => b ? '1' : '0')));
+            var catalog = device.Catalog;
+
+            // 쓰기·읽기 알림은 통신 스레드에서 온다. 거기서는 값만 복사해 넣고, 겹치는 블록과 HEX는 기록 스레드가 만든다.
+            device.Written += (s, e) => EnqueueAccess(catalog, name, e.Source == McWriteSource.Client ? "쓰기" : "내부 쓰기",
+                e.Timestamp, e.Device, e.StartNumber, e.Count, e.Unit, e.Words, e.Bits);
             device.ClientConnected += (s, e) => Comm(e.Timestamp, name, "연결", e.RemoteEndPoint?.ToString(), null, "#" + e.ConnectionId, null);
             device.ClientDisconnected += (s, e) => Comm(e.Timestamp, name, "끊김", e.RemoteEndPoint?.ToString(), null, "#" + e.ConnectionId, null);
             device.FaultInjected += (s, e) => Comm(e.Timestamp, name, "통신 이상", e.RemoteEndPoint?.ToString(), null, "#" + e.ConnectionId, e.Message);
@@ -116,14 +115,7 @@ namespace NexaEmulator.Runtime
                 device.Read += (s, e) =>
                 {
                     foreach (var block in e.Blocks)
-                    {
-                        Comm(e.Timestamp, name, "읽기", DeviceAddress.Format(block.Device, block.StartNumber),
-                            "×" + block.Count.ToString(CultureInfo.InvariantCulture) + (block.Unit == McAccessUnit.Bit ? "점" : string.Empty),
-                            string.Join(", ", device.Catalog.Blocks.Where(b => b.Overlaps(block)).Select(b => b.Name)),
-                            block.Unit == McAccessUnit.Word
-                                ? string.Join(" ", block.Words.Select(w => w.ToString("X4", CultureInfo.InvariantCulture)))
-                                : string.Concat(block.Bits.Select(b => b ? '1' : '0')));
-                    }
+                        EnqueueAccess(catalog, name, "읽기", e.Timestamp, block.Device, block.StartNumber, block.Count, block.Unit, block.Words, block.Bits);
                 };
             }
 
@@ -167,10 +159,44 @@ namespace NexaEmulator.Runtime
         private void Comm(DateTimeOffset at, string device, string kind, string? address, string? size, string? tags, string? data) =>
             Enqueue(CommPrefix, at, device, kind, address, size, tags, data);
 
+        /// <summary>읽기·쓰기 한 번. 값 배열만 복사해 넣고, 줄은 기록 스레드에서 만든다(<see cref="AccessFields"/>).</summary>
+        private void EnqueueAccess(TagCatalog catalog, string device, string kind, DateTimeOffset at, McDevice target, int start, int count,
+            McAccessUnit unit, IEnumerable<ushort>? words, IEnumerable<bool>? bits)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            var wordCopy = unit == McAccessUnit.Word ? (words ?? Enumerable.Empty<ushort>()).ToArray() : null;
+            var bitCopy = unit == McAccessUnit.Word ? null : (bits ?? Enumerable.Empty<bool>()).ToArray();
+            Add(new Line(CommPrefix, at, null, () => AccessFields(catalog, device, kind, target, start, count, unit, wordCopy, bitCopy)));
+        }
+
+        /// <summary>기록 스레드에서: 주소, 크기, 겹치는 블록, HEX(또는 비트) 칸.</summary>
+        private static string?[] AccessFields(TagCatalog catalog, string device, string kind, McDevice target, int start, int count,
+            McAccessUnit unit, ushort[]? words, bool[]? bits)
+        {
+            var points = PlcBlock.PointsOf(target, unit, count);
+            return new[]
+            {
+                device,
+                kind,
+                DeviceAddress.Format(target, start),
+                "×" + count.ToString(CultureInfo.InvariantCulture) + (unit == McAccessUnit.Bit ? "점" : string.Empty),
+                string.Join(", ", catalog.Blocks.Where(b => b.Overlaps(target, start, points)).Select(b => b.Name)),
+                words != null
+                    ? string.Join(" ", words.Select(w => w.ToString("X4", CultureInfo.InvariantCulture)))
+                    : string.Concat(bits!.Select(b => b ? '1' : '0')),
+            };
+        }
+
         private void OnEmulatorLog(object? sender, EmulatorLogEventArgs e) =>
             Enqueue(RunPrefix, e.Timestamp, "에뮬레이터", e.Source, null, "오류", null, null, e.Message);
 
         private void Enqueue(string prefix, DateTimeOffset at, params string?[] fields)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            Add(new Line(prefix, at, fields, null));
+        }
+
+        private void Add(Line line)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
             if (_queue.Count >= MaxQueued)
@@ -179,16 +205,22 @@ namespace NexaEmulator.Runtime
                 return;
             }
 
-            var text = new StringBuilder(at.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture));
-            foreach (var field in fields) text.Append('\t').Append(Field(field));
             try
             {
-                _queue.Add(new Line(prefix, at.LocalDateTime.Date, text.ToString()));
+                _queue.Add(line);
             }
             catch (InvalidOperationException)
             {
                 // 닫는 중에 들어온 줄은 버린다.
             }
+        }
+
+        /// <summary>기록 스레드에서 줄 글자를 만든다: 시각, 탭, 칸들.</summary>
+        private static string Render(Line line)
+        {
+            var text = new StringBuilder(line.At.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture));
+            foreach (var field in line.Fields ?? line.Build!()) text.Append('\t').Append(Field(field));
+            return text.ToString();
         }
 
         private static string Field(string? field) =>
@@ -200,7 +232,20 @@ namespace NexaEmulator.Runtime
             {
                 foreach (var line in _queue.GetConsumingEnumerable())
                 {
-                    Write(line);
+                    string text;
+                    try
+                    {
+                        text = Render(line);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 줄 하나를 만들지 못해도 기록 스레드는 이어 간다.
+                        Interlocked.Increment(ref _dropped);
+                        System.Diagnostics.Trace.TraceWarning("NexaEmulator 기록 줄을 만들지 못했다: {0}", ex.Message);
+                        continue;
+                    }
+
+                    Write(line.Prefix, line.At.LocalDateTime.Date, text);
                     if (_queue.Count == 0) Flush();
                 }
             }
@@ -212,20 +257,20 @@ namespace NexaEmulator.Runtime
             }
         }
 
-        private void Write(Line line)
+        private void Write(string prefix, DateTime day, string text)
         {
             try
             {
-                var writer = WriterFor(line.Prefix, line.Day);
-                writer.WriteLine(line.Text);
+                var writer = WriterFor(prefix, day);
+                writer.WriteLine(text);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 // 디스크 문제로 장치를 멈추지 않는다. 같은 오류가 줄마다 쌓이지 않게 파일을 닫고 다음 줄에서 다시 연다.
-                if (_writers.TryGetValue(line.Prefix, out var broken))
+                if (_writers.TryGetValue(prefix, out var broken))
                 {
                     broken.Writer.Dispose();
-                    _writers.Remove(line.Prefix);
+                    _writers.Remove(prefix);
                 }
 
                 Interlocked.Increment(ref _dropped);
@@ -309,20 +354,24 @@ namespace NexaEmulator.Runtime
             _queue.Dispose();
         }
 
-        private readonly struct Line
+        /// <summary>큐의 한 줄: 다 만든 칸(<see cref="Fields"/>), 또는 기록 스레드에서 칸을 만들 함수(<see cref="Build"/>).</summary>
+        private sealed class Line
         {
-            public Line(string prefix, DateTime day, string text)
+            public Line(string prefix, DateTimeOffset at, string?[]? fields, Func<string?[]>? build)
             {
                 Prefix = prefix;
-                Day = day;
-                Text = text;
+                At = at;
+                Fields = fields;
+                Build = build;
             }
 
             public string Prefix { get; }
 
-            public DateTime Day { get; }
+            public DateTimeOffset At { get; }
 
-            public string Text { get; }
+            public string?[]? Fields { get; }
+
+            public Func<string?[]>? Build { get; }
         }
     }
 }
