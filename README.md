@@ -256,6 +256,7 @@ devices:
 - 드라이버의 LOT 시작 요청 쓰기가 예제 워크플로우 응답(RESULT=1, REPLY=1, 5초 뒤 해제)으로 이어졌다.
 - 값 모양은 위 표와 같다(테스트 `TagTests`, `DeviceTests`).
 - 시나리오 예제의 주고받기와 수동 흐름을 MC 프레임으로 끝까지 돌렸다(테스트 `ScenarioTests`).
+- 시험용 클라이언트(`tools\MCProtocolTestSet`)를 예제 장치에 붙여 D 워드 쓰기·읽기와 샘플 응답을 화면으로 확인했다.
 
 **남았다:**
 
@@ -273,5 +274,6 @@ devices:
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
 | `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
+| `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
 
 실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.

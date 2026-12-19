@@ -79,5 +79,22 @@ namespace NexaEmulator.Tests
                 Assert.True(readme.Contains(hash), Path.GetFileName(dll) + "의 SHA-256 " + hash + "이 lib\\README.md에 없다.");
             }
         }
+
+        [Fact]
+        public void Tool_files_match_the_hashes_in_their_readme()
+        {
+            var folder = Path.Combine(TestSupport.RepoRoot(), "tools", "MCProtocolTestSet");
+            var readme = File.ReadAllText(Path.Combine(folder, "README.md"));
+            Assert.True(File.Exists(Path.Combine(folder, "LICENSE.txt")), "MIT 라이선스 파일이 실행 파일 옆에 있어야 한다.");
+            var files = Directory.GetFiles(folder).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".config", StringComparison.OrdinalIgnoreCase)).ToList();
+            Assert.Equal(2, files.Count);
+            foreach (var file in files)
+            {
+                using var sha = System.Security.Cryptography.SHA256.Create();
+                using var stream = File.OpenRead(file);
+                var hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty).ToLowerInvariant();
+                Assert.True(readme.Contains(hash), Path.GetFileName(file) + "의 SHA-256 " + hash + "이 tools\\MCProtocolTestSet\\README.md에 없다.");
+            }
+        }
     }
 }
