@@ -301,6 +301,7 @@ namespace NexaEmulator.Workflows
             {
                 Check("노드 " + node.Id, node.GetText("tag"), node.GetText("item"), node.TypeId == "plc.write");
                 if (node.TypeId == "plc.copy") Check("노드 " + node.Id + "(읽을 쪽)", node.GetText("fromTag"), node.GetText("fromItem"), false);
+                if (node.TypeId != "plc.copy") problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 값", node.GetText("value"), catalog));
                 if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0)
                 {
                     var block = catalog.FindBlock(node.GetText("tag"));
@@ -312,6 +313,8 @@ namespace NexaEmulator.Workflows
                         problems.Add("노드 " + node.Id + ": 값이 비어 있다. 빈 값은 글자(A) 항목에만 쓸 수 있다.");
                 }
             }
+            foreach (var node in Nodes.Where(n => n.TypeId == "log"))
+                problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 내용", node.GetText("message"), catalog));
             return problems;
         }
 

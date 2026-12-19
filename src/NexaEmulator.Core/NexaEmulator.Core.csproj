@@ -78,6 +78,7 @@
     <Compile Include="Workflows\EmulatorNodes.cs" />
     <Compile Include="Workflows\RunEvent.cs" />
     <Compile Include="Workflows\TriggerSpec.cs" />
+    <Compile Include="Workflows\ValueTemplate.cs" />
     <Compile Include="Workflows\WorkflowEngine.cs" />
     <Compile Include="Workflows\WorkflowModel.cs" />
   </ItemGroup>

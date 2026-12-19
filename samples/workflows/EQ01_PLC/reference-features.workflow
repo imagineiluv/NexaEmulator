@@ -3,7 +3,7 @@
   "metadata": {
     "id": "reference",
     "name": "참고: 워크플로우 기능 모음",
-    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결(반복)은 만들 수 없다. 반복은 펼쳐 적거나, 다른 워크플로우의 write 트리거(source any)로 잇는다.",
+    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결(반복)은 만들 수 없다. 반복은 펼쳐 적거나, 다른 워크플로우의 write 트리거(source any)로 잇는다.",
     "extensions": {
       "nexa.plcemu": {
         "trigger": {
@@ -282,7 +282,7 @@
         "typeId": "log",
         "joinPolicy": "all",
         "properties": {
-          "message": "로트 ID가 LOT-0001이다."
+          "message": "로트 ID가 맞다: {EQ01_LOT_START_REQ.LOT_ID}. 값에 {{태그.항목}}을 넣으면 지금 값으로 바뀐다."
         },
         "ports": [
           {
@@ -560,7 +560,7 @@
         "typeId": "log",
         "joinPolicy": "all",
         "properties": {
-          "message": "참고 워크플로우가 끝났다."
+          "message": "참고 워크플로우가 끝났다. COUNT {EQ01_PROCESS_DATA.COUNT}, 하나 더하면 {EQ01_PROCESS_DATA.COUNT+1}, 중괄호 글자는 {{ }}."
         },
         "ports": [
           {
