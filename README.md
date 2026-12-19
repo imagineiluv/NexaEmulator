@@ -35,7 +35,12 @@
   .\build.ps1                # 복원, 빌드, 테스트, .\dist로 복사
   .\build.ps1 -SkipTests
   .\build.ps1 -Vs2019Check   # VS 2019 컴파일러(Roslyn 3.11)로 빌드해 C# 10 이상 문법을 잡는다
+  .\build.ps1 -Locked        # 잠금 파일(packages.lock.json)과 다른 패키지 버전을 받지 않는다
   ```
+
+**패키지 잠금:** 프로젝트마다 `packages.lock.json`에 패키지 버전과 내용 해시가 있다. 미러의 패키지 내용이 다르면 복원이 멈춘다(NU1403). 패키지를 바꾸면 Visual Studio에서 한 번 복원하거나 `.\build.ps1`을 돌려 잠금 파일을 새로 만들고 함께 커밋한다. `-Vs2019Check`는 컴파일러 패키지가 더해져 잠금 파일이 달라지므로 `obj\` 아래의 잠금 파일을 쓴다.
+
+**CI:** GitHub Actions(`.github/workflows/build.yml`)가 push와 PR마다 Windows에서 `.\build.ps1 -Locked`(빌드와 시험)와 `.\build.ps1 -Vs2019Check -SkipTests`를 돈다. null 경고(CS86xx)는 오류다.
 
 **프로젝트 규칙:** 프로젝트는 classic csproj, .NET Framework 4.8, C# 9이다. SDK 형식으로 바꾸면 VS 2019가 프로젝트를 언로드한다. 새 `.cs` 파일은 `.csproj`에 적어야 컴파일된다. `ProjectFileTests`가 빠진 파일을 잡는다.
 

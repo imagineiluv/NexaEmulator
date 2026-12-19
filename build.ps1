@@ -15,6 +15,7 @@
   .\build.ps1 -TestFilter TagTests
   .\build.ps1 -Vs2019Check     # Visual Studio 2019 컴파일러(Roslyn 3.11)로 빌드해 C# 10 이상 문법을 잡는다
   .\build.ps1 -NoAudit         # 취약점 데이터가 없는 미러에서 NU1900 경고를 끈다
+  .\build.ps1 -Locked          # packages.lock.json과 다른 패키지 버전을 받지 않는다(CI)
 #>
 param(
     [string]$Configuration = 'Release',
@@ -24,6 +25,7 @@ param(
     [string]$TestFilter,
     [switch]$Vs2019Check,
     [switch]$NoAudit,
+    [switch]$Locked,
     # 쓸 MSBuild.exe. 없으면 vswhere로 MSBuild가 있는 가장 새 Visual Studio를 찾는다.
     [string]$MSBuild
 )
@@ -63,6 +65,7 @@ Write-Host "MSBuild: $MSBuild"
 
 $common = @('-nologo', '-verbosity:minimal', "-p:Configuration=$Configuration")
 if ($NoAudit) { $common += '-p:NuGetAudit=false' }
+if ($Locked) { $common += '-p:RestoreLockedMode=true' }
 # VS 2019 컴파일러는 Microsoft.Net.Compilers.Toolset 3.11.0 패키지에서 온다(NuGet 원본에 있어야 한다).
 if ($Vs2019Check) { $common += '-p:Vs2019Compiler=true' }
 

@@ -66,6 +66,27 @@ namespace NexaEmulator.Tests
             Assert.All(listed, f => Assert.True(File.Exists(f), f + " 없음"));
         }
 
+        [Theory]
+        [MemberData(nameof(Projects))]
+        public void Project_has_a_lock_file_with_its_package_versions(string project)
+        {
+            var path = Path.Combine(TestSupport.RepoRoot(), project);
+            var lockFile = Path.Combine(Path.GetDirectoryName(path)!, "packages.lock.json");
+            Assert.True(File.Exists(lockFile), "packages.lock.json이 없다. 한 번 복원해 만들고 함께 커밋한다: " + lockFile);
+            var text = File.ReadAllText(lockFile);
+            foreach (var package in XDocument.Load(path).Descendants(Ms + "PackageReference"))
+            {
+                var name = (string)package.Attribute("Include")!;
+                var version = (string)package.Attribute("Version")!;
+                // 잠금 파일은 바로 참조한 패키지를 "requested": "[버전, )"로 적는다.
+                var entry = "\"" + name + "\": {";
+                var at = text.IndexOf(entry, StringComparison.Ordinal);
+                Assert.True(at >= 0, name + "이 잠금 파일에 없다. 복원해 잠금 파일을 새로 만든다.");
+                var next = text.IndexOf('}', at);
+                Assert.Contains("\"requested\": \"[" + version + ", )\"", text.Substring(at, next - at));
+            }
+        }
+
         [Fact]
         public void Lib_dlls_match_the_hashes_in_their_readme()
         {

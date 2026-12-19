@@ -22,10 +22,22 @@
     <DisableSystemTextJsonSourceGenerator>true</DisableSystemTextJsonSourceGenerator>
     <!-- NexaLogic·NexaFramework DLL을 둔 폴더(lib\README.md 참고). -->
     <NexaLibDir>$(MSBuildThisFileDirectory)lib\</NexaLibDir>
+    <!-- null 경고(CS86xx)는 오류로 다룬다. -->
+    <WarningsAsErrors>$(WarningsAsErrors);nullable</WarningsAsErrors>
+    <!--
+      NuGet 잠금 파일: 프로젝트마다 packages.lock.json에 패키지 버전과 내용 해시를 적어 둔다. 미러에서 받은 패키지의
+      내용이 다르면 복원이 멈춘다(NU1403). build.ps1 -Locked(-p:RestoreLockedMode=true)는 잠금 파일과 다른 버전을 받지 않는다.
+      패키지를 바꾸면 잠금 없이 한 번 복원해 잠금 파일을 새로 만들고 함께 커밋한다.
+    -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <!-- -p:Vs2019Compiler=true: Visual Studio 2019 16.11의 C# 컴파일러(Roslyn 3.11)로 컴파일한다. -->
   <ItemGroup Condition="'$(Vs2019Compiler)' == 'true'">
     <PackageReference Include="Microsoft.Net.Compilers.Toolset" Version="3.11.0" PrivateAssets="all" />
   </ItemGroup>
+  <!-- 컴파일러 패키지가 더해지면 잠금 파일이 달라지므로, 그때는 커밋하지 않는 obj 아래의 잠금 파일을 쓴다. -->
+  <PropertyGroup Condition="'$(Vs2019Compiler)' == 'true'">
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)\obj\packages.vs2019.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
 </Project>

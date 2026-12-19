@@ -1,0 +1,39 @@
+# Windows에서 빌드·시험한다. 폐쇄망 PC와 같은 명령(build.ps1)을 쓴다.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # 잠금 파일(packages.lock.json)과 같은 패키지로 복원하고, 빌드·시험한 뒤 dist로 모은다.
+      - name: Build and test (locked restore)
+        shell: pwsh
+        run: ./build.ps1 -Locked
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexaEmulator-dist
+          path: dist/
+          retention-days: 7
+
+      # Visual Studio 2019 컴파일러(Roslyn 3.11)로 다시 컴파일해 C# 10 이상 문법을 잡는다.
+      - name: Compile with the Visual Studio 2019 compiler
+        shell: pwsh
+        run: ./build.ps1 -Vs2019Check -SkipTests
