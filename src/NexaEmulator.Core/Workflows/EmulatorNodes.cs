@@ -20,6 +20,8 @@ namespace NexaEmulator.Workflows
         Integer,
         /// <summary>비교 연산자(eq, ne, gt, ge, lt, le).</summary>
         Operator,
+        /// <summary>조건 묶기(all 모두, any 하나라도). 비우면 all.</summary>
+        Match,
     }
 
     /// <summary>노드 속성 하나의 설명. 편집 화면이 이것으로 입력 칸을 만든다.</summary>
@@ -83,6 +85,8 @@ namespace NexaEmulator.Workflows
         private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false);
         private static readonly NodePropertyInfo Op = new NodePropertyInfo("op", "비교", NodePropertyKind.Operator, true, "eq");
         private static readonly NodePropertyInfo Value = new NodePropertyInfo("value", "값({태그.항목}은 그 값)", NodePropertyKind.Text, true);
+        private static readonly NodePropertyInfo Also = new NodePropertyInfo("also", "함께 볼 조건(;로 나눔. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0)", NodePropertyKind.Text, false);
+        private static readonly NodePropertyInfo Match = new NodePropertyInfo("match", "조건 묶기(모두 또는 하나라도)", NodePropertyKind.Match, false);
 
         public static IReadOnlyList<NodeTypeInfo> All { get; } = new[]
         {
@@ -91,12 +95,14 @@ namespace NexaEmulator.Workflows
                 typeof(PlcWriteNode), new[] { "out" },
                 new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Text, false),
                     new NodePropertyInfo("value", "값(비우면 빈 글자, {태그.항목}은 그 값)", NodePropertyKind.Text, false) }),
-            new NodeTypeInfo("plc.wait", "값 기다리기", "항목 값이 조건을 만족할 때까지 기다린다. 시간이 지나면 timeout 포트로 나간다.",
+            new NodeTypeInfo("plc.wait", "값 기다리기", "항목 값이 조건을 만족할 때까지 기다린다. 시간이 지나면 timeout 포트로 나간다. " +
+                "함께 볼 조건을 적으면 그 조건들과 묶어서(모두 또는 하나라도) 같은 순간에 만족할 때까지 기다린다.",
                 typeof(PlcWaitNode), new[] { "matched", "timeout" },
-                new[] { Tag, Item, Op, Value, new NodePropertyInfo("timeoutMs", "제한 시간(ms)", NodePropertyKind.Integer, true, "5000") }),
-            new NodeTypeInfo("plc.check", "값 확인", "항목 값을 한 번 보고 조건에 따라 true 또는 false 포트로 나간다.",
+                new[] { Tag, Item, Op, Value, new NodePropertyInfo("timeoutMs", "제한 시간(ms)", NodePropertyKind.Integer, true, "5000"), Also, Match }),
+            new NodeTypeInfo("plc.check", "값 확인", "항목 값을 한 번 보고 조건에 따라 true 또는 false 포트로 나간다. " +
+                "함께 볼 조건을 적으면 그 조건들과 묶어서(모두 또는 하나라도) 본다.",
                 typeof(PlcCheckNode), new[] { "true", "false" },
-                new[] { Tag, Item, Op, Value }),
+                new[] { Tag, Item, Op, Value, Also, Match }),
             new NodeTypeInfo("plc.copy", "값 복사", "읽을 항목의 지금 값을 쓸 항목에 그대로 쓴다. 클라이언트가 쓴 ID를 다른 항목으로 되돌려 줄 때 쓴다.",
                 typeof(PlcCopyNode), new[] { "out" },
                 new[]
@@ -154,6 +160,12 @@ namespace NexaEmulator.Workflows
                         w.WritePropertyName("enum");
                         w.WriteStartArray();
                         foreach (var op in Condition.Operators) w.WriteStringValue(op);
+                        w.WriteEndArray();
+                        break;
+                    case NodePropertyKind.Match:
+                        w.WritePropertyName("enum");
+                        w.WriteStartArray();
+                        foreach (var match in ConditionList.Matches) w.WriteStringValue(match);
                         w.WriteEndArray();
                         break;
                     default:
@@ -343,6 +355,17 @@ namespace NexaEmulator.Workflows
             var item = OptionalText(context, "item");
             var op = Text(context, "op", "eq");
             var expected = Expand(Text(context, "value"));
+            var also = OptionalText(context, "also");
+            if (also != null)
+            {
+                var match = OptionalText(context, "match");
+                var conditions = new List<TagCondition> { new TagCondition(tag, item, op, expected) };
+                conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), Run.Device));
+                var (all, text) = ConditionList.Evaluate(conditions, match, Run.Device);
+                return Task.FromResult<(string?, string)>((all ? "true" : "false",
+                    text + " → " + ConditionList.DescribeMatch(match) + " " + (all ? "참" : "거짓")));
+            }
+
             var actual = Run.Device.ReadItem(tag, item);
             var result = Condition.Evaluate(actual, op, expected);
             return Task.FromResult<(string?, string)>((result ? "true" : "false",
@@ -390,6 +413,10 @@ namespace NexaEmulator.Workflows
             var item = PlcDevice.RequireItem(block, itemName);
             Condition.Normalize(op);
 
+            // 함께 볼 조건이 있으면 그 블록들도 지켜보고, 묶은 조건이 같은 순간에 맞을 때 끝낸다.
+            var also = OptionalText(context, "also");
+            if (also != null) return await WaitAllAsync(tag, itemName, op, expected, also, OptionalText(context, "match"), timeout, cancellationToken).ConfigureAwait(false);
+
             var matched = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             void Check()
             {
@@ -421,6 +448,53 @@ namespace NexaEmulator.Workflows
                 var condition = Target(tag, itemName) + " " + Condition.Describe(op) + " " + expected;
                 if (done == matched.Task) return ("matched", condition + " (값 " + await matched.Task.ConfigureAwait(false) + ")");
                 return ("timeout", condition + " 를 " + timeout + "ms 동안 기다렸지만 오지 않았다(지금 값 " + device.ReadItem(block, item) + ").");
+            }
+            finally
+            {
+                device.BlockWritten -= handler;
+            }
+        }
+
+        private async Task<(string? Port, string Message)> WaitAllAsync(string tag, string? item, string op, string expected, string also, string? match, int timeout,
+            CancellationToken cancellationToken)
+        {
+            var device = Run.Device;
+            var conditions = new List<TagCondition> { new TagCondition(tag, item, op, expected) };
+            conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), device)); // 기다리기 시작할 때 한 번 바꾼다
+            foreach (var condition in conditions) PlcDevice.RequireItem(device.RequireBlock(condition.Tag), condition.Item);
+            var blocks = ConditionList.Blocks(conditions, device.Catalog);
+            var joined = ConditionList.DescribeMatch(match);
+
+            var matched = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Check()
+            {
+                try
+                {
+                    var (result, text) = ConditionList.Evaluate(conditions, match, device);
+                    if (result) matched.TrySetResult(text);
+                }
+                catch (Exception ex)
+                {
+                    matched.TrySetException(ex);
+                }
+            }
+
+            EventHandler<BlockWrittenEventArgs> handler = (s, e) =>
+            {
+                if (blocks.Contains(e.Block)) Check();
+            };
+
+            device.BlockWritten += handler;
+            try
+            {
+                Check();
+                using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var delay = Task.Delay(timeout, timer.Token);
+                var done = await Task.WhenAny(matched.Task, delay).ConfigureAwait(false);
+                timer.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (done == matched.Task) return ("matched", await matched.Task.ConfigureAwait(false) + " → " + joined + " 참");
+                return ("timeout", "조건(" + joined + ")을 " + timeout + "ms 동안 기다렸지만 오지 않았다. 지금: " + ConditionList.Evaluate(conditions, match, device).Text);
             }
             finally
             {

@@ -23,7 +23,7 @@ namespace NexaEmulator.Workflows
             }
         }
 
-        /// <summary>eq, ne, gt, ge, lt, le 또는 ==, !=, &gt;, &gt;=, &lt;, &lt;=를 받는다.</summary>
+        /// <summary>eq, ne, gt, ge, lt, le 또는 ==, !=, &gt;, &gt;=, &lt;, &lt;=, 화면에 보이는 ≠, ≥, ≤를 받는다.</summary>
         public static string Normalize(string? op)
         {
             switch ((op ?? "eq").Trim().ToLowerInvariant())
@@ -34,15 +34,18 @@ namespace NexaEmulator.Workflows
                 case "==": return "eq";
                 case "ne":
                 case "!=":
-                case "<>": return "ne";
+                case "<>":
+                case "≠": return "ne";
                 case "gt":
                 case ">": return "gt";
                 case "ge":
-                case ">=": return "ge";
+                case ">=":
+                case "≥": return "ge";
                 case "lt":
                 case "<": return "lt";
                 case "le":
-                case "<=": return "le";
+                case "<=":
+                case "≤": return "le";
                 default: throw new FormatException("비교 연산자 '" + op + "'를 모른다(eq, ne, gt, ge, lt, le).");
             }
         }

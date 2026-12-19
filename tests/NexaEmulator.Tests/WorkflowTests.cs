@@ -191,16 +191,29 @@ namespace NexaEmulator.Tests
 
             List<RunEvent> run;
             lock (events) run = events.Where(e => e.Kind == RunEventKind.NodeFinished).ToList();
-            Assert.Equal(24, run.Count); // 28개 중 지나지 않는 갈래 4개(small, lot_diff, got_req, alarm)를 뺀 수
+            // 45개 중 지나지 않는 갈래 9개를 뺀 수
+            var skipped = new[] { "small", "lot_diff", "got_req", "alarm", "and_ng", "or_ok", "all_no", "any_no", "both_came" };
+            Assert.Equal(36, run.Count);
             string Port(string id) => run.Single(e => e.NodeId == id).Status!;
             Assert.Equal("true", Port("check_count"));
             Assert.Equal("true", Port("check_lot"));
             Assert.Equal("timeout", Port("wait_req"));
             Assert.Equal("false", Port("check_alarm"));
+            // 여러 조건: 이어 붙인 그리고·또는, 함께 볼 조건(모두·하나라도), 함께 기다리기
+            Assert.Equal("true", Port("and_mode"));
+            Assert.Equal("true", Port("and_run"));
+            Assert.Equal("false", Port("or_alarm"));
+            Assert.Equal("false", Port("or_busy"));
+            Assert.Equal("true", Port("also_all"));
+            Assert.Equal("EQ01_STATUS.MODE = 2 (= 2 → 참) 그리고 EQ01_STATUS.RUN = 1 (= 1 → 참) 그리고 EQ01_SIGNAL.COMPLETE = 0 (= 0 → 참) 그리고 " +
+                         "EQ01_LOT_START_REPLY.REPLY = 0 (= 0 → 참) → 모두 참", run.Single(e => e.NodeId == "also_all").Message);
+            Assert.Equal("true", Port("also_any"));
+            Assert.Contains("EQ01_PROCESS_DATA.COUNT = 70000 (≥ 70000 → 참)", run.Single(e => e.NodeId == "also_any").Message);
+            Assert.Equal("timeout", Port("wait_both"));
             Assert.Contains("REPLY ← EQ01_LOT_START_REQ.REQ (0)", run.Single(e => e.NodeId == "echo").Message);
             Assert.Equal("로트 ID가 맞다: LOT-0001. 값에 {태그.항목}을 넣으면 지금 값으로 바뀐다.", run.Single(e => e.NodeId == "lot_same").Message);
             Assert.Equal("참고 워크플로우가 끝났다. COUNT 70000, 하나 더하면 70001, 중괄호 글자는 { }.", run.Single(e => e.NodeId == "done").Message);
-            Assert.DoesNotContain(run, e => e.NodeId == "small" || e.NodeId == "lot_diff" || e.NodeId == "got_req" || e.NodeId == "alarm");
+            Assert.DoesNotContain(run, e => skipped.Contains(e.NodeId));
         }
 
         /// <summary>값 복사, 빈 값 쓰기(글자 항목 지우기), 그리고 실행 전에 알려 주는 태그 경고.</summary>

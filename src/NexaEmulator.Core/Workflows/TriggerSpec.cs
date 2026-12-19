@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -22,6 +23,7 @@ namespace NexaEmulator.Workflows
     /// <summary>
     /// 워크플로우를 언제 실행할지. 워크플로우 파일의 metadata.extensions["nexa.plcemu"].trigger에 둔다.
     /// 예: { "on": "write", "tag": "LOT_START_REQ", "item": "REQ", "op": "eq", "value": "1", "whileRunning": "queue" }
+    /// 여러 태그를 묶으려면 "also": "EQ_STATUS.MODE = 1; EQ_SIGNAL.READY = 1", "match": "all"(또는 "any")을 더한다(<see cref="ConditionList"/>).
     /// </summary>
     public sealed class TriggerSpec
     {
@@ -38,6 +40,27 @@ namespace NexaEmulator.Workflows
         public string Op { get; set; } = "eq";
 
         public string? Value { get; set; }
+
+        /// <summary>Write: 함께 볼 조건(;로 나눈 "태그.항목 비교 값"). 비우면 첫 조건만 본다.</summary>
+        public string? Also { get; set; }
+
+        /// <summary>Write: 첫 조건과 함께 볼 조건을 묶는 방법. all(모두, 기본) 또는 any(하나라도).</summary>
+        public string Match { get; set; } = ConditionList.All;
+
+        /// <summary>읽은 함께 볼 조건(글이 같으면 다시 읽지 않는다). 글이 틀리면 <see cref="FormatException"/>.</summary>
+        internal IReadOnlyList<TagCondition> AlsoConditions
+        {
+            get
+            {
+                var cached = _also;
+                if (cached != null && string.Equals(cached.Value.Text, Also, StringComparison.Ordinal)) return cached.Value.Conditions;
+                var conditions = ConditionList.Parse(Also);
+                _also = (Also, conditions);
+                return conditions;
+            }
+        }
+
+        private (string? Text, IReadOnlyList<TagCondition> Conditions)? _also;
 
         /// <summary>Write: true면 에뮬레이터 자신의 쓰기(화면에서 바꾼 값 포함)에도 반응한다. 기본은 클라이언트 쓰기만.</summary>
         public bool AnySource { get; set; }
@@ -62,9 +85,23 @@ namespace NexaEmulator.Workflows
                 case TriggerKind.Startup: return "시작할 때";
                 case TriggerKind.Interval: return IntervalMs.ToString(CultureInfo.InvariantCulture) + "ms마다";
                 case TriggerKind.Write:
-                    return (Tag ?? "?") + (string.IsNullOrWhiteSpace(Item) ? string.Empty : "." + Item) + " " + Condition.Describe(Op) + " " + (Value ?? "?") +
+                    return (Tag ?? "?") + (string.IsNullOrWhiteSpace(Item) ? string.Empty : "." + Item) + " " + Condition.Describe(Op) + " " + (Value ?? "?") + DescribeAlso() +
                            (AnySource ? " (모든 쓰기" : " (클라이언트 쓰기") + queue + ")";
                 default: return QueuesWhileRunning ? "수동(실행 중이면 이어서)" : "수동";
+            }
+        }
+
+        private string DescribeAlso()
+        {
+            if (string.IsNullOrWhiteSpace(Also)) return string.Empty;
+            try
+            {
+                var joiner = ConditionList.Joiner(Match);
+                return joiner + string.Join(joiner, AlsoConditions.Select(c => c.ToString()));
+            }
+            catch (FormatException)
+            {
+                return " + " + Also!.Trim();
             }
         }
 
@@ -76,8 +113,17 @@ namespace NexaEmulator.Workflows
                 case TriggerKind.Write:
                     if (string.IsNullOrWhiteSpace(Tag)) return "트리거에 tag가 필요하다(item은 블록에 항목이 하나뿐이면 비워도 된다).";
                     if (Value is null) return "트리거에 value가 필요하다.";
-                    try { Condition.Normalize(Op); }
-                    catch (FormatException ex) { return ex.Message; }
+                    try
+                    {
+                        Condition.Normalize(Op);
+                        ConditionList.NormalizeMatch(Match);
+                        _ = AlsoConditions;
+                    }
+                    catch (FormatException ex)
+                    {
+                        return ex.Message;
+                    }
+
                     return null;
                 case TriggerKind.Interval:
                     return IntervalMs < 50 ? "트리거 간격(intervalMs)은 50 이상이어야 한다." : null;
@@ -107,6 +153,8 @@ namespace NexaEmulator.Workflows
             spec.Op = Text(trigger, "op") ?? "eq";
             spec.Value = Text(trigger, "value") ?? Text(trigger, "equals");
             spec.AnySource = string.Equals(Text(trigger, "source"), "any", StringComparison.OrdinalIgnoreCase);
+            spec.Also = Text(trigger, "also");
+            spec.Match = Text(trigger, "match") ?? ConditionList.All;
             if (int.TryParse(Text(trigger, "intervalMs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var interval))
                 spec.IntervalMs = interval;
             spec.QueueWhileRunning = string.Equals(Text(trigger, "whileRunning")?.Trim(), "queue", StringComparison.OrdinalIgnoreCase);
@@ -140,6 +188,13 @@ namespace NexaEmulator.Workflows
                         writer.WriteString("op", Op);
                         writer.WriteString("value", Value ?? string.Empty);
                         writer.WriteString("source", AnySource ? "any" : "client");
+                        // 함께 볼 조건이 없으면 적지 않는다(전에 만든 파일이 그대로 남게).
+                        if (!string.IsNullOrWhiteSpace(Also))
+                        {
+                            writer.WriteString("also", Also!.Trim());
+                            writer.WriteString("match", Matches(Match));
+                        }
+
                         break;
                     case TriggerKind.Interval:
                         writer.WriteNumber("intervalMs", IntervalMs);
@@ -156,6 +211,18 @@ namespace NexaEmulator.Workflows
         }
 
         public TriggerSpec Clone() => (TriggerSpec)MemberwiseClone();
+
+        private static string Matches(string match)
+        {
+            try
+            {
+                return ConditionList.NormalizeMatch(match);
+            }
+            catch (FormatException)
+            {
+                return match;
+            }
+        }
 
         private static string? Text(JsonElement element, string name) =>
             element.TryGetProperty(name, out var value) ? Condition.ToText(value) : null;

@@ -3,7 +3,7 @@
   "metadata": {
     "id": "reference",
     "name": "참고: 워크플로우 기능 모음",
-    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결(반복)은 만들 수 없다. 반복은 펼쳐 적거나, 다른 워크플로우의 write 트리거(source any)로 잇는다.",
+    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 여러 조건(아래 줄 ①~⑤): 값 확인을 true로 이으면 '그리고', false로 이으면 '또는'. 노드 하나에 \"함께 볼 조건\"(;로 나눔)과 \"조건 묶기\"(모두·하나라도)를 적으면 여러 태그를 한 번에 본다. 값 기다리기에 적으면 묶은 조건이 같은 순간에 맞을 때까지 기다린다. 쓰기 트리거에도 같은 칸이 있다.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결(반복)은 만들 수 없다. 반복은 펼쳐 적거나, 다른 워크플로우의 write 트리거(source any)로 잇는다.",
     "extensions": {
       "nexa.plcemu": {
         "trigger": {
@@ -558,9 +558,369 @@
       {
         "id": "done",
         "typeId": "log",
-        "joinPolicy": "all",
+        "joinPolicy": "any",
         "properties": {
           "message": "참고 워크플로우가 끝났다. COUNT {EQ01_PROCESS_DATA.COUNT}, 하나 더하면 {EQ01_PROCESS_DATA.COUNT+1}, 중괄호 글자는 {{ }}."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "and_mode",
+        "typeId": "plc.check",
+        "joinPolicy": "all",
+        "properties": {
+          "item": "MODE",
+          "op": "eq",
+          "tag": "EQ01_STATUS",
+          "value": "2"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "true",
+            "direction": "output"
+          },
+          {
+            "id": "false",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "and_run",
+        "typeId": "plc.check",
+        "joinPolicy": "all",
+        "properties": {
+          "item": "RUN",
+          "op": "eq",
+          "tag": "EQ01_STATUS",
+          "value": "1"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "true",
+            "direction": "output"
+          },
+          {
+            "id": "false",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "and_ok",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "MODE=2 그리고 RUN=1이다. 값 확인을 true 포트로 이어 붙이면 '그리고'가 된다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "and_ng",
+        "typeId": "log",
+        "joinPolicy": "any",
+        "properties": {
+          "message": "MODE=2 그리고 RUN=1이 아니다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "or_alarm",
+        "typeId": "plc.check",
+        "joinPolicy": "any",
+        "properties": {
+          "item": "ALARM_CODE",
+          "op": "ne",
+          "tag": "EQ01_STATUS",
+          "value": "0"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "true",
+            "direction": "output"
+          },
+          {
+            "id": "false",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "or_busy",
+        "typeId": "plc.check",
+        "joinPolicy": "all",
+        "properties": {
+          "item": "BUSY",
+          "op": "eq",
+          "tag": "EQ01_SIGNAL",
+          "value": "1"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "true",
+            "direction": "output"
+          },
+          {
+            "id": "false",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "or_ok",
+        "typeId": "log",
+        "joinPolicy": "any",
+        "properties": {
+          "message": "ALARM_CODE≠0 또는 BUSY=1이다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "or_ng",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "ALARM_CODE=0이고 BUSY=0이다. 값 확인을 false 포트로 이어 붙이면 '또는'이 된다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "also_all",
+        "typeId": "plc.check",
+        "joinPolicy": "any",
+        "properties": {
+          "also": "EQ01_STATUS.RUN = 1; EQ01_SIGNAL.COMPLETE = 0; EQ01_LOT_START_REPLY.REPLY = {EQ01_LOT_START_REQ.REQ}",
+          "item": "MODE",
+          "op": "eq",
+          "tag": "EQ01_STATUS",
+          "value": "2"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "true",
+            "direction": "output"
+          },
+          {
+            "id": "false",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "all_yes",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "MODE=2, RUN=1, COMPLETE=0이고 REPLY가 REQ와 같다(노드 하나에 조건 넷)."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "all_no",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "함께 볼 조건 가운데 거짓이 있다. 진행 기록에 조건마다 값이 남는다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "also_any",
+        "typeId": "plc.check",
+        "joinPolicy": "any",
+        "properties": {
+          "also": "EQ01_SIGNAL.BUSY = 1; EQ01_PROCESS_DATA.COUNT >= 70000",
+          "item": "ALARM_CODE",
+          "match": "any",
+          "op": "ne",
+          "tag": "EQ01_STATUS",
+          "value": "0"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "true",
+            "direction": "output"
+          },
+          {
+            "id": "false",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "any_yes",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "ALARM_CODE≠0, BUSY=1, COUNT≥70000 가운데 하나 이상이 참이다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "any_no",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "셋 다 거짓이다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "wait_both",
+        "typeId": "plc.wait",
+        "joinPolicy": "any",
+        "properties": {
+          "also": "EQ01_STATUS.MODE = 1",
+          "item": "REQ",
+          "op": "eq",
+          "tag": "EQ01_LOT_START_REQ",
+          "timeoutMs": 1500,
+          "value": "1"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "matched",
+            "direction": "output"
+          },
+          {
+            "id": "timeout",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "both_came",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "REQ=1 그리고 MODE=1이 같은 순간에 맞았다. 태그 탭에서 MODE를 1로 바꾼 뒤 REQ를 1로 바꾸면 이쪽으로 온다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "both_late",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "1.5초 안에 REQ=1 그리고 MODE=1이 함께 오지 않았다."
         },
         "ports": [
           {
@@ -923,6 +1283,270 @@
           "portId": "out"
         },
         "to": {
+          "nodeId": "and_mode",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e33",
+        "from": {
+          "nodeId": "and_mode",
+          "portId": "true"
+        },
+        "to": {
+          "nodeId": "and_run",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e34",
+        "from": {
+          "nodeId": "and_mode",
+          "portId": "false"
+        },
+        "to": {
+          "nodeId": "and_ng",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e35",
+        "from": {
+          "nodeId": "and_run",
+          "portId": "true"
+        },
+        "to": {
+          "nodeId": "and_ok",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e36",
+        "from": {
+          "nodeId": "and_run",
+          "portId": "false"
+        },
+        "to": {
+          "nodeId": "and_ng",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e37",
+        "from": {
+          "nodeId": "and_ok",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "or_alarm",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e38",
+        "from": {
+          "nodeId": "and_ng",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "or_alarm",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e39",
+        "from": {
+          "nodeId": "or_alarm",
+          "portId": "true"
+        },
+        "to": {
+          "nodeId": "or_ok",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e40",
+        "from": {
+          "nodeId": "or_alarm",
+          "portId": "false"
+        },
+        "to": {
+          "nodeId": "or_busy",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e41",
+        "from": {
+          "nodeId": "or_busy",
+          "portId": "true"
+        },
+        "to": {
+          "nodeId": "or_ok",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e42",
+        "from": {
+          "nodeId": "or_busy",
+          "portId": "false"
+        },
+        "to": {
+          "nodeId": "or_ng",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e43",
+        "from": {
+          "nodeId": "or_ok",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "also_all",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e44",
+        "from": {
+          "nodeId": "or_ng",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "also_all",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e45",
+        "from": {
+          "nodeId": "also_all",
+          "portId": "true"
+        },
+        "to": {
+          "nodeId": "all_yes",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e46",
+        "from": {
+          "nodeId": "also_all",
+          "portId": "false"
+        },
+        "to": {
+          "nodeId": "all_no",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e47",
+        "from": {
+          "nodeId": "all_yes",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "also_any",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e48",
+        "from": {
+          "nodeId": "all_no",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "also_any",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e49",
+        "from": {
+          "nodeId": "also_any",
+          "portId": "true"
+        },
+        "to": {
+          "nodeId": "any_yes",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e50",
+        "from": {
+          "nodeId": "also_any",
+          "portId": "false"
+        },
+        "to": {
+          "nodeId": "any_no",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e51",
+        "from": {
+          "nodeId": "any_yes",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "wait_both",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e52",
+        "from": {
+          "nodeId": "any_no",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "wait_both",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e53",
+        "from": {
+          "nodeId": "wait_both",
+          "portId": "matched"
+        },
+        "to": {
+          "nodeId": "both_came",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e54",
+        "from": {
+          "nodeId": "wait_both",
+          "portId": "timeout"
+        },
+        "to": {
+          "nodeId": "both_late",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e55",
+        "from": {
+          "nodeId": "both_came",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "done",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e56",
+        "from": {
+          "nodeId": "both_late",
+          "portId": "out"
+        },
+        "to": {
           "nodeId": "done",
           "portId": "in"
         }
@@ -938,6 +1562,90 @@
           "y": 365
         },
         "label": "참: 알람 있음"
+      },
+      "all_no": {
+        "position": {
+          "x": 1930,
+          "y": 865
+        },
+        "label": "③ 하나라도 거짓"
+      },
+      "all_yes": {
+        "position": {
+          "x": 1930,
+          "y": 735
+        },
+        "label": "③ 모두 참"
+      },
+      "also_all": {
+        "position": {
+          "x": 1660,
+          "y": 800
+        },
+        "label": "여러 조건 ③ 함께 볼 조건(모두), 다른 태그와 비교, 합치기(any)"
+      },
+      "also_any": {
+        "position": {
+          "x": 2200,
+          "y": 800
+        },
+        "label": "여러 조건 ④ 함께 볼 조건(하나라도), 합치기(any)"
+      },
+      "and_mode": {
+        "position": {
+          "x": 40,
+          "y": 800
+        },
+        "label": "여러 조건 ① 이어 붙이기(그리고): MODE=2?"
+      },
+      "and_ng": {
+        "position": {
+          "x": 580,
+          "y": 865
+        },
+        "label": "① 하나라도 거짓"
+      },
+      "and_ok": {
+        "position": {
+          "x": 580,
+          "y": 735
+        },
+        "label": "① 둘 다 참"
+      },
+      "and_run": {
+        "position": {
+          "x": 310,
+          "y": 735
+        },
+        "label": "① 그리고 RUN=1? (true로 잇는다)"
+      },
+      "any_no": {
+        "position": {
+          "x": 2470,
+          "y": 865
+        },
+        "label": "④ 모두 거짓"
+      },
+      "any_yes": {
+        "position": {
+          "x": 2470,
+          "y": 735
+        },
+        "label": "④ 하나라도 참"
+      },
+      "both_came": {
+        "position": {
+          "x": 3010,
+          "y": 735
+        },
+        "label": "⑤ matched: 같은 순간에 둘 다"
+      },
+      "both_late": {
+        "position": {
+          "x": 3010,
+          "y": 865
+        },
+        "label": "⑤ timeout"
       },
       "busy_off": {
         "position": {
@@ -997,8 +1705,8 @@
       },
       "done": {
         "position": {
-          "x": 2740,
-          "y": 430
+          "x": 3280,
+          "y": 800
         },
         "label": "끝"
       },
@@ -1065,6 +1773,34 @@
         },
         "label": "timeout 포트"
       },
+      "or_alarm": {
+        "position": {
+          "x": 850,
+          "y": 800
+        },
+        "label": "여러 조건 ② 이어 붙이기(또는): ALARM_CODE≠0? 합치기(any)"
+      },
+      "or_busy": {
+        "position": {
+          "x": 1120,
+          "y": 865
+        },
+        "label": "② 또는 BUSY=1? (false로 잇는다)"
+      },
+      "or_ng": {
+        "position": {
+          "x": 1390,
+          "y": 865
+        },
+        "label": "② 둘 다 거짓"
+      },
+      "or_ok": {
+        "position": {
+          "x": 1390,
+          "y": 735
+        },
+        "label": "② 하나라도 참, 합치기(any)"
+      },
       "pause": {
         "position": {
           "x": 580,
@@ -1120,6 +1856,13 @@
           "y": 40
         },
         "label": "갈래 A: EXP 쓰기"
+      },
+      "wait_both": {
+        "position": {
+          "x": 2740,
+          "y": 800
+        },
+        "label": "여러 조건 ⑤ 함께 기다리기(모두, 1.5초), 합치기(any)"
       },
       "wait_req": {
         "position": {

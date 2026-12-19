@@ -260,11 +260,21 @@ namespace NexaEmulator.Desktop.ViewModels
         public PropertyRow(NodePropertyInfo info, string value)
         {
             Info = info;
-            _value = value;
+            // 조건 묶기는 기본(all)을 빈 값으로 보인다(파일에 적지 않는 값).
+            _value = info.Kind == NodePropertyKind.Match && value.Trim().Length > 0 && IsAll(value) ? string.Empty : value;
         }
 
         public static IReadOnlyList<Choice<string>> Operators { get; } =
             Condition.Operators.Select(o => new Choice<string>(o, Condition.Describe(o) + "  (" + o + ")")).ToList();
+
+        public static IReadOnlyList<Choice<string>> Matches { get; } = new[]
+        {
+            new Choice<string>(string.Empty, "모두  (all, 그리고)"),
+            new Choice<string>(ConditionList.Any, "하나라도  (any, 또는)"),
+        };
+
+        /// <summary>고르는 칸의 목록(비교 또는 조건 묶기).</summary>
+        public IReadOnlyList<Choice<string>> Choices => Info.Kind == NodePropertyKind.Match ? Matches : Operators;
 
         public NodePropertyInfo Info { get; }
 
@@ -282,9 +292,9 @@ namespace NexaEmulator.Desktop.ViewModels
             }
         }
 
-        public bool IsOperator => Info.Kind == NodePropertyKind.Operator;
+        public bool IsChoice => Info.Kind == NodePropertyKind.Operator || Info.Kind == NodePropertyKind.Match;
 
-        public bool IsText => !IsOperator;
+        public bool IsText => !IsChoice;
 
         public string Value
         {
@@ -303,6 +313,18 @@ namespace NexaEmulator.Desktop.ViewModels
         }
 
         public bool HasError => !string.IsNullOrEmpty(_error);
+
+        private static bool IsAll(string value)
+        {
+            try
+            {
+                return ConditionList.NormalizeMatch(value) == ConditionList.All;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
 
         /// <summary>화면만 바꾼다(모델에 다시 쓰지 않는다).</summary>
         public void Reset(string value)

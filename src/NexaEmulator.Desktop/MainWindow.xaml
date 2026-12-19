@@ -796,9 +796,9 @@
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}"
                                            FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Visibility="{Binding HasError, Converter={StaticResource Nx.BoolToVisibility}}" />
-                                <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:PropertyRow.Operators}" SelectedValuePath="Value" DisplayMemberPath="Text"
-                                          SelectedValue="{Binding Value}"
-                                          Visibility="{Binding IsOperator, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedValuePath="Value" DisplayMemberPath="Text"
+                                          SelectedValue="{Binding Value}" AutomationProperties.Name="{Binding Info.DisplayName}" ToolTip="{Binding DisplayName}"
+                                          Visibility="{Binding IsChoice, Converter={StaticResource Nx.BoolToVisibility}}" />
                               </Grid>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
@@ -865,6 +865,11 @@
                       <ComboBox x:Name="TriggerOpBox" SelectionChanged="OnTriggerChanged" />
                       <TextBlock Text="값" Style="{StaticResource Nx.FieldLabel}" />
                       <TextBox x:Name="TriggerValueBox" LostFocus="OnTriggerChanged" />
+                      <TextBlock Text="함께 볼 조건 (선택)" Style="{StaticResource Nx.FieldLabel}" />
+                      <TextBox x:Name="TriggerAlsoBox" LostFocus="OnTriggerChanged" AutomationProperties.Name="함께 볼 조건"
+                               ToolTip="다른 태그의 조건을 ;로 나눠 적는다. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0. 묶은 조건이 거짓에서 참으로 바뀔 때 실행한다(어느 태그가 쓰여 바뀌어도)." />
+                      <TextBlock Text="조건 묶기" Style="{StaticResource Nx.FieldLabel}" />
+                      <ComboBox x:Name="TriggerMatchBox" SelectionChanged="OnTriggerChanged" AutomationProperties.Name="조건 묶기" />
                       <TextBlock Text="간격(ms)" Style="{StaticResource Nx.FieldLabel}" />
                       <TextBox x:Name="TriggerIntervalBox" LostFocus="OnTriggerChanged" />
                       <CheckBox x:Name="TriggerAnySourceBox" Style="{StaticResource Nx.Switch}" Margin="0,18,0,0"

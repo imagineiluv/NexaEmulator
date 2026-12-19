@@ -132,6 +132,7 @@ namespace NexaEmulator.Desktop
                 new Choice<TriggerKind>(TriggerKind.Interval, "일정 간격마다"),
             };
             TriggerOpBox.ItemsSource = Condition.Operators.Select(o => new Choice<string>(o, Condition.Describe(o))).ToList();
+            TriggerMatchBox.ItemsSource = new[] { new Choice<string>(ConditionList.All, "모두 (그리고)"), new Choice<string>(ConditionList.Any, "하나라도 (또는)") };
             NodeJoinBox.ItemsSource = new[]
             {
                 new Choice<WorkflowJoinPolicy>(WorkflowJoinPolicy.All, "모두 기다림"),
@@ -1441,6 +1442,8 @@ namespace NexaEmulator.Desktop
             TriggerItemBox.Text = trigger.Item ?? string.Empty;
             TriggerOpBox.SelectedItem = TriggerOpBox.Items.Cast<Choice<string>>().FirstOrDefault(c => c.Value == Condition.Normalize(trigger.Op));
             TriggerValueBox.Text = trigger.Value ?? string.Empty;
+            TriggerAlsoBox.Text = trigger.Also ?? string.Empty;
+            TriggerMatchBox.SelectedItem = TriggerMatchBox.Items.Cast<Choice<string>>().FirstOrDefault(c => c.Value == MatchOf(trigger.Match));
             TriggerIntervalBox.Text = trigger.IntervalMs.ToString(CultureInfo.InvariantCulture);
             TriggerAnySourceBox.IsChecked = trigger.AnySource;
             TriggerQueueBox.IsChecked = trigger.QueueWhileRunning;
@@ -1454,6 +1457,8 @@ namespace NexaEmulator.Desktop
             TriggerItemBox.IsEnabled = write;
             TriggerOpBox.IsEnabled = write;
             TriggerValueBox.IsEnabled = write;
+            TriggerAlsoBox.IsEnabled = write;
+            TriggerMatchBox.IsEnabled = write;
             TriggerAnySourceBox.IsEnabled = write;
             TriggerIntervalBox.IsEnabled = kind == TriggerKind.Interval;
             TriggerQueueBox.IsEnabled = write || kind == TriggerKind.Manual;
@@ -1474,6 +1479,8 @@ namespace NexaEmulator.Desktop
             trigger.Item = Blank(TriggerItemBox.Text);
             trigger.Op = (TriggerOpBox.SelectedItem as Choice<string>)?.Value ?? "eq";
             trigger.Value = Blank(TriggerValueBox.Text);
+            trigger.Also = Blank(TriggerAlsoBox.Text);
+            trigger.Match = (TriggerMatchBox.SelectedItem as Choice<string>)?.Value ?? ConditionList.All;
             trigger.AnySource = TriggerAnySourceBox.IsChecked == true;
             trigger.QueueWhileRunning = TriggerQueueBox.IsChecked == true;
             if (int.TryParse(TriggerIntervalBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var interval) && interval > 0)
@@ -1492,6 +1499,19 @@ namespace NexaEmulator.Desktop
         }
 
         private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text!.Trim();
+
+        /// <summary>파일의 조건 묶기 글을 all·any로. 모르는 글이면 all로 보인다(트리거 검사가 알린다).</summary>
+        private static string MatchOf(string? match)
+        {
+            try
+            {
+                return ConditionList.NormalizeMatch(match);
+            }
+            catch (FormatException)
+            {
+                return ConditionList.All;
+            }
+        }
 
         // ── 노드
 

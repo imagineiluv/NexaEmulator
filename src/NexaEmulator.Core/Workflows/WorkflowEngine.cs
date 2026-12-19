@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using NexaFramework.Workflow.Compilation;
 using NexaFramework.Workflow.Runtime;
 using NexaEmulator.Runtime;
+using NexaEmulator.Tags;
 using NexaLogic.Plc.Simulator;
 
 namespace NexaEmulator.Workflows
@@ -600,8 +601,7 @@ namespace NexaEmulator.Workflows
             lock (_gate)
             {
                 if (!_started) return;
-                targets = _entries.Where(entry => entry.Trigger.Kind == TriggerKind.Write && entry.Compiled != null &&
-                                                  ReferenceEquals(Device.Catalog.FindBlock(entry.Trigger.Tag), e.Block)).ToList();
+                targets = _entries.Where(entry => entry.Trigger.Kind == TriggerKind.Write && entry.Compiled != null && Watches(entry.Trigger, e.Block)).ToList();
             }
 
             foreach (var entry in targets)
@@ -618,12 +618,30 @@ namespace NexaEmulator.Workflows
             foreach (var entry in entries.Where(e => e.Trigger.Kind == TriggerKind.Write)) entry.ResetCondition(() => Evaluate(entry));
         }
 
+        /// <summary>쓰기 트리거가 이 블록을 보는지: 첫 조건의 블록이나 함께 볼 조건의 블록.</summary>
+        private bool Watches(TriggerSpec trigger, PlcBlock block)
+        {
+            if (ReferenceEquals(Device.Catalog.FindBlock(trigger.Tag), block)) return true;
+            try
+            {
+                return trigger.AlsoConditions.Any(c => ReferenceEquals(Device.Catalog.FindBlock(c.Tag), block));
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
         private bool Evaluate(WorkflowEntry entry)
         {
             var trigger = entry.Trigger;
             try
             {
-                return Condition.Evaluate(Device.ReadItem(trigger.Tag ?? string.Empty, trigger.Item), trigger.Op, trigger.Value ?? string.Empty);
+                var also = trigger.AlsoConditions;
+                if (also.Count == 0) return Condition.Evaluate(Device.ReadItem(trigger.Tag ?? string.Empty, trigger.Item), trigger.Op, trigger.Value ?? string.Empty);
+                var conditions = new List<TagCondition> { new TagCondition(trigger.Tag ?? string.Empty, trigger.Item, trigger.Op, trigger.Value ?? string.Empty) };
+                conditions.AddRange(ConditionList.Expand(also, Device));
+                return ConditionList.Evaluate(conditions, trigger.Match, Device).Result;
             }
             catch (Exception ex) when (ex is KeyNotFoundException || ex is FormatException || ex is ArgumentException)
             {

@@ -160,7 +160,7 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 | on | 뜻 | 속성 |
 | --- | --- | --- |
 | `startup` | 장치가 시작할 때 한 번 | |
-| `write` | 클라이언트가 블록에 써서 그 항목 값이 조건에 맞게 바뀔 때(거짓→참) | `tag`, `item`, `op`, `value`, `source`(`client` 기본: 클라이언트가 쓴 것만, `any`: 에뮬레이터가 쓴 것도), `whileRunning` |
+| `write` | 클라이언트가 블록에 써서 그 항목 값이 조건에 맞게 바뀔 때(거짓→참) | `tag`, `item`, `op`, `value`, `source`(`client` 기본: 클라이언트가 쓴 것만, `any`: 에뮬레이터가 쓴 것도), `also`·`match`(아래 "여러 조건"), `whileRunning` |
 | `interval` | 정한 간격마다 | `intervalMs`(50 이상) |
 | `manual` | 화면에서 실행할 때만 | `whileRunning` |
 
@@ -183,8 +183,8 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 | typeId | 하는 일 | 속성 |
 | --- | --- | --- |
 | `plc.write` | 항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 쓴다(클라이언트와 같은 모양). 값을 비우면 빈 글자를 쓴다(글자 항목 지우기. 숫자 항목이면 경고). | `tag`, `item`, `value` |
-| `plc.check` | 값을 한 번 보고 `true`/`false` 포트로 나간다. | `tag`, `item`, `op`, `value` |
-| `plc.wait` | 값이 조건에 맞을 때까지 기다린다. 시간이 지나면 `timeout` 포트로 나간다. | `tag`, `item`, `op`, `value`, `timeoutMs` |
+| `plc.check` | 값을 한 번 보고 `true`/`false` 포트로 나간다. | `tag`, `item`, `op`, `value`, `also`, `match` |
+| `plc.wait` | 값이 조건에 맞을 때까지 기다린다. 시간이 지나면 `timeout` 포트로 나간다. | `tag`, `item`, `op`, `value`, `timeoutMs`, `also`, `match` |
 | `plc.copy` | 읽을 항목의 지금 값을 쓸 항목에 그대로 쓴다. 클라이언트가 쓴 ID를 다른 항목으로 되돌려 줄 때 쓴다. | `fromTag`, `fromItem`, `tag`, `item` |
 | `delay` | 정한 시간만큼 기다린다. | `ms` |
 | `log` | 진행 기록에 글을 남긴다. | `message` |
@@ -194,6 +194,13 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 - `op`는 `eq` `ne` `gt` `ge` `lt` `le` 중 하나다. 두 값이 모두 숫자로 읽히면 숫자로 비교하고(`12345E-2` = 123.45), 아니면 글자로 비교한다(`eq`, `ne`만 된다).
 - `plc.write`·`plc.check`·`plc.wait`의 `value`와 `log`의 `message`에는 자리표시를 넣을 수 있다. `{태그.항목}`은 실행할 때 그 항목의 지금 값으로 바뀐다(`{태그}`는 항목이 하나뿐인 블록). 뒤에 `+1`·`-2`를 붙이면 수를 더하거나 뺀다(값이 수여야 한다). 중괄호 글자는 `{{` `}}`로 쓴다. 예: 응답 블록 전체에 `1,{EQ01_LOT_START_REQ.QTY+1}`, 응답 ID에 `{EQ01_LOT_START_REQ.LOT_ID}`. 없는 태그·항목은 워크플로우 경고로 알려 준다. `plc.wait`은 기다리기 시작할 때 한 번 바꾼다.
 - 되돌아가는 연결(반복)은 만들 수 없다. 반복은 노드를 펼쳐 적거나, 다른 워크플로우의 `write` 트리거(`source: any`)로 잇는다.
+- 여러 조건(여러 태그를 함께 보기). 예제는 `reference-features`의 아래 줄 ①~⑤다.
+  - 이어 붙이기: `plc.check`의 `true`를 다음 `plc.check`로 이으면 "그리고", `false`를 이으면 "또는"이다. 갈래를 다시 합치는 노드는 `joinPolicy: any`로 둔다.
+  - 함께 볼 조건: `plc.check`·`plc.wait`·`write` 트리거에 `also`를 적으면 본 조건과 함께 본다. `;`나 줄바꿈으로 나눠 `태그.항목 비교 값`을 적는다. 예: `EQ01_STATUS.MODE = 1; EQ01_SIGNAL.READY ≠ 0`. 비교는 `=` `!=`(`<>`, `≠`) `>` `>=`(`≥`) `<` `<=`(`≤`)나 `eq` `ne` `gt` `ge` `lt` `le`. 값에 자리표시 `{태그.항목}`을 넣으면 다른 태그와 비교한다.
+  - `match`: `all`(기본, 모두 참이어야 참, 파일에는 적지 않는다) 또는 `any`(하나라도 참이면 참).
+  - `plc.check`는 조건마다 지금 값과 참·거짓을 진행 기록에 남긴다. `plc.wait`은 묶은 조건이 같은 순간에 맞을 때까지 기다린다(관련된 블록 어디에 쓰여도 다시 본다).
+  - `write` 트리거는 본 조건과 함께 볼 조건의 블록 어느 쪽에 쓰여도 다시 보고, 묶은 조건이 거짓에서 참으로 바뀔 때 한 번 실행한다. 예: `ALARM_CODE ≠ 0`에 `also: EQ01_STATUS.RUN = 1` → 가동 중에 알람이 올라오거나, 알람 중에 가동이 켜지는 순간에 돈다.
+  - 화면에서는 속성 탭(노드)과 트리거 탭의 "함께 볼 조건", "조건 묶기" 칸에 적는다. 잘못 적은 조건과 없는 태그·항목은 워크플로우 경고로 알려 준다.
 - 워크플로우는 장치마다 따로 돈다. 다른 장치의 값을 읽거나 쓸 수 없다.
 
 ## 예제
@@ -205,7 +212,7 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 | `startup-init` | 시작 | 초기값을 쓴다. |
 | `alive-toggle` | 1초 간격 | ALIVE 비트를 뒤집는다. |
 | `lot-start-reply` | REQ = 1 | LOT 시작 요청에 응답한다(수량이 0이면 NG). |
-| `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
+| `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`, 여러 조건(이어 붙인 그리고·또는, 함께 볼 조건 모두·하나라도, 함께 기다리기)을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
 
 **`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.
 

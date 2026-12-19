@@ -77,6 +77,11 @@ namespace NexaEmulator.Workflows
                 case NodePropertyKind.Operator:
                     Properties[property.Name] = JsonValues.String(Condition.Normalize(value));
                     break;
+                case NodePropertyKind.Match:
+                    // 기본(all)은 적지 않는다.
+                    if (ConditionList.NormalizeMatch(value) == ConditionList.All) Properties.Remove(property.Name);
+                    else Properties[property.Name] = JsonValues.String(ConditionList.Any);
+                    break;
                 default:
                     Properties[property.Name] = JsonValues.String(text ?? string.Empty);
                     break;
@@ -89,6 +94,22 @@ namespace NexaEmulator.Workflows
             return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item);
         }
 
+        /// <summary>함께 볼 조건을 " 그리고 B = 1"처럼. 없으면 빈 글.</summary>
+        private string AlsoSummary()
+        {
+            var also = GetText("also");
+            if (also.Trim().Length == 0) return string.Empty;
+            try
+            {
+                var joiner = ConditionList.Joiner(GetText("match"));
+                return joiner + string.Join(joiner, ConditionList.Parse(also).Select(c => c.ToString()));
+            }
+            catch (FormatException)
+            {
+                return " + " + also.Trim();
+            }
+        }
+
         /// <summary>캔버스에 보일 짧은 설명.</summary>
         public string Summary()
         {
@@ -99,10 +120,10 @@ namespace NexaEmulator.Workflows
                     var value = GetText("value");
                     return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item) + " ← " + (value.Length == 0 ? "(빈 값)" : value);
                 case "plc.wait":
-                    return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") +
+                    return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + AlsoSummary() +
                            " (" + GetText("timeoutMs") + "ms)";
                 case "plc.check":
-                    return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + " ?";
+                    return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + AlsoSummary() + " ?";
                 case "plc.copy":
                     var from = GetText("fromItem");
                     return Target() + " ← " + GetText("fromTag") + (from.Length == 0 ? string.Empty : "." + from);
@@ -305,12 +326,19 @@ namespace NexaEmulator.Workflows
                     problems.Add(where + ": 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목을 적어야 한다.");
             }
 
-            if (Trigger.Kind == TriggerKind.Write) Check("트리거", Trigger.Tag ?? string.Empty, Trigger.Item ?? string.Empty, false);
+            if (Trigger.Kind == TriggerKind.Write)
+            {
+                Check("트리거", Trigger.Tag ?? string.Empty, Trigger.Item ?? string.Empty, false);
+                if (!string.IsNullOrWhiteSpace(Trigger.Also)) problems.AddRange(ConditionList.Check("트리거 함께 볼 조건", Trigger.Also, Trigger.Match, catalog));
+            }
+
             foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("plc.", StringComparison.Ordinal)))
             {
                 Check("노드 " + node.Id, node.GetText("tag"), node.GetText("item"), node.TypeId == "plc.write");
                 if (node.TypeId == "plc.copy") Check("노드 " + node.Id + "(읽을 쪽)", node.GetText("fromTag"), node.GetText("fromItem"), false);
                 if (node.TypeId != "plc.copy") problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 값", node.GetText("value"), catalog));
+                if (node.GetText("also").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)
+                    problems.AddRange(ConditionList.Check("노드 " + node.Id + " 함께 볼 조건", node.GetText("also"), node.GetText("match"), catalog));
                 if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0)
                 {
                     var block = catalog.FindBlock(node.GetText("tag"));
