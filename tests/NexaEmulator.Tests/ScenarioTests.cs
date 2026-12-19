@@ -62,9 +62,10 @@ namespace NexaEmulator.Tests
                     return events.Any(e => e.DeviceName == device && e.WorkflowId == workflow && e.Kind == RunEventKind.NodeFinished && e.NodeId == node && e.Status == status);
             }
 
-            // 시작 워크플로우
-            await TestSupport.EventuallyAsync(() => host.Devices.All(d => d.Device!.ReadItem("EES_MODE_BLOCK", null) == "2"), "세 장치 모두 원격 모드");
-            await TestSupport.EventuallyAsync(() => main.Device!.ReadItem("CIM_READED_PANELID02_BLOCK", null) == "NO_READ", "메인 바코드 결과 NO_READ");
+            // 시작 워크플로우(스레드 풀에서 돈다. 셋 다 끝나기를 기다린다)
+            await TestSupport.EventuallyAsync(() => { lock (events) return events.Count(e => e.WorkflowId == "startup" && e.Kind == RunEventKind.RunFinished) == 3; }, "시작 워크플로우 셋이 끝난다");
+            Assert.All(host.Devices, d => Assert.Equal("2", d.Device!.ReadItem("EES_MODE_BLOCK", null))); // 세 장치 모두 원격 모드
+            Assert.Equal("NO_READ", main.Device!.ReadItem("CIM_READED_PANELID02_BLOCK", null));
             Assert.Equal("LP01", loader.Device!.ReadItem("PORT_ID_01_BLOCK", null));
             Assert.Equal("UP01", unloader.Device!.ReadItem("PORT_ID_01_BLOCK", null));
 

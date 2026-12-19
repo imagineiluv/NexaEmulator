@@ -130,6 +130,80 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Block_write_is_one_memory_write_and_writes_nothing_when_a_value_is_wrong()
+        {
+            await using var device = await StartAsync();
+            var request = device.RequireBlock("LOT_START_REQ");
+            var writes = new List<McDeviceWrittenEventArgs>();
+            var blocks = new List<string>();
+            device.Written += (s, e) => { lock (writes) writes.Add(e); };
+            device.BlockWritten += (s, e) => { lock (blocks) blocks.Add(e.Block.Name); };
+
+            // 항목 셋을 한 번에 쓴다: 클라이언트는 반쯤 바뀐 블록을 읽지 않고, 알림·통신 기록도 하나다.
+            device.WriteBlock(request, "1,LOT-0001,25");
+            var write = Assert.Single(writes);
+            Assert.Equal(2000, write.StartNumber);
+            Assert.Equal(12, write.Count);
+            Assert.Equal(new[] { "LOT_START_REQ" }, blocks);
+            Assert.Equal("1,LOT-0001,25", device.ReadBlock(request));
+
+            // 값 하나가 틀리면 앞 항목도 쓰지 않는다.
+            writes.Clear();
+            Assert.Throws<System.FormatException>(() => device.WriteBlock(request, "0,LOT-0002,-1"));
+            Assert.Empty(writes);
+            Assert.Equal("1,LOT-0001,25", device.ReadBlock(request));
+
+            // 값이 항목보다 적으면 남은 항목은 그대로 두고, 쓰는 항목 자리만 쓴다.
+            device.WriteBlock(request, "0");
+            Assert.Equal("0,LOT-0001,25", device.ReadBlock(request));
+            Assert.Equal(1, Assert.Single(writes).Count);
+        }
+
+        [Fact]
+        public async Task Word_bit_items_written_together_keep_the_other_bits()
+        {
+            var map = PlcMapReader.Parse(
+                "<PLCDriver><BlockMap><Block Name='WB' DeviceCode='W' HeadDevice='100' Points='2'>" +
+                "<Item Name='A' Offset='0:0' Points='1:1' Representation='BIT' />" +
+                "<Item Name='NUM' Offset='1' Points='1' Representation='I' />" +
+                "<Item Name='C' Offset='0:2' Points='1:1' Representation='BIT' />" +
+                "</Block></BlockMap></PLCDriver>");
+            await using var device = new PlcDevice("T", IPAddress.Loopback, 0, new TagCatalog(map.Blocks, new IoTag[0]));
+            await device.StartAsync();
+            device.Memory.WriteWords(McDevice.W, 0x100, new ushort[] { 0x8002, 7 });
+
+            device.WriteBlock(device.RequireBlock("WB"), "1,9,1");
+            Assert.Equal(new ushort[] { 0x8007, 9 }, device.Memory.ReadWords(McDevice.W, 0x100, 2)); // 비트 1과 15는 그대로
+        }
+
+        [Fact]
+        public async Task Copy_moves_raw_words_when_both_items_have_the_same_shape()
+        {
+            var map = PlcMapReader.Parse(
+                "<PLCDriver><BlockMap><Block Name='SRC' DeviceCode='D' HeadDevice='100' Points='4'>" +
+                "<Item Name='V' Offset='0' Points='2' Representation='DBL' />" +
+                "<Item Name='T' Offset='2' Points='2' Representation='A' /></Block>" +
+                "<Block Name='DST' DeviceCode='D' HeadDevice='200' Points='4'>" +
+                "<Item Name='V' Offset='0' Points='2' Representation='DBL' />" +
+                "<Item Name='N' Offset='2' Points='1' Representation='I' /></Block>" +
+                "</BlockMap></PLCDriver>");
+            await using var device = new PlcDevice("T", IPAddress.Loopback, 0, new TagCatalog(map.Blocks, new IoTag[0]));
+            await device.StartAsync();
+            var source = device.RequireBlock("SRC");
+            var target = device.RequireBlock("DST");
+
+            // 소수 워드 10은 "4464.10"으로 읽힌다. 글자로 다시 쓰면 1이 되지만, 같은 모양끼리는 워드를 그대로 옮긴다.
+            device.Memory.WriteWords(McDevice.D, 100, new ushort[] { 4464, 10 });
+            Assert.Equal("4464.10", device.CopyItem(source, source.FindItem("V")!, target, target.FindItem("V")!));
+            Assert.Equal(new ushort[] { 4464, 10 }, device.Memory.ReadWords(McDevice.D, 200, 2));
+
+            // 모양이 다르면 글자로 옮긴다.
+            device.WriteItem(source, source.FindItem("T")!, "42");
+            Assert.Equal("42", device.CopyItem(source, source.FindItem("T")!, target, target.FindItem("N")!));
+            Assert.Equal("42", device.ReadItem(target, target.FindItem("N")!));
+        }
+
+        [Fact]
         public async Task Unknown_tag_or_item_is_reported_by_name()
         {
             await using var device = await StartAsync();

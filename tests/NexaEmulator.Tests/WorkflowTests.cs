@@ -118,10 +118,10 @@ namespace NexaEmulator.Tests
             var device = runtime.Device!;
             Assert.Equal(4, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
 
-            // 시작 트리거: 초기값
-            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1" && device.ReadItem("EQ01_SIGNAL", "READY") == "1",
-                "시작 워크플로우가 MODE와 READY를 쓴다");
-            Assert.Equal("255E-1", device.ReadItem("EQ01_PROCESS_DATA", "TEMPERATURE"));
+            // 시작 트리거: 초기값. 시작 워크플로우는 스레드 풀에서 돌아 장치 시작이 끝난 뒤에 쓸 수 있다.
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1" && device.ReadItem("EQ01_SIGNAL", "READY") == "1" &&
+                                                    device.ReadItem("EQ01_PROCESS_DATA", "TEMPERATURE") == "255E-1",
+                "시작 워크플로우가 MODE, READY, TEMPERATURE를 쓴다");
 
             using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
 

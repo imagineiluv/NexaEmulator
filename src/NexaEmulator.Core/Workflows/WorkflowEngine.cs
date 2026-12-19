@@ -79,8 +79,29 @@ namespace NexaEmulator.Workflows
             _removed.Cancel();
         }
 
-        /// <summary>Write 트리거 조건이 마지막으로 참이었는지(거짓→참일 때만 실행한다).</summary>
-        internal bool LastConditionState { get; set; }
+        private readonly object _conditionGate = new object();
+        private bool _lastCondition;
+
+        /// <summary>
+        /// Write 트리거 조건을 다시 보고, 거짓→참으로 바뀌었는지 돌려준다(그때만 실행한다).
+        /// 평가와 상태 바꾸기를 한 잠금 안에서 해서, 쓰기 둘이 겹쳐도 한 번 오른 것을 두 번 세거나 놓치지 않는다.
+        /// </summary>
+        internal bool ObserveCondition(Func<bool> evaluate)
+        {
+            lock (_conditionGate)
+            {
+                var now = evaluate();
+                var rose = now && !_lastCondition;
+                _lastCondition = now;
+                return rose;
+            }
+        }
+
+        /// <summary>지금 조건 값을 기준으로 잡는다(시작·재개·다시 읽기 때). 이미 참이면 다음에 거짓→참이 될 때까지 실행하지 않는다.</summary>
+        internal void ResetCondition(Func<bool> evaluate)
+        {
+            lock (_conditionGate) _lastCondition = evaluate();
+        }
 
         internal Timer? IntervalTimer { get; set; }
 
@@ -171,6 +192,10 @@ namespace NexaEmulator.Workflows
         private readonly HashSet<string> _paused = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private CancellationTokenSource _stopping = new CancellationTokenSource();
         private bool _started;
+
+        // 돌고 있는 실행 수와, 0이 되면 알릴 곳(StopAsync가 기다린다). 둘 다 _gate 안에서 만진다.
+        private int _runCount;
+        private TaskCompletionSource<bool>? _idle;
 
         public WorkflowEngine(PlcDevice device, string folder)
         {
@@ -263,8 +288,8 @@ namespace NexaEmulator.Workflows
                 runs = _active.Where(p => SamePath(p.Key.FilePath, full)).Select(p => p.Value).ToList();
             }
 
-            // 취소는 잠금 밖에서 한다(취소에 걸린 콜백이 바로 돌 수 있다).
-            foreach (var run in runs) run.Cancel();
+            // 취소는 잠금 밖에서 한다(취소에 걸린 콜백이 바로 돌 수 있다). 그 사이 끝난 실행은 이미 정리됐을 수 있다.
+            foreach (var run in runs) TryCancel(run);
             foreach (var entry in entries)
                 Notice(entry, "정지", "자동 실행을 멈췄다" + (runs.Count > 0 ? "(돌고 있던 실행은 취소했다)" : string.Empty) + ". 재개하면 다시 켠다.");
         }
@@ -294,19 +319,26 @@ namespace NexaEmulator.Workflows
             {
                 if (_started) return;
                 _started = true;
-                if (_stopping.IsCancellationRequested) _stopping = new CancellationTokenSource();
+                if (_stopping.IsCancellationRequested)
+                {
+                    // 앞 판의 실행이 모두 끝났으면 버리는 것을 정리한다. 남아 있으면 그 실행이 아직 쓰고 있을 수 있어 둔다.
+                    if (_runCount == 0) _stopping.Dispose();
+                    _stopping = new CancellationTokenSource();
+                }
+
                 Device.BlockWritten += OnBlockWritten;
                 InitializeConditionStates(_entries);
                 StartTimers(_entries);
                 startup = _entries.Where(e => e.Trigger.Kind == TriggerKind.Startup && !e.IsPaused).ToList();
             }
 
-            foreach (var entry in startup) _ = RunAsync(entry, "시작 트리거");
+            foreach (var entry in startup) Dispatch(entry, "시작 트리거");
         }
 
-        /// <summary>트리거를 풀고 돌고 있는 실행을 취소한다.</summary>
+        /// <summary>트리거를 풀고 돌고 있는 실행을 취소한다. 취소된 실행이 끝나기를 기다리지는 않는다(<see cref="StopAsync"/>).</summary>
         public void Stop()
         {
+            CancellationTokenSource stopping;
             lock (_gate)
             {
                 if (!_started) return;
@@ -314,8 +346,35 @@ namespace NexaEmulator.Workflows
                 Device.BlockWritten -= OnBlockWritten;
                 StopTimers(_entries);
                 foreach (var entry in _entries) entry.ClearPending();
-                _stopping.Cancel();
+                stopping = _stopping;
             }
+
+            // 취소는 잠금 밖에서 한다(취소에 걸린 콜백이 바로 돌 수 있다).
+            stopping.Cancel();
+        }
+
+        /// <summary>
+        /// 트리거를 풀고 돌고 있는 실행을 취소한 뒤, 실행이 모두 끝나기를 <paramref name="timeout"/>까지 기다린다.
+        /// 장치를 닫기 전에 불러, 돌던 노드가 닫힌 장치를 만지다 실패로 남지 않게 한다. 시간 안에 끝났으면 true.
+        /// </summary>
+        public async Task<bool> StopAsync(TimeSpan timeout)
+        {
+            Stop();
+            Task idle;
+            lock (_gate)
+            {
+                if (_runCount == 0) return true;
+                _idle ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                idle = _idle.Task;
+            }
+
+            return await Task.WhenAny(idle, Task.Delay(timeout)).ConfigureAwait(false) == idle;
+        }
+
+        /// <summary>돌고 있는 실행 수.</summary>
+        public int RunningCount
+        {
+            get { lock (_gate) return _runCount; }
         }
 
         /// <summary>
@@ -323,9 +382,18 @@ namespace NexaEmulator.Workflows
         /// 이미 돌고 있을 때 트리거가 "실행 중이면 이어서 실행"이면 기억해 두고, 앞 실행이 끝난 뒤 따로 실행한다.
         /// 그 결과는 진행 기록에만 남는다.
         /// </summary>
-        public async Task<RunSummary?> RunAsync(WorkflowEntry entry, string reason)
+        public Task<RunSummary?> RunAsync(WorkflowEntry entry, string reason)
         {
             if (entry is null) throw new ArgumentNullException(nameof(entry));
+            return RunAsync(entry, reason, automatic: false);
+        }
+
+        /// <param name="automatic">
+        /// 자동 트리거(시작·쓰기·간격)로 왔다. 엔진이 멈췄거나, 정지했거나, 다시 읽어 바뀐 판이면 조용히 건너뛴다.
+        /// 이 확인과 실행 등록은 한 잠금 안에서 한다: 그 사이에 정지·멈춤이 끼면 등록 전인 실행을 취소하지 못하고 놓친다.
+        /// </param>
+        private async Task<RunSummary?> RunAsync(WorkflowEntry entry, string reason, bool automatic)
+        {
             if (entry.IsRemoved) return null;
             if (entry.Compiled is null)
             {
@@ -333,10 +401,19 @@ namespace NexaEmulator.Workflows
                 return null;
             }
 
-            switch (entry.Admit(reason, entry.Trigger.QueuesWhileRunning))
+            RunAdmission admission;
+            RunSlot? slot = null;
+            lock (_gate)
+            {
+                if (automatic && (!_started || entry.IsPaused || entry.IsRemoved || !_entries.Contains(entry))) return null;
+                admission = entry.Admit(reason, entry.Trigger.QueuesWhileRunning);
+                if (admission == RunAdmission.Started) slot = Register(entry);
+            }
+
+            switch (admission)
             {
                 case RunAdmission.Started:
-                    return await RunAdmittedAsync(entry, reason).ConfigureAwait(false);
+                    return await RunAdmittedAsync(entry, reason, slot!).ConfigureAwait(false);
                 case RunAdmission.Queued:
                     Notice(entry, "예약", reason + ": 앞 실행이 끝나면 이어서 실행한다.");
                     return null;
@@ -349,65 +426,121 @@ namespace NexaEmulator.Workflows
             }
         }
 
-        /// <summary>실행 중 상태를 잡은 뒤에 부른다. 끝나면 기억해 둔 트리거를 이어서 실행하거나, 실행 중 상태를 푼다.</summary>
-        private async Task<RunSummary> RunAdmittedAsync(WorkflowEntry entry, string reason)
+        /// <summary>돌고 있는 실행으로 올린다(정지·멈춤이 취소할 수 있게). 잠금 안에서 부른다.</summary>
+        private RunSlot Register(WorkflowEntry entry)
+        {
+            var slot = new RunSlot(new CancellationTokenSource(), _stopping.Token);
+            _active[entry] = slot.Cancel;
+            _runCount++;
+            return slot;
+        }
+
+        /// <summary>실행 중 상태를 잡고 등록한 뒤에 부른다. 끝나면 기억해 둔 트리거를 이어서 실행하거나, 실행 중 상태를 푼다.</summary>
+        private async Task<RunSummary> RunAdmittedAsync(WorkflowEntry entry, string reason, RunSlot slot)
         {
             try
             {
-                return await RunOnceAsync(entry, reason).ConfigureAwait(false);
+                return await RunOnceAsync(entry, reason, slot).ConfigureAwait(false);
             }
             finally
             {
-                var next = entry.EndRunOrTakePending();
+                // 기억한 트리거를 꺼내 다음 실행을 등록하는 것도 한 잠금 안에서 한다. 정지는 같은 잠금 안에서 기억한 것을 버리므로 둘이 엇갈리지 않는다.
+                string? next;
+                RunSlot? nextSlot = null;
+                lock (_gate)
+                {
+                    next = entry.EndRunOrTakePending();
 
-                // 지운 워크플로우는 이어서 실행하지 않는다. 기억한 트리거는 지울 때 버렸으니 다시 부르면 실행 중 상태가 풀린다.
-                if (next != null && entry.IsRemoved) next = entry.EndRunOrTakePending();
-                if (next != null) _ = Task.Run(() => RunAdmittedAsync(entry, next + " (앞 실행 중에 와서 이어서 실행)"));
+                    // 지운 워크플로우는 이어서 실행하지 않는다. 기억한 트리거는 지울 때 버렸으니 다시 부르면 실행 중 상태가 풀린다.
+                    if (next != null && entry.IsRemoved) next = entry.EndRunOrTakePending();
+                    if (next != null) nextSlot = Register(entry);
+                }
+
+                if (next != null) _ = Task.Run(() => RunAdmittedAsync(entry, next + " (앞 실행 중에 와서 이어서 실행)", nextSlot!));
             }
         }
 
-        private async Task<RunSummary> RunOnceAsync(WorkflowEntry entry, string reason)
+        private async Task<RunSummary> RunOnceAsync(WorkflowEntry entry, string reason, RunSlot slot)
         {
-            var runId = Interlocked.Increment(ref _lastRunId);
-            var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit);
-            var cancel = new CancellationTokenSource();
-            CancellationToken stopping;
-            lock (_gate)
-            {
-                stopping = _stopping.Token;
-                _active[entry] = cancel;
-            }
-
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, entry.RemovedToken, cancel.Token);
-            var token = linked.Token;
+            using var cancel = slot.Cancel;
+            var stopping = slot.Stopping;
             try
             {
-                run.Emit(RunEventKind.RunStarted, null, null, reason);
-                var runner = new WorkflowRunner(new EmulatorScopeFactory(run));
-                var result = await runner.RunAsync(entry.Compiled!, new WorkflowRunnerOptions(), token).ConfigureAwait(false);
-                var fault = result.Fault is null ? null : result.Fault.Message + (result.Fault.NodeId is null ? string.Empty : " (" + result.Fault.NodeId + ")");
+                var runId = Interlocked.Increment(ref _lastRunId);
+                var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, entry.RemovedToken, cancel.Token);
+                var token = linked.Token;
+                try
+                {
+                    run.Emit(RunEventKind.RunStarted, null, null, reason);
+                    var runner = new WorkflowRunner(new EmulatorScopeFactory(run));
+                    var result = await runner.RunAsync(entry.Compiled!, new WorkflowRunnerOptions(), token).ConfigureAwait(false);
+                    var fault = result.Fault is null ? null : result.Fault.Message + (result.Fault.NodeId is null ? string.Empty : " (" + result.Fault.NodeId + ")");
 
-                // 실행기는 취소를 예외 대신 Canceled 결과로 돌려주기도 한다. 그때도 왜 멈췄는지 남긴다.
-                if (fault is null && result.Status == WorkflowRunStatus.Canceled) fault = CancelReason(entry, stopping, cancel);
-                run.Emit(RunEventKind.RunFinished, null, result.Status.ToString(), fault ?? string.Empty);
-                return new RunSummary(runId, result.Status, fault);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                var why = CancelReason(entry, stopping, cancel) ?? "취소했다.";
-                run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Canceled.ToString(), why);
-                return new RunSummary(runId, WorkflowRunStatus.Canceled, why);
-            }
-            catch (Exception ex)
-            {
-                run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Faulted.ToString(), ex.Message);
-                return new RunSummary(runId, WorkflowRunStatus.Faulted, ex.Message);
+                    // 실행기는 취소를 예외 대신 Canceled 결과로 돌려주기도 한다. 그때도 왜 멈췄는지 남긴다.
+                    if (fault is null && result.Status == WorkflowRunStatus.Canceled) fault = CancelReason(entry, stopping, cancel);
+                    run.Emit(RunEventKind.RunFinished, null, result.Status.ToString(), fault ?? string.Empty);
+                    return new RunSummary(runId, result.Status, fault);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    var why = CancelReason(entry, stopping, cancel) ?? "취소했다.";
+                    run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Canceled.ToString(), why);
+                    return new RunSummary(runId, WorkflowRunStatus.Canceled, why);
+                }
+                catch (Exception ex)
+                {
+                    run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Faulted.ToString(), ex.Message);
+                    return new RunSummary(runId, WorkflowRunStatus.Faulted, ex.Message);
+                }
             }
             finally
             {
-                lock (_gate) _active.Remove(entry);
+                lock (_gate)
+                {
+                    _active.Remove(entry);
+                    if (--_runCount == 0 && _idle != null)
+                    {
+                        _idle.TrySetResult(true);
+                        _idle = null;
+                    }
+                }
             }
         }
+
+        /// <summary>등록한 실행 하나: 정지가 취소하는 것과, 등록할 때의 엔진 멈춤 토큰.</summary>
+        private sealed class RunSlot
+        {
+            public RunSlot(CancellationTokenSource cancel, CancellationToken stopping)
+            {
+                Cancel = cancel;
+                Stopping = stopping;
+            }
+
+            public CancellationTokenSource Cancel { get; }
+
+            public CancellationToken Stopping { get; }
+        }
+
+        private static void TryCancel(CancellationTokenSource source)
+        {
+            try
+            {
+                source.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 실행이 그 사이 끝나 정리했다. 멈출 것이 없다.
+            }
+        }
+
+        /// <summary>
+        /// 자동 트리거(시작·쓰기·간격)로 실행 하나를 시작한다. 실행은 스레드 풀에서 돈다:
+        /// 쓰기 트리거는 클라이언트 쓰기를 처리하는 스레드에서 오므로, 거기서 돌리면 클라이언트 쓰기 응답이 늦어지고
+        /// 답장 쓰기가 쓰기 응답보다 먼저 메모리에 들어간다(실제 PLC와 순서가 달라진다).
+        /// 출발 전에 엔진이 멈췄거나, 정지했거나, 다시 읽어 바뀐 판이면 실행하지 않는다.
+        /// </summary>
+        private void Dispatch(WorkflowEntry entry, string reason) => _ = Task.Run(() => RunAsync(entry, reason, automatic: true));
 
         private static string? CancelReason(WorkflowEntry entry, CancellationToken stopping, CancellationTokenSource cancel) =>
             entry.IsRemoved ? "워크플로우를 지웠다." :
@@ -428,6 +561,7 @@ namespace NexaEmulator.Workflows
             run.Emit(RunEventKind.Notice, null, title, message);
         }
 
+        /// <summary>트리거를 풀고 실행을 취소한다. 실행이 끝나기를 기다리려면 먼저 <see cref="StopAsync"/>를 부른다.</summary>
         public void Dispose()
         {
             Stop();
@@ -450,32 +584,33 @@ namespace NexaEmulator.Workflows
             return new WorkflowEntry(path, model, compiled, errors, model.CheckTags(Device.Catalog));
         }
 
+        /// <summary>
+        /// 블록에 값이 쓰였다. 쓴 쪽 스레드(클라이언트 쓰기면 그 통신 스레드)에서 불린다.
+        /// 잠금 안에서는 대상 목록만 복사하고, 조건은 잠금 밖에서 본 뒤, 실행은 스레드 풀로 넘긴다(<see cref="Dispatch"/>).
+        /// 조건은 여기서 바로 본다: 이 쓰기 직후의 값으로 거짓→참을 가려야 다음 쓰기에 덮이지 않는다.
+        /// </summary>
         private void OnBlockWritten(object? sender, BlockWrittenEventArgs e)
         {
-            var fire = new List<WorkflowEntry>();
+            List<WorkflowEntry> targets;
             lock (_gate)
             {
                 if (!_started) return;
-                foreach (var entry in _entries)
-                {
-                    var trigger = entry.Trigger;
-                    if (trigger.Kind != TriggerKind.Write || entry.Compiled is null) continue;
-                    var block = Device.Catalog.FindBlock(trigger.Tag);
-                    if (!ReferenceEquals(block, e.Block)) continue;
-
-                    var now = Evaluate(entry);
-                    var before = entry.LastConditionState;
-                    entry.LastConditionState = now;
-                    if (now && !before && !entry.IsPaused && (trigger.AnySource || e.Source == McWriteSource.Client)) fire.Add(entry);
-                }
+                targets = _entries.Where(entry => entry.Trigger.Kind == TriggerKind.Write && entry.Compiled != null &&
+                                                  ReferenceEquals(Device.Catalog.FindBlock(entry.Trigger.Tag), e.Block)).ToList();
             }
 
-            foreach (var entry in fire) _ = RunAsync(entry, "트리거: " + entry.Trigger.Describe());
+            foreach (var entry in targets)
+            {
+                var trigger = entry.Trigger;
+                if (!entry.ObserveCondition(() => Evaluate(entry))) continue;
+                if (entry.IsPaused || !(trigger.AnySource || e.Source == McWriteSource.Client)) continue;
+                Dispatch(entry, "트리거: " + trigger.Describe());
+            }
         }
 
         private void InitializeConditionStates(IEnumerable<WorkflowEntry> entries)
         {
-            foreach (var entry in entries.Where(e => e.Trigger.Kind == TriggerKind.Write)) entry.LastConditionState = Evaluate(entry);
+            foreach (var entry in entries.Where(e => e.Trigger.Kind == TriggerKind.Write)) entry.ResetCondition(() => Evaluate(entry));
         }
 
         private bool Evaluate(WorkflowEntry entry)
@@ -497,9 +632,11 @@ namespace NexaEmulator.Workflows
             {
                 var interval = Math.Max(50, entry.Trigger.IntervalMs);
                 var target = entry;
+                // 타이머 콜백은 이미 스레드 풀에서 돈다. Timer.Dispose는 이미 출발한 콜백을 기다리지 않으므로,
+                // 멈추거나 다시 읽은 뒤 늦게 온 콜백은 RunAsync(automatic)가 걸러 낸다.
                 entry.IntervalTimer = new Timer(_ =>
                 {
-                    if (!target.IsRunning && !target.IsPaused) _ = RunAsync(target, "간격 트리거(" + interval + "ms)");
+                    if (!target.IsRunning && !target.IsPaused) _ = RunAsync(target, "간격 트리거(" + interval + "ms)", automatic: true);
                 }, null, interval, interval);
             }
         }
@@ -523,9 +660,10 @@ namespace NexaEmulator.Workflows
                 {
                     ((EventHandler<RunEvent>)single)(this, e);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // 기록 처리기의 예외가 실행을 멈추지 않게 한다.
+                    // 기록 처리기의 예외가 실행을 멈추지 않게 한다. 흔적은 남긴다.
+                    EmulatorLog.HandlerFailed("장치 " + Device.Name + " 진행 기록 처리기", ex);
                 }
             }
         }

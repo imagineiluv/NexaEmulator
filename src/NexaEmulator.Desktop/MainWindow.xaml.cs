@@ -65,6 +65,10 @@ namespace NexaEmulator.Desktop
         private bool _commPaused;
         private bool _closed;
 
+        // 장치를 띄우거나 닫는 중. 그동안 다시 시작·설정 열기를 또 누르면 받지 않는다(두 호스트가 겹쳐 포트가 열린 채 남는다).
+        private bool _busy;
+        private bool _closeWhenIdle;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -111,6 +115,7 @@ namespace NexaEmulator.Desktop
             TriggerTagBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => FillTriggerItems()));
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
             PreviewKeyDown += OnWindowKeyDown;
+            EmulatorLog.Logged += OnEmulatorLog;
 
             ShowEditor(null, null);
             ShowPacket(null);
@@ -118,7 +123,7 @@ namespace NexaEmulator.Desktop
 
             _refresh.Tick += (s, e) => RefreshLive();
             _refresh.Start();
-            Loaded += async (s, e) => await StartAsync(FindInitialSettings());
+            Loaded += async (s, e) => await RestartAsync(FindInitialSettings());
         }
 
         // ───────────────────────── 시작·종료 ─────────────────────────
@@ -168,6 +173,46 @@ namespace NexaEmulator.Desktop
             catch (UnauthorizedAccessException)
             {
             }
+        }
+
+        /// <summary>
+        /// 장치를 닫고 설정대로 다시 띄운다. 한 번에 하나만 돈다: 도는 동안 시작 단추들을 끄고, 그사이 누른 것은 받지 않는다.
+        /// 띄운 뒤 false를 돌려주면 이미 다른 시작이 돌고 있어 아무것도 하지 않았다는 뜻이다.
+        /// </summary>
+        private async Task<bool> RestartAsync(string? settingsPath)
+        {
+            if (_busy)
+            {
+                SetStatus("장치를 띄우거나 닫는 중이다. 끝난 뒤 다시 누른다.");
+                return false;
+            }
+
+            _busy = true;
+            SetStartButtonsEnabled(false);
+            try
+            {
+                await StartAsync(settingsPath);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("장치를 띄우지 못했다: " + ex.Message);
+                MessageBox.Show(this, ex.Message, "장치를 띄우지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                _busy = false;
+                SetStartButtonsEnabled(true);
+            }
+
+            if (_closeWhenIdle) Close();
+            return true;
+        }
+
+        private void SetStartButtonsEnabled(bool enabled)
+        {
+            OpenSettingsButton.IsEnabled = enabled;
+            EditSettingsButton.IsEnabled = enabled;
+            RestartButton.IsEnabled = enabled;
         }
 
         private async Task StartAsync(string? settingsPath)
@@ -241,29 +286,56 @@ namespace NexaEmulator.Desktop
             }
 
             e.Cancel = true;
+            if (_busy)
+            {
+                // 장치를 띄우는 중에 닫으면 띄운 장치를 아무도 닫지 않는다. 끝나면 닫는다.
+                _closeWhenIdle = true;
+                SetStatus("장치를 띄우는 중이다. 끝나면 창을 닫는다.");
+                return;
+            }
+
             CommitPendingEdits();
-            if (!ConfirmDiscard()) return;
+            if (!ConfirmDiscard())
+            {
+                _closeWhenIdle = false;
+                return;
+            }
+
             _dirty = false;
+            _busy = true;
+            SetStartButtonsEnabled(false);
             _refresh.Stop();
             ThemeManager.Changed -= OnThemeApplied;
-            await StopAsync();
+            EmulatorLog.Logged -= OnEmulatorLog;
+            try
+            {
+                await StopAsync();
+            }
+            catch (Exception ex)
+            {
+                // 닫다가 난 예외 때문에 창이 안 닫히지 않게 한다. 흔적은 남긴다.
+                EmulatorLog.HandlerFailed("끝낼 때 장치 닫기", ex);
+            }
+
             _closed = true;
             Close();
         }
 
         private async void OnOpenSettings(object sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             CommitPendingEdits();
             if (!ConfirmDiscard()) return;
             var dialog = new OpenFileDialog { Filter = EmulatorSettings.DialogFilter, Title = "에뮬레이터 설정(.yaml) 고르기" };
             if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
             if (dialog.ShowDialog(this) != true) return;
             _dirty = false;
-            await StartAsync(dialog.FileName);
+            await RestartAsync(dialog.FileName);
         }
 
         private async void OnEditSettings(object sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             var editor = new SettingsWindow(_settingsPath, _settingsPath is null ? AppDomain.CurrentDomain.BaseDirectory : null) { Owner = this };
             editor.ShowDialog();
             if (editor.AppliedPath is null)
@@ -281,19 +353,31 @@ namespace NexaEmulator.Desktop
             }
 
             _dirty = false;
-            await StartAsync(editor.AppliedPath);
-            SetStatus("설정을 저장하고 장치를 다시 띄웠다: " + Path.GetFileName(editor.AppliedPath));
+            if (await RestartAsync(editor.AppliedPath))
+                SetStatus("설정을 저장하고 장치를 다시 띄웠다: " + Path.GetFileName(editor.AppliedPath));
         }
 
         private async void OnRestart(object sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             CommitPendingEdits();
             if (!ConfirmDiscard()) return;
             _dirty = false;
-            await StartAsync(_settingsPath);
+            await RestartAsync(_settingsPath);
         }
 
         private void SetStatus(string text) => StatusText.Text = DateTime.Now.ToString("HH:mm:ss ", CultureInfo.InvariantCulture) + text;
+
+        /// <summary>에뮬레이터가 삼킨 예외(처리기 오류 등)를 통신 기록에 알림으로 남긴다.</summary>
+        private void OnEmulatorLog(object? sender, EmulatorLogEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_closed) return;
+                InsertComm(CommRow.ForNotice("에뮬레이터", "오류 — " + e.Source + ": " + e.Message));
+                SetStatus("오류를 통신 기록에 남겼다: " + e.Source);
+            }));
+        }
 
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
@@ -1238,7 +1322,7 @@ namespace NexaEmulator.Desktop
         private void OnWritten(DeviceRuntime runtime, McDeviceWrittenEventArgs e)
         {
             var device = runtime.Device!;
-            var blocks = device.Catalog.Blocks.Where(b => b.Overlaps(e.Device, e.StartNumber, e.Count)).Select(b => b.Name).ToList();
+            var blocks = device.Catalog.Blocks.Where(b => b.Overlaps(e)).Select(b => b.Name).ToList();
             AddComm(runtime, CommRow.ForWrite(runtime.Name, e, blocks));
         }
 

@@ -353,9 +353,12 @@ namespace NexaEmulator.Workflows
             var fromItem = OptionalText(context, "fromItem");
             var tag = Text(context, "tag");
             var item = OptionalText(context, "item");
-            var value = Run.Device.ReadItem(fromTag, fromItem);
-            var block = Run.Device.RequireBlock(tag);
-            Run.Device.WriteItem(block, PlcDevice.RequireItem(block, item), value);
+            var device = Run.Device;
+            var source = device.RequireBlock(fromTag);
+            var block = device.RequireBlock(tag);
+
+            // 같은 모양(표현·점수·배율)끼리는 워드를 그대로 옮긴다. 글자로 옮기면 DBL의 "4464.10"처럼 다시 쓸 때 바뀌는 값이 있다.
+            var value = device.CopyItem(source, PlcDevice.RequireItem(source, fromItem), block, PlcDevice.RequireItem(block, item));
             return Task.FromResult<(string?, string)>((null, Target(tag, item) + " ← " + Target(fromTag, fromItem) + " (" + value + ")"));
         }
     }

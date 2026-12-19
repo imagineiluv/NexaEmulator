@@ -39,6 +39,11 @@ namespace NexaEmulator.Runtime
     /// <summary>설정 파일의 모든 장치를 띄우고 워크플로우 엔진을 시작한다. 한 장치가 실패해도 나머지는 띄운다.</summary>
     public sealed class EmulatorHost : IAsyncDisposable
     {
+        /// <summary>끝낼 때 돌고 있는 워크플로우 실행이 멈추기를 기다리는 시간(장치마다).</summary>
+        public static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
+
+        private int _disposed;
+
         private EmulatorHost(EmulatorSettings settings, IReadOnlyList<DeviceRuntime> devices)
         {
             Settings = settings;
@@ -49,22 +54,79 @@ namespace NexaEmulator.Runtime
 
         public IReadOnlyList<DeviceRuntime> Devices { get; }
 
+        /// <summary>
+        /// 장치를 차례로 띄운다. 장치 하나의 실패는 그 장치의 <see cref="DeviceRuntime.Error"/>에 담고 나머지를 띄운다.
+        /// 그래도 예외가 나가면(설정이 비었거나 하는 등) 이미 띄운 장치를 모두 닫은 뒤 던진다. 포트가 열린 채 남지 않는다.
+        /// </summary>
         public static async Task<EmulatorHost> StartAsync(EmulatorSettings settings, Action<WorkflowEngine>? beforeStart = null)
         {
             if (settings is null) throw new ArgumentNullException(nameof(settings));
             var devices = new List<DeviceRuntime>();
-            foreach (var deviceSettings in settings.Devices)
-                devices.Add(await StartDeviceAsync(settings, deviceSettings, beforeStart).ConfigureAwait(false));
+            try
+            {
+                foreach (var deviceSettings in settings.Devices)
+                    devices.Add(await StartDeviceAsync(settings, deviceSettings, beforeStart).ConfigureAwait(false));
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    await new EmulatorHost(settings, devices).DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception closeError)
+                {
+                    EmulatorLog.HandlerFailed("시작 실패 뒤 장치 닫기", closeError);
+                }
+
+                throw;
+            }
+
             return new EmulatorHost(settings, devices);
         }
 
+        /// <summary>
+        /// 장치마다 워크플로우 실행을 멈추고(<see cref="StopTimeout"/>까지 기다린다) 장치를 닫는다.
+        /// 한 장치에서 예외가 나도 나머지는 닫고, 예외는 모아서 끝에 던진다. 두 번 불러도 된다.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
+            if (System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+            // 엔진을 먼저 모두 멈춘다. 장치끼리 기다리는 시간이 쌓이지 않게 함께 기다린다.
+            var engines = Devices.Where(d => d.Engine != null).Select(d => d.Engine!).ToList();
+            var errors = new List<Exception>();
+            try
+            {
+                await Task.WhenAll(engines.Select(e => e.StopAsync(StopTimeout))).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
+
             foreach (var runtime in Devices)
             {
-                runtime.Engine?.Dispose();
-                if (runtime.Device != null) await runtime.Device.DisposeAsync().ConfigureAwait(false);
+                try
+                {
+                    runtime.Engine?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
+
+                try
+                {
+                    if (runtime.Device != null) await runtime.Device.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
             }
+
+            if (errors.Count == 1) throw errors[0];
+            if (errors.Count > 1) throw new AggregateException("장치를 닫다가 예외가 " + errors.Count + "개 났다.", errors);
         }
 
         private static async Task<DeviceRuntime> StartDeviceAsync(EmulatorSettings root, DeviceSettings settings, Action<WorkflowEngine>? beforeStart)
@@ -72,6 +134,7 @@ namespace NexaEmulator.Runtime
             if (!settings.Enabled) return new DeviceRuntime(settings, null, null, "설정에서 꺼져 있다(enabled: false).");
 
             PlcDevice? device = null;
+            WorkflowEngine? engine = null;
             try
             {
                 var mapPath = root.Resolve(settings.MapFile)!;
@@ -80,21 +143,39 @@ namespace NexaEmulator.Runtime
                     throw new InvalidDataException("받을 주소 '" + settings.ListenAddress + "'가 IP 주소가 아니다.");
 
                 device = new PlcDevice(settings.Name, address, settings.Port, catalog);
-                var engine = new WorkflowEngine(device, root.Resolve(settings.WorkflowFolder)!);
+                engine = new WorkflowEngine(device, root.Resolve(settings.WorkflowFolder)!);
                 engine.Reload();
                 beforeStart?.Invoke(engine);
                 await device.StartAsync().ConfigureAwait(false);
                 engine.Start();
                 return new DeviceRuntime(settings, device, engine, null);
             }
-            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException ||
-                                       ex is System.Xml.XmlException || ex is System.Text.Json.JsonException || ex is SocketException ||
-                                       ex is ArgumentException)
+            catch (Exception ex)
             {
-                if (device != null) await device.DisposeAsync().ConfigureAwait(false);
-                var message = ex is SocketException ? "포트 " + settings.Port + "를 열지 못했다: " + ex.Message : ex.Message;
-                return new DeviceRuntime(settings, null, null, message);
+                // 어떤 예외든(MAP·IOConfig 형식, 포트, beforeStart 처리기 등) 이 장치만 실패로 남기고, 만든 것은 닫는다.
+                engine?.Dispose();
+                if (device != null)
+                {
+                    try
+                    {
+                        await device.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception closeError)
+                    {
+                        EmulatorLog.HandlerFailed("장치 " + settings.Name + " 닫기(시작 실패 뒤)", closeError);
+                    }
+                }
+
+                return new DeviceRuntime(settings, null, null, Describe(settings, ex));
             }
+        }
+
+        private static string Describe(DeviceSettings settings, Exception ex)
+        {
+            if (ex is SocketException) return "포트 " + settings.Port + "를 열지 못했다: " + ex.Message;
+            var expected = ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException ||
+                           ex is System.Xml.XmlException || ex is System.Text.Json.JsonException || ex is ArgumentException;
+            return expected ? ex.Message : ex.GetType().Name + ": " + ex.Message;
         }
     }
 }

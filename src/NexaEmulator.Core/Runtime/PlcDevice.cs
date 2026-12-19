@@ -48,8 +48,8 @@ namespace NexaEmulator.Runtime
             Memory = _server.Stations.Single();
             Memory.Name = name;
             Memory.Written += OnMemoryWritten;
-            _server.ClientConnected += (s, e) => Raise(ClientConnected, e);
-            _server.ClientDisconnected += (s, e) => Raise(ClientDisconnected, e);
+            _server.ClientConnected += (s, e) => Raise(ClientConnected, e, "접속 알림");
+            _server.ClientDisconnected += (s, e) => Raise(ClientDisconnected, e, "끊김 알림");
         }
 
         public string Name { get; }
@@ -150,17 +150,132 @@ namespace NexaEmulator.Runtime
         public void WriteItem(PlcBlock block, PlcItem item, string value)
         {
             if (value is null) throw new ArgumentNullException(nameof(value));
-            if (block.IsBitDevice || item.IsWordBit)
+            WriteItems(block, new[] { new KeyValuePair<PlcItem, string>(item, value) });
+        }
+
+        /// <summary>
+        /// 한 블록의 항목 여러 개를 메모리 쓰기 한 번으로 쓴다. 클라이언트는 반쯤 바뀐 블록을 읽지 않고,
+        /// 쓰기 알림·통신 기록도 한 줄만 생긴다. 값은 모두 먼저 바꿔 보고, 하나라도 틀리면 아무것도 쓰지 않는다.
+        /// 항목 사이의 쓰지 않는 자리는 지금 값을 그대로 둔다.
+        /// </summary>
+        public void WriteItems(PlcBlock block, IReadOnlyList<KeyValuePair<PlcItem, string>> values)
+        {
+            if (block is null) throw new ArgumentNullException(nameof(block));
+            if (values is null) throw new ArgumentNullException(nameof(values));
+            if (values.Count == 0) return;
+
+            if (block.IsBitDevice)
             {
-                var bits = item.Representation == ItemRepresentation.BIT
-                    ? ItemCodec.ParseBits(value, item.Points)
-                    : UnpackBits(ItemCodec.Encode(item.Representation, value, (item.Points + 15) / 16, item.Multiplier), item.Points);
-                WriteItemBits(block, item, bits);
+                var points = values.Select(v => (v.Key.Offset, Bits: EncodeBits(v.Key, v.Value))).ToList();
+                var first = points.Min(p => p.Offset);
+                var end = points.Max(p => p.Offset + p.Bits.Length);
+                lock (_hostWriteGate)
+                {
+                    var bits = Memory.ReadBits(block.Device, block.HeadDevice + first, end - first).ToArray();
+                    foreach (var (offset, itemBits) in points) Array.Copy(itemBits, 0, bits, offset - first, itemBits.Length);
+                    Memory.WriteBits(block.Device, block.HeadDevice + first, bits);
+                }
+
                 return;
             }
 
-            var start = block.HeadDevice + item.Offset;
-            Memory.WriteWords(block.Device, start, ItemCodec.Encode(item.Representation, value, item.Points, item.Multiplier));
+            // 워드 장치: 워드 항목은 워드째, 비트 항목("워드:비트")은 비트만 바꾼다.
+            var parts = values.Select(v => v.Key.IsWordBit
+                ? new WordPart(v.Key.FirstBit / 16, v.Key.End, null, v.Key.FirstBit, EncodeBits(v.Key, v.Value))
+                : new WordPart(v.Key.Offset, v.Key.Offset + v.Key.Points, ItemCodec.Encode(v.Key.Representation, v.Value, v.Key.Points, v.Key.Multiplier), 0, null)).ToList();
+            var firstWord = parts.Min(p => p.FirstWord);
+            var endWord = parts.Max(p => p.EndWord);
+            lock (_hostWriteGate)
+            {
+                var words = Memory.ReadWords(block.Device, block.HeadDevice + firstWord, endWord - firstWord).ToArray();
+                foreach (var part in parts)
+                {
+                    if (part.Words != null)
+                    {
+                        Array.Copy(part.Words, 0, words, part.FirstWord - firstWord, part.Words.Length);
+                        continue;
+                    }
+
+                    for (var i = 0; i < part.Bits!.Length; i++)
+                    {
+                        var bit = part.FirstBit - firstWord * 16 + i;
+                        var mask = (ushort)(1 << (bit % 16));
+                        words[bit / 16] = part.Bits[i] ? (ushort)(words[bit / 16] | mask) : (ushort)(words[bit / 16] & ~mask);
+                    }
+                }
+
+                Memory.WriteWords(block.Device, block.HeadDevice + firstWord, words);
+            }
+        }
+
+        /// <summary>
+        /// 읽을 항목의 값을 쓸 항목에 쓰고, 쓴 값을 글자로 돌려준다. 두 항목의 표현·크기·배율이 같으면 워드(비트)를 그대로 옮긴다.
+        /// 글자로 바꿨다 되돌리면 값이 바뀌는 경우가 있어서다(DBL "4464.10"은 소수 워드 10이지만 다시 쓰면 1이 된다).
+        /// </summary>
+        public string CopyItem(PlcBlock fromBlock, PlcItem fromItem, PlcBlock toBlock, PlcItem toItem)
+        {
+            if (fromBlock is null) throw new ArgumentNullException(nameof(fromBlock));
+            if (fromItem is null) throw new ArgumentNullException(nameof(fromItem));
+            if (toBlock is null) throw new ArgumentNullException(nameof(toBlock));
+            if (toItem is null) throw new ArgumentNullException(nameof(toItem));
+
+            var fromWords = !fromBlock.IsBitDevice && !fromItem.IsWordBit;
+            var toWords = !toBlock.IsBitDevice && !toItem.IsWordBit;
+            var sameShape = fromItem.Representation == toItem.Representation && fromItem.Points == toItem.Points &&
+                            fromItem.Multiplier.Equals(toItem.Multiplier);
+            if (sameShape && fromWords && toWords)
+            {
+                ushort[] words;
+                lock (_hostWriteGate)
+                {
+                    words = Memory.ReadWords(fromBlock.Device, fromBlock.HeadDevice + fromItem.Offset, fromItem.Points);
+                    Memory.WriteWords(toBlock.Device, toBlock.HeadDevice + toItem.Offset, words);
+                }
+
+                return ItemCodec.Decode(toItem.Representation, words, toItem.Multiplier);
+            }
+
+            if (sameShape && !fromWords && !toWords)
+            {
+                var bits = ReadItemBits(fromBlock, fromItem);
+                WriteItemBits(toBlock, toItem, bits);
+                return ReadItem(toBlock, toItem);
+            }
+
+            var value = ReadItem(fromBlock, fromItem);
+            WriteItem(toBlock, toItem, value);
+            return value;
+        }
+
+        private sealed class WordPart
+        {
+            public WordPart(int firstWord, int endWord, ushort[]? words, int firstBit, bool[]? bits)
+            {
+                FirstWord = firstWord;
+                EndWord = endWord;
+                Words = words;
+                FirstBit = firstBit;
+                Bits = bits;
+            }
+
+            public int FirstWord { get; }
+
+            public int EndWord { get; }
+
+            public ushort[]? Words { get; }
+
+            public int FirstBit { get; }
+
+            public bool[]? Bits { get; }
+        }
+
+        /// <summary>비트 장치 항목, 또는 워드 장치 비트 항목에 쓸 비트들.</summary>
+        private static bool[] EncodeBits(PlcItem item, string value)
+        {
+            if (value is null) throw new ArgumentNullException(nameof(value));
+            return item.Representation == ItemRepresentation.BIT
+                ? ItemCodec.ParseBits(value, item.Points)
+                : UnpackBits(ItemCodec.Encode(item.Representation, value, (item.Points + 15) / 16, item.Multiplier), item.Points);
         }
 
         /// <summary>비트 장치 항목의 점들, 또는 워드 장치 비트 항목의 비트들(앞 점·앞 비트 먼저).</summary>
@@ -205,13 +320,17 @@ namespace NexaEmulator.Runtime
             }
         }
 
-        /// <summary>클라이언트처럼 쉼표로 이은 값을 항목 순서대로 쓴다. 값이 항목보다 적으면 남은 항목은 그대로 둔다.</summary>
+        /// <summary>
+        /// 클라이언트처럼 쉼표로 이은 값을 항목 순서대로 쓴다. 값이 항목보다 적으면 남은 항목은 그대로 둔다.
+        /// 메모리 쓰기 한 번으로 쓴다(<see cref="WriteItems"/>).
+        /// </summary>
         public void WriteBlock(PlcBlock block, string commaSeparatedValues)
         {
+            if (block is null) throw new ArgumentNullException(nameof(block));
             var values = (commaSeparatedValues ?? string.Empty).Split(',');
             if (values.Length > block.Items.Count)
                 throw new FormatException("블록 " + block.Name + "의 항목은 " + block.Items.Count + "개인데 값이 " + values.Length + "개다.");
-            for (var i = 0; i < values.Length; i++) WriteItem(block, block.Items[i], values[i]);
+            WriteItems(block, values.Select((v, i) => new KeyValuePair<PlcItem, string>(block.Items[i], v)).ToList());
         }
 
         public ValueTask DisposeAsync()
@@ -224,17 +343,16 @@ namespace NexaEmulator.Runtime
 
         private void OnMemoryWritten(object? sender, McDeviceWrittenEventArgs e)
         {
-            Raise(Written, e);
+            Raise(Written, e, "쓰기 알림");
             if (BlockWritten is null) return;
 
-            var count = e.Unit == McAccessUnit.Word && McDeviceInfo.IsBitDevice(e.Device) ? e.Count * 16 : e.Count;
             foreach (var block in Catalog.Blocks)
             {
-                if (block.Overlaps(e.Device, e.StartNumber, count)) Raise(BlockWritten, new BlockWrittenEventArgs(block, e));
+                if (block.Overlaps(e)) Raise(BlockWritten, new BlockWrittenEventArgs(block, e), "블록 쓰기 알림");
             }
         }
 
-        private void Raise<T>(EventHandler<T>? handler, T args)
+        private void Raise<T>(EventHandler<T>? handler, T args, string what)
         {
             if (handler is null) return;
             foreach (var single in handler.GetInvocationList())
@@ -243,9 +361,10 @@ namespace NexaEmulator.Runtime
                 {
                     ((EventHandler<T>)single)(this, args);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // 처리기 하나의 예외가 통신이나 다른 처리기를 멈추지 않게 한다.
+                    // 처리기 하나의 예외가 통신이나 다른 처리기를 멈추지 않게 한다. 흔적은 남긴다.
+                    EmulatorLog.HandlerFailed("장치 " + Name + " " + what + " 처리기", ex);
                 }
             }
         }

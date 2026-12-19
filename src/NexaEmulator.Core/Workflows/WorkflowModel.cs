@@ -7,6 +7,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using NexaFramework.Workflow.Compilation;
 using NexaFramework.Workflow.Definitions;
+using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
 
 namespace NexaEmulator.Workflows
@@ -188,7 +189,7 @@ namespace NexaEmulator.Workflows
                 document.WriteTo(writer);
             }
 
-            File.WriteAllBytes(path, stream.ToArray());
+            AtomicFile.WriteAllBytes(path, stream.ToArray());
         }
 
         public static WorkflowModel FromDefinition(WorkflowDefinition definition)

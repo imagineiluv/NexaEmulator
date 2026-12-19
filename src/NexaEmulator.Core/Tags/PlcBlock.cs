@@ -149,6 +149,20 @@ namespace NexaEmulator.Tags
             return start < blockEnd && end > HeadDevice;
         }
 
+        /// <summary>시뮬레이터가 알린 쓰기 하나가 이 블록과 겹치는지. 겹침 계산은 모두 이것을 쓴다.</summary>
+        public bool Overlaps(McDeviceWrittenEventArgs write)
+        {
+            if (write is null) throw new ArgumentNullException(nameof(write));
+            return Overlaps(write.Device, write.StartNumber, WrittenPoints(write));
+        }
+
+        /// <summary>쓰기가 덮은 점수. 비트 장치에 워드 단위로 쓰면 워드 하나가 16점이다.</summary>
+        public static int WrittenPoints(McDeviceWrittenEventArgs write)
+        {
+            if (write is null) throw new ArgumentNullException(nameof(write));
+            return write.Unit == McAccessUnit.Word && McDeviceInfo.IsBitDevice(write.Device) ? write.Count * 16 : write.Count;
+        }
+
         public override string ToString() => Name + " (" + Address + ")";
     }
 
@@ -180,18 +194,27 @@ namespace NexaEmulator.Tags
                 ? number.ToString("X", CultureInfo.InvariantCulture)
                 : number.ToString(CultureInfo.InvariantCulture));
 
-        /// <summary>장치 번호 글자를 장치의 진법으로 읽는다. 앞에 장치 이름이 붙어 있으면(D1000) 떼어 낸다.</summary>
+        /// <summary>
+        /// 장치 번호 글자를 장치의 진법으로 읽는다. 글자 전체가 그 진법의 수면 그대로 읽는다.
+        /// 아니면 앞에 붙은 장치 이름(D1000의 D)을 떼고 읽는다.
+        /// B는 이름 글자 B가 16진 숫자이기도 해서, "B00"·"BA0"은 이름을 떼지 않고 0xB00·0xBA0으로 읽는다.
+        /// </summary>
         public static bool TryParseNumber(McDevice device, string? text, out int number)
         {
             number = 0;
             if (text is null) return false;
-            var s = text.Trim();
+            var s = text.Trim().TrimStart('*');
+            if (TryParseDigits(device, s, out number)) return true;
+
             var prefix = device.ToString();
-            if (s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && s.Length > prefix.Length)
-                s = s.Substring(prefix.Length);
-            s = s.TrimStart('*');
+            if (!s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || s.Length <= prefix.Length) return false;
+            return TryParseDigits(device, s.Substring(prefix.Length).TrimStart('*'), out number);
+        }
+
+        private static bool TryParseDigits(McDevice device, string digits, out int number)
+        {
             var style = UsesHexNumber(device) ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
-            return int.TryParse(s, style, CultureInfo.InvariantCulture, out number) && number >= 0;
+            return int.TryParse(digits, style, CultureInfo.InvariantCulture, out number) && number >= 0;
         }
     }
 }

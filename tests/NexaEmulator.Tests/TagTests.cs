@@ -91,6 +91,46 @@ namespace NexaEmulator.Tests
             Assert.Contains(map.Warnings, w => w.Contains("NUM") && w.Contains("BIT여야"));
         }
 
+        [Theory]
+        [InlineData(McDevice.B, "B00", 0xB00)] // B는 이름 글자가 16진 숫자라 떼지 않는다
+        [InlineData(McDevice.B, "BA0", 0xBA0)]
+        [InlineData(McDevice.B, "1A0", 0x1A0)]
+        [InlineData(McDevice.W, "W1000", 0x1000)]
+        [InlineData(McDevice.W, "1000", 0x1000)]
+        [InlineData(McDevice.SB, "SB10", 0x10)]
+        [InlineData(McDevice.D, "D500", 500)]
+        [InlineData(McDevice.D, "*500", 500)]
+        [InlineData(McDevice.ZR, "ZR100", 100)]
+        public void Head_device_reads_whole_number_before_dropping_device_name(McDevice device, string text, int expected)
+        {
+            Assert.True(DeviceAddress.TryParseNumber(device, text, out var number));
+            Assert.Equal(expected, number);
+        }
+
+        [Theory]
+        [InlineData(McDevice.D, "1A0")]
+        [InlineData(McDevice.D, "D")]
+        [InlineData(McDevice.B, "BG")]
+        [InlineData(McDevice.W, "-1")]
+        public void Head_device_rejects_numbers_outside_the_radix(McDevice device, string text)
+        {
+            Assert.False(DeviceAddress.TryParseNumber(device, text, out _));
+        }
+
+        [Fact]
+        public void Map_reads_b_blocks_whose_head_starts_with_b()
+        {
+            var map = PlcMapReader.Parse(
+                "<PLCDriver><BlockMap>" +
+                "<Block Name='B_LOW' DeviceCode='B' HeadDevice='B00' Points='16'><Item Name='X' Offset='0' Points='1' Representation='BIT' /></Block>" +
+                "<Block Name='B_HIGH' DeviceCode='B' HeadDevice='BA0' Points='16'><Item Name='X' Offset='0' Points='1' Representation='BIT' /></Block>" +
+                "</BlockMap></PLCDriver>");
+
+            Assert.Empty(map.Warnings);
+            Assert.Equal(new[] { 0xB00, 0xBA0 }, map.Blocks.Select(b => b.HeadDevice));
+            Assert.Equal(new[] { "BB00", "BBA0" }, map.Blocks.Select(b => b.Address));
+        }
+
         [Fact]
         public void Map_accepts_child_elements_and_derives_points()
         {

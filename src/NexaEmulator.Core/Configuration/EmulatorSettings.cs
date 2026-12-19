@@ -104,11 +104,11 @@ namespace NexaEmulator.Configuration
             return text.ToString();
         }
 
-        /// <summary>검사한 뒤 UTF-8(BOM 없음)로 쓴다.</summary>
+        /// <summary>검사한 뒤 UTF-8(BOM 없음)로 쓴다. 임시 파일에 다 쓴 뒤 바꿔치기한다.</summary>
         public void Save(string path)
         {
             Validate();
-            File.WriteAllText(path, ToYaml(), new UTF8Encoding(false));
+            AtomicFile.WriteAllText(path, ToYaml(), new UTF8Encoding(false));
         }
 
         /// <summary>설정 파일 폴더 기준으로 경로를 푼다. 비어 있으면 null.</summary>
