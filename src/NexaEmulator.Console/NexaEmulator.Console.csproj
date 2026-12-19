@@ -30,6 +30,7 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.ServiceProcess" />
     <Reference Include="NexaLogic.Plc.Simulator">
       <HintPath>$(NexaLibDir)NexaLogic\NexaLogic.Plc.Simulator.dll</HintPath>
     </Reference>

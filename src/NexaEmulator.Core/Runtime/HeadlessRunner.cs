@@ -33,6 +33,12 @@ namespace NexaEmulator.Runtime
 
         /// <summary>통신 기록 재생(<c>--replay</c>)·부하 시험(<c>--bench</c>)에서 거절되거나 응답을 못 받은 요청이 있다.</summary>
         public const int ClientFailed = 5;
+
+        /// <summary>같은 설정 파일로 이미 돌고 있다(다른 콘솔 창이나 서비스).</summary>
+        public const int AlreadyRunning = 6;
+
+        /// <summary>서비스 설치·제거(sc.exe)가 실패했다. 관리자 권한이 없을 때가 많다.</summary>
+        public const int Service = 7;
     }
 
     /// <summary>클라이언트로 붙을 곳(호스트:포트).</summary>
@@ -67,6 +73,8 @@ namespace NexaEmulator.Runtime
             "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --install-service [--service-name 이름] [--remote 포트] [--verbose]\n" +
+            "        NexaEmulator.Console.exe --uninstall-service [--service-name 이름]\n" +
             "        NexaEmulator.Console.exe --version\n" +
             "\n" +
             "  창 없이 설정 파일의 장치를 띄운다. Ctrl+C(또는 창 닫기)로 끝낸다. 기록 파일은 화면과 같이 남는다.\n" +
@@ -93,11 +101,18 @@ namespace NexaEmulator.Runtime
             "  --interval ms 연결마다 요청 사이에 쉬는 시간. 기본 0(응답을 받으면 바로 다음).\n" +
             "  --ascii       ASCII 3E 프레임으로 보낸다(기본 바이너리).  --timeout S  응답 하나를 기다리는 초. 기본 5.\n" +
             "\n" +
+            "  Windows 서비스(관리자 권한):\n" +
+            "  --install-service    이 설정 파일로 도는 서비스를 만든다(자동 시작, 지연, 실패하면 다시 띄움). 콘솔 줄은 기록 폴더의 service-날짜.log.\n" +
+            "  --uninstall-service  서비스를 멈추고 지운다.\n" +
+            "  --service-name N     서비스 이름. 기본 NexaEmulator. 설정 파일마다 다른 이름으로 여럿 둘 수 있다.\n" +
+            "  --service            서비스 관리자가 띄울 때 쓰는 모드(직접 쓰지 않는다).\n" +
+            "  같은 설정 파일로는 하나만 돈다(콘솔 창·서비스 합쳐). 상태 끝점은 원격 제어의 GET /api/health(정상 200, 못 띄운 장치가 있으면 503).\n" +
+            "\n" +
             "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
             "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일·통신 기록 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다,\n" +
-            "            5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다.";
+            "            5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다, 6 같은 설정 파일로 이미 돌고 있다, 7 서비스 설치·제거 실패.";
 
         /// <summary>설정 파일 경로.</summary>
         public string SettingsPath { get; set; } = string.Empty;
@@ -165,6 +180,18 @@ namespace NexaEmulator.Runtime
 
         public TimeSpan BenchInterval { get; set; }
 
+        /// <summary>서비스 관리자가 띄운 서비스 모드(<c>--service</c>).</summary>
+        public bool ServiceMode { get; set; }
+
+        /// <summary>서비스를 설치한다(<c>--install-service</c>).</summary>
+        public bool InstallService { get; set; }
+
+        /// <summary>서비스를 지운다(<c>--uninstall-service</c>).</summary>
+        public bool UninstallService { get; set; }
+
+        /// <summary>서비스 이름.</summary>
+        public string ServiceName { get; set; } = ServiceCommands.DefaultName;
+
         /// <summary>설정 파일 없이 클라이언트로 붙는 일(재생·부하 시험)인지.</summary>
         public bool IsClientMode => ReplayPath != null || IsBench;
 
@@ -230,6 +257,20 @@ namespace NexaEmulator.Runtime
                         break;
                     }
 
+                    case "--service":
+                        options.ServiceMode = true;
+                        break;
+                    case "--install-service":
+                        options.InstallService = true;
+                        break;
+                    case "--uninstall-service":
+                        options.UninstallService = true;
+                        break;
+                    case "--service-name":
+                        options.ServiceName = Value(ref i, arg, "NexaEmulator-EQ01");
+                        if (!ServiceCommands.IsValidName(options.ServiceName))
+                            throw new ArgumentException("--service-name '" + options.ServiceName + "'는 영문·숫자·_·.·-로 된 80자 이하가 아니다.");
+                        break;
                     case "--bench":
                         options.IsBench = true;
                         options.Target = ClientTarget.Parse(Value(ref i, arg, "127.0.0.1:5000"), arg);
@@ -312,10 +353,25 @@ namespace NexaEmulator.Runtime
             {
                 if (options.ReplayPath != null && options.IsBench) throw new ArgumentException("--replay와 --bench는 같이 쓰지 않는다.");
                 if (options.SettingsPath.Length > 0) throw new ArgumentException("--replay·--bench는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 빼거나 따로 띄운다).");
-                foreach (var option in new[] { "--check", "--expect", "--report", "--remote" })
+                foreach (var option in new[] { "--check", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name" })
                     if (given.Contains(option)) throw new ArgumentException(option + "는 --replay·--bench와 같이 쓰지 않는다.");
                 if (options.ReplayPath != null && given.Contains("--seconds")) throw new ArgumentException("--seconds는 --replay와 같이 쓰지 않는다(--from·--to로 고른다).");
                 if (options.ReplayPath != null && options.Target is null) throw new ArgumentException("--replay는 --target 호스트:포트와 같이 쓴다.");
+                return options;
+            }
+
+            var serviceModes = new[] { "--service", "--install-service", "--uninstall-service" }.Where(given.Contains).ToList();
+            if (serviceModes.Count > 1) throw new ArgumentException(string.Join("·", serviceModes) + "는 하나만 쓴다.");
+            if (given.Contains("--service-name") && serviceModes.Count == 0) throw new ArgumentException("--service-name은 --install-service·--uninstall-service·--service와 같이 쓴다.");
+            if (serviceModes.Count == 1)
+            {
+                var allowed = options.UninstallService
+                    ? new[] { "--uninstall-service", "--service-name" }
+                    : new[] { serviceModes[0], "--service-name", "--remote", "--verbose", "-v" };
+                var other = given.FirstOrDefault(o => !allowed.Contains(o));
+                if (other != null) throw new ArgumentException(other + "는 " + serviceModes[0] + "와 같이 쓰지 않는다.");
+                if (options.UninstallService && options.SettingsPath.Length > 0) throw new ArgumentException("--uninstall-service는 설정 파일 없이 쓴다(--service-name으로 고른다).");
+                if (!options.UninstallService && options.SettingsPath.Length == 0) throw new ArgumentException(serviceModes[0] + "는 설정 파일과 같이 쓴다.");
                 return options;
             }
 
@@ -353,6 +409,14 @@ namespace NexaEmulator.Runtime
             }
 
             if (options.CheckOnly) return Check(settings, path, console);
+
+            // 같은 설정 파일로는 하나만 돈다(포트가 겹쳐 반쯤 뜨는 일을 막는다).
+            using var guard = InstanceGuard.TryAcquire(path, out var busy);
+            if (guard is null)
+            {
+                console.Write(null, "오류", busy + " 하나만 띄운다(" + path + "). 서비스로 설치했으면 sc.exe stop으로 멈춘 뒤 띄운다.");
+                return HeadlessExitCode.AlreadyRunning;
+            }
 
             ExpectationFile? expectations = null;
             if (options.ExpectPath != null)

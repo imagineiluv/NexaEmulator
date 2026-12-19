@@ -55,6 +55,7 @@ namespace NexaEmulator.Runtime
 
         private static readonly string[] Endpoints =
         {
+            "GET    /api/health                               (켜 둔 장치가 모두 떠 있으면 200, 아니면 503: 서비스 감시용)",
             "GET    /api/status",
             "GET    /api/devices/{장치}/tags",
             "GET    /api/devices/{장치}/tags/{태그}",
@@ -79,6 +80,8 @@ namespace NexaEmulator.Runtime
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private readonly ConcurrentDictionary<TcpClient, byte> _clients = new ConcurrentDictionary<TcpClient, byte>();
+        private readonly DateTimeOffset _startedAt = DateTimeOffset.Now;
+        private readonly int _processId = System.Diagnostics.Process.GetCurrentProcess().Id;
         private int _disposed;
 
         private RemoteControlServer(EmulatorHost host, TcpListener listener)
@@ -379,6 +382,7 @@ namespace NexaEmulator.Runtime
             413 => "Payload Too Large",
             415 => "Unsupported Media Type",
             431 => "Request Header Fields Too Large",
+            503 => "Service Unavailable",
             _ => status >= 500 ? "Internal Server Error" : "Error",
         };
 
@@ -391,6 +395,7 @@ namespace NexaEmulator.Runtime
             var method = request.Method;
             if (segments.Length == 1) return Only(method, "GET", Help);
             if (segments[1] == "status" && segments.Length == 2) return Only(method, "GET", Status);
+            if (segments[1] == "health" && segments.Length == 2) return Only(method, "GET", Health);
             if (segments[1] != "devices") throw NotFound(request);
             if (segments.Length == 2) return Only(method, "GET", Status);
 
@@ -479,6 +484,40 @@ namespace NexaEmulator.Runtime
 
             w.WriteEndArray();
         });
+
+        /// <summary>
+        /// 감시용 상태: 켜 둔 장치가 모두 떠 있으면 200 "ok", 띄우지 못한 장치가 있으면 503 "degraded".
+        /// 사용자가 받지 않기로 멈춘 장치(suspend)는 세기만 하고 503으로 보지 않는다.
+        /// </summary>
+        private Response Health()
+        {
+            var enabled = _host.Devices.Where(d => d.Settings.Enabled).ToList();
+            var failed = enabled.Where(d => d.Device is null).ToList();
+            var suspended = enabled.Count(d => d.Device != null && !d.Device.IsListening);
+            var clients = enabled.Sum(d => d.Device?.ConnectedClientCount ?? 0);
+            var body = JsonBytes(w =>
+            {
+                w.WriteString("status", failed.Count == 0 ? "ok" : "degraded");
+                w.WriteString("version", BuildInfo.Display);
+                w.WriteNumber("uptimeSeconds", Math.Round((DateTimeOffset.Now - _startedAt).TotalSeconds, 1));
+                w.WriteNumber("processId", _processId);
+                w.WriteNumber("devices", enabled.Count);
+                w.WriteNumber("running", enabled.Count - failed.Count);
+                w.WriteNumber("suspended", suspended);
+                w.WriteNumber("clients", clients);
+                w.WriteStartArray("failed");
+                foreach (var runtime in failed)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", runtime.Name);
+                    w.WriteString("error", runtime.Error);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndArray();
+            });
+            return new Response(failed.Count == 0 ? 200 : 503, body);
+        }
 
         private static void WriteDevice(Utf8JsonWriter w, DeviceRuntime runtime) => WriteDeviceFields(w, runtime);
 

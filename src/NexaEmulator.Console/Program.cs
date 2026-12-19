@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.ServiceProcess;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -68,6 +69,22 @@ namespace NexaEmulator.ConsoleHost
             {
                 Console.WriteLine(BuildInfo.ProductLine);
                 return HeadlessExitCode.Ok;
+            }
+
+            if (options.InstallService || options.UninstallService)
+                return ServiceCommands.Run(options, Assembly.GetEntryAssembly()!.Location, Console.Out);
+
+            if (options.ServiceMode)
+            {
+                if (Environment.UserInteractive)
+                {
+                    Console.Error.WriteLine("--service는 서비스 관리자가 띄울 때 쓴다. 서비스로 두려면 --install-service로 설치한다.");
+                    return HeadlessExitCode.Usage;
+                }
+
+                using var service = new HeadlessService(options);
+                ServiceBase.Run(service);
+                return service.ExitCode;
             }
 
             // 띄운 쪽(작업 스케줄러, 다른 프로그램)이 Ctrl+C를 무시하게 해 두었으면 그 속성을 물려받는다. 되살린다.

@@ -229,6 +229,58 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Health_is_503_only_when_an_enabled_device_did_not_start()
+        {
+            await using (var host = await StartAsync())
+            {
+                var (code, health) = await SendAsync(host.Remote!, "GET", "/api/health");
+                Assert.Equal(200, code);
+                var root = health.RootElement;
+                Assert.Equal("ok", root.GetProperty("status").GetString());
+                Assert.Equal((1, 1, 0), (root.GetProperty("devices").GetInt32(), root.GetProperty("running").GetInt32(), root.GetProperty("suspended").GetInt32()));
+                Assert.Equal(System.Diagnostics.Process.GetCurrentProcess().Id, root.GetProperty("processId").GetInt32());
+                Assert.True(root.GetProperty("uptimeSeconds").GetDouble() >= 0);
+                Assert.Empty(root.GetProperty("failed").EnumerateArray());
+
+                // 사용자가 받지 않기로 멈춘 장치는 세기만 한다.
+                host.Devices[0].Device!.Suspend();
+                (code, health) = await SendAsync(host.Remote!, "GET", "/api/health");
+                Assert.Equal(200, code);
+                Assert.Equal(1, health.RootElement.GetProperty("suspended").GetInt32());
+                Assert.Equal(405, (await SendAsync(host.Remote!, "POST", "/api/health", "{}")).Status);
+            }
+
+            var busy = new TcpListener(System.Net.IPAddress.Loopback, 0);
+            busy.Start();
+            try
+            {
+                var settings = Settings();
+                var broken = settings.Devices[0].Clone();
+                broken.Name = "EQ02_PLC";
+                broken.ListenAddress = "127.0.0.1";
+                broken.Port = ((System.Net.IPEndPoint)busy.LocalEndpoint).Port;
+                var off = settings.Devices[0].Clone();
+                off.Name = "EQ03_PLC";
+                off.Enabled = false;
+                settings.Devices.Add(broken);
+                settings.Devices.Add(off);
+                await using var host = await EmulatorHost.StartAsync(settings);
+                var (code, health) = await SendAsync(host.Remote!, "GET", "/api/health");
+                Assert.Equal(503, code);
+                var root = health.RootElement;
+                Assert.Equal("degraded", root.GetProperty("status").GetString());
+                Assert.Equal((2, 1), (root.GetProperty("devices").GetInt32(), root.GetProperty("running").GetInt32()));
+                var failed = Assert.Single(root.GetProperty("failed").EnumerateArray());
+                Assert.Equal("EQ02_PLC", failed.GetProperty("name").GetString());
+                Assert.False(string.IsNullOrEmpty(failed.GetProperty("error").GetString()));
+            }
+            finally
+            {
+                busy.Stop();
+            }
+        }
+
+        [Fact]
         public void Console_remote_option_parses()
         {
             Assert.Equal(8790, HeadlessOptions.Parse(new[] { "a.yaml", "--remote", "8790" }).RemotePort);
