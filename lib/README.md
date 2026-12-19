@@ -9,6 +9,8 @@
 
 `ProjectFileTests.Lib_dlls_match_the_hashes_in_their_readme`가 이 표의 해시와 파일을 비교한다. DLL을 바꾸면 이 표도 같이 고친다.
 
+두 DLL 모두 디버그 정보 없이 빌드한다(`-p:DebugType=None -p:DebugSymbols=false -p:IncludeSymbols=false`). 그래야 빌드한 PC의 폴더 경로(PDB 경로)가 DLL에 남지 않는다. 디버그 정보만 빠지고 코드(IL)는 같다.
+
 ## NexaLogic.Plc.Simulator
 
 - MC 3E 서버. 에뮬레이터가 쓰는 기능은 NexaLogic 이슈 #77(PR #78, main에 병합됨)에서 넣었다:
@@ -21,7 +23,7 @@
 - 다시 만들기(.NET SDK 8.0.4xx, NexaLogic 작업 폴더에서):
 
   ```
-  dotnet pack src/NexaLogic.Plc.Simulator/NexaLogic.Plc.Simulator.csproj -c Release -p:NexaLogicPackTestFixtures=true -o <폴더>
+  dotnet pack src/NexaLogic.Plc.Simulator/NexaLogic.Plc.Simulator.csproj -c Release -p:NexaLogicPackTestFixtures=true -p:DebugType=None -p:DebugSymbols=false -p:IncludeSymbols=false -o <폴더>
   ```
 
   만든 `.nupkg`(zip)에서 `lib/netstandard2.0/NexaLogic.Plc.Simulator.dll`만 꺼낸다.
@@ -30,7 +32,7 @@
 ## NexaFramework.Workflow
 
 - 워크플로우 정의(canonical v2) 읽기·쓰기, 컴파일, 실행.
-- 다시 만들기(.NET SDK 10.0.4xx, NexaFramework 작업 폴더에서): `NexaFramework.Workflow` 프로젝트를 `dotnet pack -c Release`로 묶고, `.nupkg`에서 `lib/net48/NexaFramework.Workflow.dll`만 꺼낸다.
+- 다시 만들기(.NET SDK 10.0.4xx, NexaFramework 작업 폴더에서): `NexaFramework.Workflow` 프로젝트를 `dotnet pack -c Release -p:DebugType=None -p:DebugSymbols=false -p:IncludeSymbols=false`로 묶고, `.nupkg`에서 `lib/net48/NexaFramework.Workflow.dll`만 꺼낸다.
 - net48에서 필요한 패키지는 `src/NexaEmulator.Core/NexaEmulator.Core.csproj`에 같은 버전으로 적었다:
   - Microsoft.Bcl.AsyncInterfaces
   - System.Collections.Immutable
