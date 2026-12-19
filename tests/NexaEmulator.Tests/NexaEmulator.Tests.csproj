@@ -76,6 +76,7 @@
     <Compile Include="RemoteControlTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="ServiceTests.cs" />
+    <Compile Include="WorkflowFlowTests.cs" />
     <Compile Include="SettingsTests.cs" />
     <Compile Include="TagTests.cs" />
     <Compile Include="TestSupport.cs" />

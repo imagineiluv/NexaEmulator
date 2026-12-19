@@ -113,14 +113,18 @@ namespace NexaEmulator.Workflows
         /// 조건들을 지금 값으로 본다. 결과와, 조건마다 "태그.항목 = 지금 값 (비교 값 → 참/거짓)"을 이은 글.
         /// 값의 자리표시는 미리 바꿔 둔다(<see cref="TagCondition.WithValue"/>).
         /// </summary>
-        public static (bool Result, string Text) Evaluate(IReadOnlyList<TagCondition> conditions, string? match, PlcDevice device)
+        public static (bool Result, string Text) Evaluate(IReadOnlyList<TagCondition> conditions, string? match, PlcDevice device) =>
+            Evaluate(conditions, match, device, null);
+
+        /// <summary>조건들을 지금 값으로 본다. 태그가 <c>$이름</c>이면 실행 변수를 본다.</summary>
+        public static (bool Result, string Text) Evaluate(IReadOnlyList<TagCondition> conditions, string? match, PlcDevice device, IReadOnlyDictionary<string, string>? variables)
         {
             if (conditions is null) throw new ArgumentNullException(nameof(conditions));
             if (device is null) throw new ArgumentNullException(nameof(device));
             var any = NormalizeMatch(match) == Any;
             var results = conditions.Select(c =>
             {
-                var actual = device.ReadItem(c.Tag, c.Item);
+                var actual = ValueTemplate.IsVariable(c.Tag) ? ValueTemplate.Variable(variables, c.Tag, c.Item) : device.ReadItem(c.Tag, c.Item);
                 var ok = Condition.Evaluate(actual, c.Op, c.Value);
                 return (Ok: ok, Text: c.Target + " = " + actual + " (" + Condition.Describe(c.Op) + " " + c.Value + " → " + (ok ? "참" : "거짓") + ")");
             }).ToList();
@@ -129,8 +133,11 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>값의 자리표시를 장치의 지금 값으로 바꾼 조건들.</summary>
-        public static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device) =>
-            conditions.Select(c => ValueTemplate.HasBraces(c.Value) ? c.WithValue(ValueTemplate.Expand(c.Value, device)) : c).ToList();
+        public static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device) => Expand(conditions, device, null);
+
+        /// <summary>값의 자리표시를 장치의 지금 값과 실행 변수로 바꾼 조건들.</summary>
+        public static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device, IReadOnlyDictionary<string, string>? variables) =>
+            conditions.Select(c => ValueTemplate.HasBraces(c.Value) ? c.WithValue(ValueTemplate.Expand(c.Value, device, variables)) : c).ToList();
 
         /// <summary>조건이 보는 블록(값이 바뀌면 다시 볼 곳). 없는 태그는 뺀다.</summary>
         public static IReadOnlyList<PlcBlock> Blocks(IEnumerable<TagCondition> conditions, TagCatalog catalog) =>
@@ -164,6 +171,15 @@ namespace NexaEmulator.Workflows
 
             foreach (var condition in conditions)
             {
+                if (ValueTemplate.IsVariable(condition.Tag))
+                {
+                    var name = condition.Tag.Substring(1);
+                    if (!RunVariables.IsValidName(name)) problems.Add(where + ": " + condition + "의 변수 이름 '" + name + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
+                    else if (condition.Item != null) problems.Add(where + ": " + condition + ": 변수에는 항목이 없다.");
+                    problems.AddRange(ValueTemplate.Check(where + " " + condition.Target + " 값", condition.Value, catalog));
+                    continue;
+                }
+
                 var block = catalog.FindBlock(condition.Tag);
                 if (block is null) problems.Add(where + ": " + condition + "의 태그(블록) '" + condition.Tag + "'가 없다.");
                 else if (condition.Item != null && block.FindItem(condition.Item) is null)

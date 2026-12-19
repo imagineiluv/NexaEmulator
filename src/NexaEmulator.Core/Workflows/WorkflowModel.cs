@@ -131,6 +131,21 @@ namespace NexaEmulator.Workflows
                     return GetText("ms") + "ms";
                 case "log":
                     return GetText("message");
+                case "var.set":
+                    return "$" + GetText("name").TrimStart('$') + " = " + GetText("value");
+                case "var.random":
+                    return "$" + GetText("name").TrimStart('$') + " = " + GetText("min") + "~" + GetText("max");
+                case "var.check":
+                    return "$" + GetText("name").TrimStart('$') + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + " ?";
+                case "flow.chance":
+                    return GetText("percent") + "%";
+                case "flow.call":
+                    return "→ " + GetText("workflow");
+                case "flow.repeat":
+                    var count = GetText("count");
+                    var condition = GetText("while").Trim();
+                    return "→ " + GetText("workflow") + " " + (count == "0" ? string.Empty : "×" + count) +
+                           (condition.Length == 0 ? string.Empty : (count == "0" ? string.Empty : ", ") + condition + " 동안");
                 default:
                     return string.Join(", ", Properties.Select(p => p.Key + "=" + Condition.ToText(p.Value)));
             }
@@ -352,6 +367,30 @@ namespace NexaEmulator.Workflows
             }
             foreach (var node in Nodes.Where(n => n.TypeId == "log"))
                 problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 내용", node.GetText("message"), catalog));
+            foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("var.", StringComparison.Ordinal)))
+            {
+                var name = node.GetText("name").Trim().TrimStart('$');
+                if (!RunVariables.IsValidName(name)) problems.Add("노드 " + node.Id + ": 변수 이름 '" + node.GetText("name") + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
+                if (node.TypeId != "var.random") problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 값", node.GetText("value"), catalog));
+                if (node.TypeId == "var.random" && int.TryParse(node.GetText("min"), out var min) && int.TryParse(node.GetText("max"), out var max) && min > max)
+                    problems.Add("노드 " + node.Id + ": 최소 " + min + "가 최대 " + max + "보다 크다.");
+            }
+
+            foreach (var node in Nodes.Where(n => n.TypeId == "flow.chance"))
+                if (int.TryParse(node.GetText("percent"), out var percent) && percent > 100) problems.Add("노드 " + node.Id + ": 확률 " + percent + "는 0~100%다.");
+            foreach (var node in Nodes.Where(n => n.TypeId == "flow.call" || n.TypeId == "flow.repeat"))
+            {
+                var target = node.GetText("workflow").Trim();
+                if (target.Length > 0 && (string.Equals(target, Id, StringComparison.OrdinalIgnoreCase) || string.Equals(target, Name, StringComparison.OrdinalIgnoreCase)))
+                    problems.Add("노드 " + node.Id + ": 자기 자신(" + target + ")을 부른다. 호출은 " + WorkflowEngine.MaxCallDepth + "단계에서 멈춘다.");
+                if (node.TypeId != "flow.repeat") continue;
+                var index = node.GetText("index").Trim().TrimStart('$');
+                if (index.Length > 0 && !RunVariables.IsValidName(index)) problems.Add("노드 " + node.Id + ": 차례 변수 이름 '" + index + "'이 틀렸다.");
+                if (node.GetText("while").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)
+                    problems.AddRange(ConditionList.Check("노드 " + node.Id + " 조건", node.GetText("while"), node.GetText("match"), catalog));
+                else if (node.GetText("count").Trim() == "0") problems.Add("노드 " + node.Id + ": 횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
+            }
+
             return problems;
         }
 

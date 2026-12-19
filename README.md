@@ -319,12 +319,26 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `plc.copy` | 읽을 항목의 지금 값을 쓸 항목에 그대로 쓴다. 클라이언트가 쓴 ID를 다른 항목으로 되돌려 줄 때 쓴다. | `fromTag`, `fromItem`, `tag`, `item` |
 | `delay` | 정한 시간만큼 기다린다. | `ms` |
 | `log` | 진행 기록에 글을 남긴다. | `message` |
+| `var.set` | 실행 변수에 값을 넣는다. 값의 자리표시를 바꿔 넣는다(`{$count+1}`로 하나 더하기). | `name`, `value` |
+| `var.random` | `min`~`max`(둘 다 포함) 사이의 정수 하나를 골라 변수에 넣는다. | `name`, `min`, `max` |
+| `var.check` | 변수 값을 한 번 보고 `true`/`false` 포트로 나간다. | `name`, `op`, `value` |
+| `flow.chance` | `percent`%로 `yes`, 아니면 `no` 포트로 나간다. 가끔 나는 알람·불량을 흉내 낸다. | `percent` |
+| `flow.call` | 같은 장치의 다른 워크플로우(id나 이름)를 돌리고 끝날 때까지 기다린다. 성공하면 `out`, 아니면 `failed`. | `workflow` |
+| `flow.repeat` | 다른 워크플로우를 `count`번(0이면 `while`이 참인 동안) 차례로 부른다. 차례(1부터)는 `index` 변수(기본 `index`)에 넣는다. 다 돌면 `done`, 한 번이라도 실패하면 `failed`. | `workflow`, `count`, `while`, `match`, `index` |
 
 - `tag`는 IOConfig의 IOName이나 MAP의 블록 이름이다.
 - `item`은 블록 안의 항목 이름이다. 블록에 항목이 하나뿐이면 비워도 된다(`plc.check`, `plc.wait`, `plc.copy`, `write` 트리거). 값 하나짜리 블록(`PORT_MOVE_REQUEST_01_BLOCK` 같은)은 항목 이름을 몰라도 블록 이름만으로 가리킬 수 있다. 항목이 여럿인 블록에서 비우면 워크플로우 경고가 나오고 실행하면 실패한다. `plc.write`에서 비우면 블록 전체에 쓴다.
 - `op`는 `eq` `ne` `gt` `ge` `lt` `le` 중 하나다. 두 값이 모두 숫자로 읽히면 숫자로 비교하고(`12345E-2` = 123.45), 아니면 글자로 비교한다(`eq`, `ne`만 된다).
 - `plc.write`·`plc.check`·`plc.wait`의 `value`와 `log`의 `message`에는 자리표시를 넣을 수 있다. `{태그.항목}`은 실행할 때 그 항목의 지금 값으로 바뀐다(`{태그}`는 항목이 하나뿐인 블록). 뒤에 `+1`·`-2`를 붙이면 수를 더하거나 뺀다(값이 수여야 한다). 그 뒤에 `%`를 붙이면(`{태그.항목+1%}`) 더한 값이 읽은 항목의 폭을 넘을 때 돌아간다: 1워드 I는 65535+1이 0, SI는 32767+1이 -32768, 2워드는 32비트, 워드 비트·비트 장치 항목은 비트 수만큼이고 Multiplier도 따른다. 정수(I·SI) 항목에만 쓴다. `%`가 없으면 65535+1은 65536이 되어 1워드 항목에 쓰지 못한다. 끝의 `-숫자`는 이름일 수도 있어, 그 이름 전체로 된 항목·태그가 있으면 먼저 그것을 읽는다(`{블록.STEP-1}`은 항목 STEP-1). 늘 빼기로 읽게 하려면 `{블록.STEP - 1}`처럼 띄운다. 중괄호 글자는 `{{` `}}`로 쓴다. 예: 응답 블록 전체에 `1,{EQ01_LOT_START_REQ.QTY+1}`, 응답 ID에 `{EQ01_LOT_START_REQ.LOT_ID}`. 없는 태그·항목은 워크플로우 경고로 알려 준다. `plc.wait`은 기다리기 시작할 때 한 번 바꾼다.
-- 되돌아가는 연결(반복)은 만들 수 없다. 반복은 노드를 펼쳐 적거나, 다른 워크플로우의 `write` 트리거(`source: any`)로 잇는다.
+- 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 `flow.repeat`(횟수·조건)이나 `flow.call`로 부른다. 예제는 `reference-flow`다.
+- 실행 변수(`var.*`):
+  - 실행 하나마다 새로 생기고, 그 실행이 `flow.call`·`flow.repeat`로 부른 워크플로우와 같이 쓴다. 트리거로 따로 시작한 실행끼리는 나누지 않는다.
+  - 이름은 글자·숫자·`_`(숫자로 시작하지 않음, 64자까지)이고 대소문자를 가리지 않는다. 값은 글자로 두고 비교·더하기에서 수로 읽는다.
+  - 자리표시 `{$이름}`, `{$이름+1}`로 `plc.write`·`plc.check`·`plc.wait`의 값, `log` 내용, `var.set` 값에 쓴다. 함께 볼 조건·`while`에는 `$이름 >= 3`처럼 적는다. 정하지 않은 변수를 읽으면 그 노드가 실패한다.
+- 호출(`flow.call`·`flow.repeat`):
+  - 부른 워크플로우는 트리거·정지 상태와 관계없이 부른 쪽 실행 안에서 돌고, 부른 쪽이 멈추면 같이 멈춘다. 진행 탭에는 따로 실행 번호를 받아 "호출: 부른 워크플로우 #번호"로 남는다.
+  - 호출은 8단계까지다. 자기 자신을 부르면 워크플로우 경고가 나오고, 실행하면 8단계에서 실패한다.
+  - `flow.repeat`는 `count`가 0이면 `while`이 있어야 하고, 많아도 100000번에서 멈춘다. `while`은 돌기 전마다 다시 본다.
 - 여러 조건(여러 태그를 함께 보기). 예제는 `reference-features`의 아래 줄 ①~⑤다.
   - 이어 붙이기: `plc.check`의 `true`를 다음 `plc.check`로 이으면 "그리고", `false`를 이으면 "또는"이다. 갈래를 다시 합치는 노드는 `joinPolicy: any`로 둔다.
   - 함께 볼 조건: `plc.check`·`plc.wait`·`write` 트리거에 `also`를 적으면 본 조건과 함께 본다. `;`나 줄바꿈으로 나눠 `태그.항목 비교 값`을 적는다. 예: `EQ01_STATUS.MODE = 1; EQ01_SIGNAL.READY ≠ 0`. 비교는 `=` `!=`(`<>`, `≠`) `>` `>=`(`≥`) `<` `<=`(`≤`)나 `eq` `ne` `gt` `ge` `lt` `le`. 값에 자리표시 `{태그.항목}`을 넣으면 다른 태그와 비교한다.
@@ -343,6 +357,8 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `startup-init` | 시작 | 초기값을 쓴다. |
 | `alive-toggle` | 1초 간격 | ALIVE 비트를 뒤집는다. |
 | `lot-start-reply` | REQ = 1 | LOT 시작 요청에 응답한다(수량이 0이면 NG). |
+| `reference-flow` | 수동 | **참고: 변수·무작위·반복·호출.** 변수 정하기, 무작위 수, 변수로 글 만들기, `reference-flow-step`을 3번 반복·한 번 호출·조건(`$i <= 2`)이 참인 동안 반복, 변수 확인, 20% 확률 갈림을 한 번씩 쓴다. |
+| `reference-flow-step` | 수동 | `reference-flow`가 부르는 쪽. 합계 변수에 1을 더하고 차례를 COUNT에 쓴다. 혼자 돌리면 `$total`이 없어 실패한다. |
 | `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`, 여러 조건(이어 붙인 그리고·또는, 함께 볼 조건 모두·하나라도, 함께 기다리기)을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
 
 **`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.

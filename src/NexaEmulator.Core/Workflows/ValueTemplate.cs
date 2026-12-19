@@ -15,6 +15,7 @@ namespace NexaEmulator.Workflows
     /// <item><c>{태그.항목}</c>: 그 항목의 지금 값. <c>{태그}</c>는 항목이 하나뿐인 블록.</item>
     /// <item><c>{태그.항목+1}</c>, <c>{태그.항목-2}</c>: 값에 수를 더하거나 뺀다(값이 수여야 한다).</item>
     /// <item><c>{태그.항목+1%}</c>: 더한 값이 읽은 항목의 폭(I·SI, 워드·비트 수)을 넘으면 돌아간다. 1워드 I는 65535+1이 0, SI는 32767+1이 -32768.</item>
+    /// <item><c>{$이름}</c>, <c>{$이름+1}</c>: 실행 변수(var.set·var.random·반복의 차례)의 값. 없는 변수면 실패한다.</item>
     /// <item><c>{{</c>, <c>}}</c>: 중괄호 글자 자체.</item>
     /// </list>
     /// 끝의 "-숫자"는 이름일 수도 있다. 그 이름 전체로 된 항목·태그가 있으면 그것을 읽고(<c>{BLK.STEP-1}</c>은 항목 STEP-1),
@@ -78,11 +79,29 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>자리표시를 장치의 지금 값으로 바꾼다. 중괄호가 없으면 글을 그대로 돌려준다.</summary>
-        public static string Expand(string text, PlcDevice device)
+        public static string Expand(string text, PlcDevice device) => Expand(text, device, null);
+
+        /// <summary>자리표시를 장치의 지금 값과 실행 변수(<c>{$이름}</c>)로 바꾼다.</summary>
+        public static string Expand(string text, PlcDevice device, IReadOnlyDictionary<string, string>? variables)
         {
             if (device is null) throw new ArgumentNullException(nameof(device));
             var catalog = device.Catalog;
-            return Expand(text, (tag, item) => Has(catalog, tag, item), (tag, item) => device.ReadItem(tag, item), (tag, item) => RangeOf(catalog, tag, item));
+            return Expand(text, (tag, item) => !IsVariable(tag) && Has(catalog, tag, item),
+                (tag, item) => IsVariable(tag) ? Variable(variables, tag, item) : device.ReadItem(tag, item),
+                (tag, item) => IsVariable(tag) ? null : RangeOf(catalog, tag, item));
+        }
+
+        /// <summary>자리표시·조건의 이름이 실행 변수(<c>$이름</c>)인지.</summary>
+        public static bool IsVariable(string? reference) => reference != null && reference.StartsWith("$", StringComparison.Ordinal);
+
+        /// <summary>실행 변수 <c>$이름</c>의 값. 없으면 <see cref="FormatException"/>.</summary>
+        public static string Variable(IReadOnlyDictionary<string, string>? variables, string reference, string? item = null)
+        {
+            var name = reference.Substring(1);
+            if (item != null) throw new FormatException("$" + name + "." + item + ": 변수에는 항목이 없다($이름만 쓴다).");
+            if (!RunVariables.IsValidName(name)) throw new FormatException("변수 이름 '" + name + "'이 틀렸다. 글자·숫자·_로 쓰고 숫자로 시작하지 않는다.");
+            if (variables != null && variables.TryGetValue(name, out var value)) return value;
+            throw new FormatException("변수 $" + name + "가 없다. var.set·var.random으로 먼저 정한다.");
         }
 
         /// <param name="hasTag">그 이름의 태그(블록)가 있는지. 이름이 "-숫자"로 끝나 더하기와 헷갈릴 때 고른다.</param>
@@ -337,8 +356,18 @@ namespace NexaEmulator.Workflows
                 yield break;
             }
 
-            foreach (var placeholder in segments.Where(s => s.Placeholder != null).Select(s => s.Placeholder!.Resolve((t, i) => Has(catalog, t, i))))
+            foreach (var placeholder in segments.Where(s => s.Placeholder != null).Select(s => s.Placeholder!.Resolve((t, i) => !IsVariable(t) && Has(catalog, t, i))))
             {
+                if (IsVariable(placeholder.Tag))
+                {
+                    // 변수는 실행할 때 생긴다. 이름 꼴과 항목·돌리기만 본다.
+                    var name = placeholder.Tag.Substring(1);
+                    if (!RunVariables.IsValidName(name)) yield return where + ": " + placeholder + "의 변수 이름 '" + name + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).";
+                    else if (placeholder.Item != null) yield return where + ": " + placeholder + ": 변수에는 항목이 없다.";
+                    else if (placeholder.Wrap) yield return where + ": " + placeholder + ": 변수에는 폭에 맞춰 돌리기(%)를 쓰지 않는다.";
+                    continue;
+                }
+
                 var block = catalog.FindBlock(placeholder.Tag);
                 if (block is null)
                     yield return where + ": " + placeholder + "의 태그(블록) '" + placeholder.Tag + "'가 없다.";

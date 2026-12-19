@@ -98,6 +98,7 @@
     <Compile Include="Workflows\EdgeRoute.cs" />
     <Compile Include="Workflows\EmulatorNodes.cs" />
     <Compile Include="Workflows\RunEvent.cs" />
+    <Compile Include="Workflows\RunVariables.cs" />
     <Compile Include="Workflows\TriggerSpec.cs" />
     <Compile Include="Workflows\ValueTemplate.cs" />
     <Compile Include="Workflows\WorkflowEngine.cs" />

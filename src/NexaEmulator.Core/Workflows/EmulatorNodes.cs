@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -87,6 +88,8 @@ namespace NexaEmulator.Workflows
         private static readonly NodePropertyInfo Value = new NodePropertyInfo("value", "값({태그.항목}은 그 값)", NodePropertyKind.Text, true);
         private static readonly NodePropertyInfo Also = new NodePropertyInfo("also", "함께 볼 조건(;로 나눔. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0)", NodePropertyKind.Text, false);
         private static readonly NodePropertyInfo Match = new NodePropertyInfo("match", "조건 묶기(모두 또는 하나라도)", NodePropertyKind.Match, false);
+        private static readonly NodePropertyInfo VariableName = new NodePropertyInfo("name", "변수 이름(예: count. {$count}로 쓴다)", NodePropertyKind.Text, true);
+        private static readonly NodePropertyInfo Workflow = new NodePropertyInfo("workflow", "부를 워크플로우(id나 이름)", NodePropertyKind.Text, true);
 
         public static IReadOnlyList<NodeTypeInfo> All { get; } = new[]
         {
@@ -117,7 +120,35 @@ namespace NexaEmulator.Workflows
                 new[] { new NodePropertyInfo("ms", "시간(ms)", NodePropertyKind.Integer, true, "500") }),
             new NodeTypeInfo("log", "기록", "진행 기록에 글을 남긴다.",
                 typeof(LogNode), new[] { "out" },
-                new[] { new NodePropertyInfo("message", "내용({태그.항목}은 그 값)", NodePropertyKind.Text, true) }),
+                new[] { new NodePropertyInfo("message", "내용({태그.항목}은 그 값, {$변수}는 변수 값)", NodePropertyKind.Text, true) }),
+            new NodeTypeInfo("var.set", "변수 정하기", "실행 변수에 값을 넣는다. 값 글의 {태그.항목}·{$변수}·{$변수+1}을 바꿔 넣는다. " +
+                "변수는 이 실행과 이 실행이 부른 워크플로우에서 {$이름}으로 쓰고, 조건에서는 $이름 = 값처럼 본다.",
+                typeof(VarSetNode), new[] { "out" },
+                new[] { VariableName, new NodePropertyInfo("value", "값({$변수+1}처럼 바꿀 수 있다)", NodePropertyKind.Text, false) }),
+            new NodeTypeInfo("var.random", "무작위 수", "최소~최대(둘 다 포함) 사이의 정수 하나를 골라 변수에 넣는다.",
+                typeof(VarRandomNode), new[] { "out" },
+                new[] { VariableName, new NodePropertyInfo("min", "최소", NodePropertyKind.Integer, true, "1"), new NodePropertyInfo("max", "최대", NodePropertyKind.Integer, true, "100") }),
+            new NodeTypeInfo("var.check", "변수 확인", "변수 값을 한 번 보고 조건에 따라 true 또는 false 포트로 나간다. 수끼리는 수로 비교한다.",
+                typeof(VarCheckNode), new[] { "true", "false" },
+                new[] { VariableName, Op, new NodePropertyInfo("value", "값({태그.항목}·{$변수}는 그 값)", NodePropertyKind.Text, true) }),
+            new NodeTypeInfo("flow.chance", "확률 갈림", "정한 확률(%)로 yes, 아니면 no 포트로 나간다. 가끔 나는 알람·불량을 흉내 낸다.",
+                typeof(FlowChanceNode), new[] { "yes", "no" },
+                new[] { new NodePropertyInfo("percent", "yes로 갈 확률(0~100%)", NodePropertyKind.Integer, true, "50") }),
+            new NodeTypeInfo("flow.call", "워크플로우 호출", "같은 장치의 다른 워크플로우(id나 이름)를 실행하고 끝날 때까지 기다린다. 성공하면 out, 아니면 failed. " +
+                "부른 워크플로우는 이 실행의 변수를 같이 쓴다(트리거·정지와 관계없이 돈다). 호출은 " + WorkflowEngine.MaxCallDepth + "단계까지.",
+                typeof(FlowCallNode), new[] { "out", "failed" },
+                new[] { Workflow }),
+            new NodeTypeInfo("flow.repeat", "반복", "다른 워크플로우를 정한 횟수만큼(또는 조건이 참인 동안) 차례로 부른다. 연결선은 되돌아갈 수 없어 반복할 부분은 따로 둔다. " +
+                "차례(1부터)는 변수에 넣는다. 다 돌면 done, 한 번이라도 실패하면 failed.",
+                typeof(FlowRepeatNode), new[] { "done", "failed" },
+                new[]
+                {
+                    Workflow,
+                    new NodePropertyInfo("count", "횟수(0이면 조건이 참인 동안, 최대 " + FlowRepeatNode.MaxIterations + "번)", NodePropertyKind.Integer, true, "3"),
+                    new NodePropertyInfo("while", "돌 때마다 먼저 볼 조건(;로 나눔. 예: $index <= 10; EQ_STATUS.MODE = 1)", NodePropertyKind.Text, false),
+                    Match,
+                    new NodePropertyInfo("index", "차례를 넣을 변수(비우면 index)", NodePropertyKind.Text, false),
+                }),
         };
 
         private static readonly Lazy<INodeCatalog> LazyCatalog = new Lazy<INodeCatalog>(BuildCatalog);
@@ -192,14 +223,27 @@ namespace NexaEmulator.Workflows
     {
         private readonly Action<RunEvent> _sink;
 
-        public RunContext(int runId, string workflowId, string workflowName, PlcDevice device, Action<RunEvent> sink)
+        public RunContext(int runId, string workflowId, string workflowName, PlcDevice device, Action<RunEvent> sink,
+            ConcurrentDictionary<string, string>? variables = null, int depth = 0, Func<string, RunContext, CancellationToken, Task<RunSummary>>? call = null)
         {
             RunId = runId;
             WorkflowId = workflowId;
             WorkflowName = workflowName;
             Device = device;
             _sink = sink;
+            Variables = variables ?? RunVariables.Create();
+            Depth = depth;
+            Call = call;
         }
+
+        /// <summary>실행 변수. 부른 워크플로우와 같이 쓴다.</summary>
+        public ConcurrentDictionary<string, string> Variables { get; }
+
+        /// <summary>호출 깊이(맨 위 실행은 0).</summary>
+        public int Depth { get; }
+
+        /// <summary>다른 워크플로우를 부른다(엔진이 넣는다).</summary>
+        public Func<string, RunContext, CancellationToken, Task<RunSummary>>? Call { get; }
 
         public int RunId { get; }
 
@@ -242,6 +286,12 @@ namespace NexaEmulator.Workflows
                 if (type == typeof(PlcCopyNode)) return new PlcCopyNode(_run);
                 if (type == typeof(DelayNode)) return new DelayNode(_run);
                 if (type == typeof(LogNode)) return new LogNode(_run);
+                if (type == typeof(VarSetNode)) return new VarSetNode(_run);
+                if (type == typeof(VarRandomNode)) return new VarRandomNode(_run);
+                if (type == typeof(VarCheckNode)) return new VarCheckNode(_run);
+                if (type == typeof(FlowChanceNode)) return new FlowChanceNode(_run);
+                if (type == typeof(FlowCallNode)) return new FlowCallNode(_run);
+                if (type == typeof(FlowRepeatNode)) return new FlowRepeatNode(_run);
                 throw new InvalidOperationException("에뮬레이터가 만들 수 없는 노드 형식이다: " + type);
             }
 
@@ -300,7 +350,7 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>값 글의 자리표시({태그.항목}, {태그.항목+1})를 지금 값으로 바꾼다(<see cref="ValueTemplate"/>).</summary>
-        protected string Expand(string text) => ValueTemplate.Expand(text, Run.Device);
+        protected string Expand(string text) => ValueTemplate.Expand(text, Run.Device, Run.Variables);
 
         /// <summary>기록에 쓸 값. 자리표시를 바꿨으면 원래 글을 괄호에 붙인다.</summary>
         protected static string Shown(string value, string template) =>
@@ -360,8 +410,8 @@ namespace NexaEmulator.Workflows
             {
                 var match = OptionalText(context, "match");
                 var conditions = new List<TagCondition> { new TagCondition(tag, item, op, expected) };
-                conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), Run.Device));
-                var (all, text) = ConditionList.Evaluate(conditions, match, Run.Device);
+                conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), Run.Device, Run.Variables));
+                var (all, text) = ConditionList.Evaluate(conditions, match, Run.Device, Run.Variables);
                 return Task.FromResult<(string?, string)>((all ? "true" : "false",
                     text + " → " + ConditionList.DescribeMatch(match) + " " + (all ? "참" : "거짓")));
             }
@@ -460,8 +510,8 @@ namespace NexaEmulator.Workflows
         {
             var device = Run.Device;
             var conditions = new List<TagCondition> { new TagCondition(tag, item, op, expected) };
-            conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), device)); // 기다리기 시작할 때 한 번 바꾼다
-            foreach (var condition in conditions) PlcDevice.RequireItem(device.RequireBlock(condition.Tag), condition.Item);
+            conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), device, Run.Variables)); // 기다리기 시작할 때 한 번 바꾼다
+            foreach (var condition in conditions.Where(c => !ValueTemplate.IsVariable(c.Tag))) PlcDevice.RequireItem(device.RequireBlock(condition.Tag), condition.Item);
             var blocks = ConditionList.Blocks(conditions, device.Catalog);
             var joined = ConditionList.DescribeMatch(match);
 
@@ -470,7 +520,7 @@ namespace NexaEmulator.Workflows
             {
                 try
                 {
-                    var (result, text) = ConditionList.Evaluate(conditions, match, device);
+                    var (result, text) = ConditionList.Evaluate(conditions, match, device, Run.Variables);
                     if (result) matched.TrySetResult(text);
                 }
                 catch (Exception ex)
@@ -494,7 +544,7 @@ namespace NexaEmulator.Workflows
                 timer.Cancel();
                 cancellationToken.ThrowIfCancellationRequested();
                 if (done == matched.Task) return ("matched", await matched.Task.ConfigureAwait(false) + " → " + joined + " 참");
-                return ("timeout", "조건(" + joined + ")을 " + timeout + "ms 동안 기다렸지만 오지 않았다. 지금: " + ConditionList.Evaluate(conditions, match, device).Text);
+                return ("timeout", "조건(" + joined + ")을 " + timeout + "ms 동안 기다렸지만 오지 않았다. 지금: " + ConditionList.Evaluate(conditions, match, device, Run.Variables).Text);
             }
             finally
             {
@@ -525,5 +575,158 @@ namespace NexaEmulator.Workflows
 
         protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken) =>
             Task.FromResult<(string?, string)>((null, Expand(Text(context, "message"))));
+    }
+
+    /// <summary>무작위 수·확률 갈림이 쓰는 수. 시험이 바꾼다.</summary>
+    internal static class WorkflowRandom
+    {
+        private static readonly Random Shared = new Random();
+
+        private static readonly AsyncLocal<Func<int, int, int>?> Custom = new AsyncLocal<Func<int, int, int>?>();
+
+        /// <summary>min 이상 max 이하를 주는 함수. 넣은 비동기 흐름(그 흐름이 돌린 실행)에서만 쓴다. null이면 공유 <see cref="Random"/>.</summary>
+        internal static Func<int, int, int>? Override
+        {
+            get => Custom.Value;
+            set => Custom.Value = value;
+        }
+
+        public static int Next(int min, int max)
+        {
+            var custom = Override;
+            if (custom != null) return custom(min, max);
+            lock (Shared) return (int)(min + (long)Math.Floor(Shared.NextDouble() * ((long)max - min + 1)));
+        }
+    }
+
+    internal sealed class VarSetNode : EmulatorNode
+    {
+        public VarSetNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var name = RunVariables.RequireName(Text(context, "name"), "노드 " + context.NodeId);
+            var template = Text(context, "value", string.Empty);
+            var value = Expand(template);
+            Run.Variables[name] = value;
+            return Task.FromResult<(string?, string)>((null, "$" + name + " = " + Shown(value, template)));
+        }
+    }
+
+    internal sealed class VarRandomNode : EmulatorNode
+    {
+        public VarRandomNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var name = RunVariables.RequireName(Text(context, "name"), "노드 " + context.NodeId);
+            var min = Integer(context, "min");
+            var max = Integer(context, "max");
+            if (min > max) throw new InvalidOperationException("노드 " + context.NodeId + "의 최소 " + min + "가 최대 " + max + "보다 크다.");
+            var value = WorkflowRandom.Next(min, max);
+            Run.Variables[name] = value.ToString(CultureInfo.InvariantCulture);
+            return Task.FromResult<(string?, string)>((null, "$" + name + " = " + value.ToString(CultureInfo.InvariantCulture) + " (" + min + "~" + max + ")"));
+        }
+    }
+
+    internal sealed class VarCheckNode : EmulatorNode
+    {
+        public VarCheckNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var name = RunVariables.RequireName(Text(context, "name"), "노드 " + context.NodeId);
+            var op = Text(context, "op", "eq");
+            var expected = Expand(Text(context, "value"));
+            var actual = ValueTemplate.Variable(Run.Variables, "$" + name);
+            var result = Condition.Evaluate(actual, op, expected);
+            return Task.FromResult<(string?, string)>((result ? "true" : "false",
+                "$" + name + " = " + actual + " (" + Condition.Describe(op) + " " + expected + " → " + (result ? "참" : "거짓") + ")"));
+        }
+    }
+
+    internal sealed class FlowChanceNode : EmulatorNode
+    {
+        public FlowChanceNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var percent = Integer(context, "percent");
+            if (percent > 100) throw new InvalidOperationException("노드 " + context.NodeId + "의 확률 " + percent + "는 0~100%다.");
+            var roll = WorkflowRandom.Next(0, 99);
+            var yes = roll < percent;
+            return Task.FromResult<(string?, string)>((yes ? "yes" : "no", "뽑은 수 " + roll + (yes ? " < " : " ≥ ") + percent + "% → " + (yes ? "yes" : "no")));
+        }
+    }
+
+    internal sealed class FlowCallNode : EmulatorNode
+    {
+        public FlowCallNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override async Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var workflow = Text(context, "workflow").Trim();
+            var call = Run.Call ?? throw new InvalidOperationException("이 실행에서는 다른 워크플로우를 부를 수 없다.");
+            var summary = await call(workflow, Run, cancellationToken).ConfigureAwait(false);
+            var text = workflow + " #" + summary.RunId.ToString(CultureInfo.InvariantCulture) + ": " + summary.Status + (summary.Fault is null ? string.Empty : " — " + summary.Fault);
+            return (summary.Status == WorkflowRunStatus.Succeeded ? "out" : "failed", text);
+        }
+    }
+
+    internal sealed class FlowRepeatNode : EmulatorNode
+    {
+        public const int MaxIterations = 100000;
+
+        public FlowRepeatNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override async Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var workflow = Text(context, "workflow").Trim();
+            var count = Integer(context, "count");
+            var whileText = OptionalText(context, "while");
+            var match = OptionalText(context, "match");
+            var index = RunVariables.RequireName(OptionalText(context, "index") ?? "index", "노드 " + context.NodeId);
+            if (count > MaxIterations) throw new InvalidOperationException("노드 " + context.NodeId + "의 횟수 " + count + "는 " + MaxIterations + "번을 넘는다.");
+            if (count == 0 && whileText is null) throw new InvalidOperationException("노드 " + context.NodeId + ": 횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
+            var conditions = whileText is null ? null : ConditionList.Parse(whileText);
+            var call = Run.Call ?? throw new InvalidOperationException("이 실행에서는 다른 워크플로우를 부를 수 없다.");
+            var done = 0;
+            var ending = "횟수를 다 돌았다";
+            for (var i = 1; count == 0 || i <= count; i++)
+            {
+                if (i > MaxIterations) throw new InvalidOperationException("노드 " + context.NodeId + ": 반복이 " + MaxIterations + "번을 넘었다. 조건(while)이 거짓이 되는지 본다.");
+                cancellationToken.ThrowIfCancellationRequested();
+                Run.Variables[index] = i.ToString(CultureInfo.InvariantCulture);
+                if (conditions != null)
+                {
+                    var (ok, text) = ConditionList.Evaluate(ConditionList.Expand(conditions, Run.Device, Run.Variables), match, Run.Device, Run.Variables);
+                    if (!ok)
+                    {
+                        ending = "조건이 거짓이 됐다: " + text;
+                        break;
+                    }
+                }
+
+                var summary = await call(workflow, Run, cancellationToken).ConfigureAwait(false);
+                if (summary.Status != WorkflowRunStatus.Succeeded)
+                    return ("failed", workflow + " " + i + "번째 #" + summary.RunId.ToString(CultureInfo.InvariantCulture) + ": " + summary.Status +
+                                      (summary.Fault is null ? string.Empty : " — " + summary.Fault) + " (앞의 " + done + "번은 성공)");
+                done++;
+            }
+
+            return ("done", workflow + " " + done + "번 돌았다(" + ending + ").");
+        }
     }
 }

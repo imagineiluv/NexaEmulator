@@ -708,6 +708,10 @@ namespace NexaEmulator.Desktop.ViewModels
         public const string Node = "";
         public const string Chip = "";
         public const string Copy = "\uE8C8";
+        public const string Variable = "\uE943";
+        public const string Shuffle = "\uE8B1";
+        public const string Repeat = "\uE8EE";
+        public const string Call = "\uE8A7";
 
         public static string OfNodeType(string? typeId) => typeId switch
         {
@@ -717,6 +721,12 @@ namespace NexaEmulator.Desktop.ViewModels
             "plc.copy" => Copy,
             "delay" => Stopwatch,
             "log" => Message,
+            "var.set" => Variable,
+            "var.random" => Shuffle,
+            "var.check" => Branch,
+            "flow.chance" => Shuffle,
+            "flow.call" => Call,
+            "flow.repeat" => Repeat,
             _ => Node,
         };
     }

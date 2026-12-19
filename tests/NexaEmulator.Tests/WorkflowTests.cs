@@ -21,7 +21,7 @@ namespace NexaEmulator.Tests
         public void Sample_workflows_compile_and_use_existing_tags()
         {
             var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
-            Assert.Equal(4, SampleWorkflows().Length);
+            Assert.Equal(6, SampleWorkflows().Length);
             foreach (var path in SampleWorkflows())
             {
                 var model = WorkflowModel.Load(path);
@@ -116,7 +116,7 @@ namespace NexaEmulator.Tests
             var runtime = Assert.Single(host.Devices);
             Assert.Null(runtime.Error);
             var device = runtime.Device!;
-            Assert.Equal(4, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
+            Assert.Equal(6, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
 
             // 시작 트리거: 초기값. 시작 워크플로우는 스레드 풀에서 돌아 장치 시작이 끝난 뒤에 쓸 수 있다.
             await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1" && device.ReadItem("EQ01_SIGNAL", "READY") == "1" &&

@@ -34,7 +34,7 @@ namespace NexaEmulator.Tests
             var device = status.RootElement.GetProperty("devices").EnumerateArray().Single();
             Assert.Equal("EQ01_PLC", device.GetProperty("name").GetString());
             Assert.True(device.GetProperty("listening").GetBoolean());
-            Assert.Equal(4, device.GetProperty("workflows").GetInt32());
+            Assert.Equal(6, device.GetProperty("workflows").GetInt32());
             Assert.False(device.GetProperty("faults").GetProperty("active").GetBoolean());
 
             JsonDocument item;
