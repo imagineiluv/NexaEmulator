@@ -97,8 +97,28 @@ namespace NexaEmulator.Tests
             return SendAsync(0x1401, 0x0000, data.ToArray());
         }
 
+        /// <summary>이 클라이언트 쪽 주소(서버가 보는 클라이언트 주소).</summary>
+        public IPEndPoint LocalEndPoint => (IPEndPoint)_client.Client.LocalEndPoint;
+
         /// <summary>요청을 보내고 정상 종료인지 확인한 뒤 응답 데이터(종료 코드 뒤)를 돌려준다.</summary>
         public async Task<byte[]> SendAsync(ushort command, ushort subcommand, byte[] data)
+        {
+            var (endCode, body) = await ExchangeAsync(command, subcommand, data).ConfigureAwait(false);
+            Assert.True(endCode == 0, "종료 코드 0x" + endCode.ToString("X4"));
+            return body;
+        }
+
+        /// <summary>요청을 보내고 응답 하나를 받는다. 종료 코드와 그 뒤 데이터(이상 종료면 오류 정보)를 돌려준다.</summary>
+        public async Task<(int EndCode, byte[] Body)> ExchangeAsync(ushort command, ushort subcommand, byte[] data)
+        {
+            await WriteRequestAsync(command, subcommand, data).ConfigureAwait(false);
+            return await ReadResponseAsync().ConfigureAwait(false);
+        }
+
+        public static byte[] DeviceSpec(byte device, int start, int count) => Spec(device, start, count);
+
+        /// <summary>요청만 보낸다(응답은 <see cref="ReadResponseAsync"/>로 따로 읽는다).</summary>
+        public async Task WriteRequestAsync(ushort command, ushort subcommand, byte[] data)
         {
             using var cts = new CancellationTokenSource(5000);
             var length = 6 + data.Length;
@@ -113,13 +133,16 @@ namespace NexaEmulator.Tests
             frame.AddRange(data);
             var bytes = frame.ToArray();
             await _stream.WriteAsync(bytes, 0, bytes.Length, cts.Token).ConfigureAwait(false);
+        }
 
+        /// <summary>응답 하나를 읽는다. 서버가 닫으면 <see cref="EndOfStreamException"/>.</summary>
+        public async Task<(int EndCode, byte[] Body)> ReadResponseAsync()
+        {
+            using var cts = new CancellationTokenSource(5000);
             var header = await ReadExactAsync(9, cts.Token).ConfigureAwait(false);
             Assert.Equal(new byte[] { 0xD0, 0x00 }, header.Take(2).ToArray());
             var body = await ReadExactAsync(header[7] | (header[8] << 8), cts.Token).ConfigureAwait(false);
-            var endCode = body[0] | (body[1] << 8);
-            Assert.True(endCode == 0, "종료 코드 0x" + endCode.ToString("X4"));
-            return body.Skip(2).ToArray();
+            return (body[0] | (body[1] << 8), body.Skip(2).ToArray());
         }
 
         public void Dispose() => _client.Dispose();

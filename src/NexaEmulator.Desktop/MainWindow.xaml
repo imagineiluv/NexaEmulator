@@ -824,6 +824,7 @@
           <Grid Margin="20,16,20,18">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
               <RowDefinition Height="*" MinHeight="120" />
               <RowDefinition Height="12" />
               <RowDefinition Height="270" MinHeight="140" />
@@ -831,6 +832,13 @@
 
             <DockPanel Margin="0,0,0,12">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="FaultToggleButton" Click="OnToggleFaultPanel" Margin="0,0,8,0"
+                        ToolTip="응답 지연, 오류 응답, 응답 안 함, 연결 끊기를 넣는다">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="FaultToggleIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE7BA;" />
+                    <TextBlock x:Name="FaultToggleText" Text="통신 이상" />
+                  </StackPanel>
+                </Button>
                 <Button x:Name="PauseCommButton" Click="OnPauseComm" ToolTip="새 기록을 표에 넣지 않고 모아 둔다">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="PauseCommIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE769;" />
@@ -885,7 +893,71 @@
               </StackPanel>
             </DockPanel>
 
-            <Border Grid.Row="1" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
+            <!-- 통신 이상 넣기(도구 줄의 "통신 이상"으로 펼친다): 중계가 고른 요청에 지연·오류 응답·응답 안 함을 넣고, 주기마다 연결을 끊는다. -->
+            <Border Grid.Row="1" x:Name="FaultCard" Style="{StaticResource Nx.Card}" Padding="16,12" Margin="0,0,0,12" Visibility="Collapsed">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                  <TextBlock Text="통신 이상 넣기" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Style="{StaticResource Nx.Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                             Text="클라이언트의 시간 초과·재시도·재연결 처리를 본다. 고른 장치에만 넣고, 장치를 다시 시작하면 꺼진다." />
+                </DockPanel>
+                <WrapPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="대상" Style="{StaticResource Nx.FormLabel}" />
+                    <ComboBox x:Name="FaultScopeBox" Width="130" SelectedIndex="0" AutomationProperties.Name="통신 이상 대상">
+                      <ComboBoxItem Content="모든 요청" />
+                      <ComboBoxItem Content="읽기만(04xx)" />
+                      <ComboBoxItem Content="쓰기만(14xx)" />
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="태그" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultTagBox" Width="200" AutomationProperties.Name="통신 이상 태그"
+                             ToolTip="이 태그(블록)와 주소가 겹치는 일괄 읽기·쓰기(0401·1401)만 고른다. 비우면 주소로 고르지 않는다." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="지연(ms)" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultDelayBox" Width="70" Text="0" AutomationProperties.Name="응답 지연(ms)"
+                             ToolTip="고른 요청의 응답을 늦게 보낸다. 쓰기는 바로 메모리에 들어가고 응답만 늦다." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="응답" Style="{StaticResource Nx.FormLabel}" />
+                    <ComboBox x:Name="FaultResponseBox" Width="120" SelectedIndex="0" AutomationProperties.Name="통신 이상 응답">
+                      <ComboBoxItem Content="정상" ToolTip="시뮬레이터 응답 그대로(지연만 넣을 때)" />
+                      <ComboBoxItem Content="오류 코드" ToolTip="요청을 처리하지 않고 이상 종료 코드로 응답한다(쓰기는 메모리에 들어가지 않는다)" />
+                      <ComboBoxItem Content="응답 안 함" ToolTip="요청을 버린다. 클라이언트는 시간 초과를 겪는다" />
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="오류 코드" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultEndCodeBox" Width="64" Text="C059" FontFamily="{StaticResource Nx.MonoFont}" AutomationProperties.Name="이상 종료 코드"
+                             ToolTip="16진수. 예: C059 명령 오류, C056 범위 밖, C05B 장치 오류, C061 길이 오류" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="횟수" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultCountBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 횟수"
+                             ToolTip="고른 요청 중 앞의 몇 번에만 넣는다. 0이면 끌 때까지 계속(재시도 확인은 1)." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="끊기(초)" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultDisconnectBox" Width="56" Text="0" AutomationProperties.Name="주기 끊기(초)"
+                             ToolTip="이 간격마다 모든 클라이언트 연결을 끊는다. 0이면 끊지 않는다." />
+                  </StackPanel>
+                </WrapPanel>
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Style="{StaticResource Nx.PrimaryButton}" Content="적용" Click="OnApplyFaults" />
+                    <Button Content="모두 끄기" Click="OnClearFaults" Margin="8,0,0,0" />
+                    <Button Content="지금 끊기" Click="OnDisconnectClients" Margin="8,0,0,0"
+                            ToolTip="클라이언트 연결을 지금 끊는다. 새 접속은 받는다(다시 붙는지 본다)." />
+                  </StackPanel>
+                  <TextBlock x:Name="FaultStateText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" VerticalAlignment="Center"
+                             Text="지금 넣는 이상이 없다." />
+                </DockPanel>
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Row="2" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
               <DataGrid x:Name="CommGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
@@ -943,9 +1015,9 @@
               </DataGrid>
             </Border>
 
-            <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
+            <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
 
-            <Border Grid.Row="3" Style="{StaticResource Nx.Card}" Padding="16,12,16,14">
+            <Border Grid.Row="4" Style="{StaticResource Nx.Card}" Padding="16,12,16,14">
               <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                   <TextBlock Text="패킷 상세 · 디코딩" FontWeight="SemiBold" VerticalAlignment="Center" />

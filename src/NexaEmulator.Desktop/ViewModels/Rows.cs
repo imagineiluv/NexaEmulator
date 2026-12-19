@@ -117,7 +117,10 @@ namespace NexaEmulator.Desktop.ViewModels
             var endpoint = device.LocalEndPoint;
             Endpoint = endpoint is null ? device.ListenAddress + ":" + device.RequestedPort : endpoint.Address + ":" + endpoint.Port;
             State = device.IsListening ? DeviceState.Listening : DeviceState.Suspended;
-            ConnectionText = device.IsListening ? "클라이언트 연결 " + device.ConnectedClientCount : "끊음 · 새 접속 막음";
+            var faulted = device.Faults.IsActive;
+            ConnectionText = device.IsListening
+                ? (faulted ? "연결 " + device.ConnectedClientCount + " · ! 통신 이상" : "클라이언트 연결 " + device.ConnectedClientCount)
+                : "끊음 · 새 접속 막음";
             SuspendTip = device.IsListening ? "연결 끊기: 클라이언트 연결을 끊고 새 접속을 받지 않는다(메모리 값은 남는다)" : "다시 받기";
             SuspendGlyph = device.IsListening ? IconGlyphs.Power : IconGlyphs.Play;
         }
@@ -481,12 +484,25 @@ namespace NexaEmulator.Desktop.ViewModels
             return row;
         }
 
-        public static CommRow ForConnection(string deviceName, bool connected, McClientConnectionEventArgs e)
+        public static CommRow ForConnection(string deviceName, bool connected, ClientConnectionEventArgs e)
         {
             var row = new CommRow(deviceName, connected ? CommKind.Connect : CommKind.Disconnect, e.Timestamp)
             {
                 Address = e.RemoteEndPoint?.ToString() ?? "-",
                 Tags = "#" + e.ConnectionId.ToString(CultureInfo.InvariantCulture),
+            };
+            row.Index();
+            return row;
+        }
+
+        /// <summary>중계가 넣은 통신 이상(오류 응답, 응답 안 함, 끊기).</summary>
+        public static CommRow ForFault(string deviceName, FaultInjectedEventArgs e)
+        {
+            var row = new CommRow(deviceName, CommKind.Notice, e.Timestamp)
+            {
+                Address = e.RemoteEndPoint?.ToString() ?? "-",
+                Tags = "#" + e.ConnectionId.ToString(CultureInfo.InvariantCulture),
+                Preview = "통신 이상 — " + e.Message,
             };
             row.Index();
             return row;

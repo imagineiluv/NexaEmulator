@@ -65,8 +65,10 @@
     <Compile Include="Configuration\EmulatorSettings.cs" />
     <Compile Include="Configuration\SettingsChecker.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Runtime\CommFaults.cs" />
     <Compile Include="Runtime\EmulatorHost.cs" />
     <Compile Include="Runtime\EmulatorLog.cs" />
+    <Compile Include="Runtime\McRelay.cs" />
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Tags\ItemCodec.cs" />
     <Compile Include="Tags\PlcBlock.cs" />

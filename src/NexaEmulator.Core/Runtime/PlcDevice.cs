@@ -28,11 +28,14 @@ namespace NexaEmulator.Runtime
 
     /// <summary>
     /// 설비 PLC 하나. NexaLogic MC 3E 시뮬레이터 서버를 띄우고, MAP 블록·항목 단위로 값을 읽고 쓴다.
-    /// 클라이언트의 PLC 드라이버가 이 서버에 MC 클라이언트로 붙는다.
+    /// 클라이언트의 PLC 드라이버는 설정한 포트의 중계(<see cref="McRelay"/>)에 붙고, 중계가 프레임을 시뮬레이터(127.0.0.1의 빈 포트)로 넘긴다.
+    /// 중계에서 통신 이상(<see cref="CommFaults"/>)을 넣는다.
     /// </summary>
     public sealed class PlcDevice : IAsyncDisposable
     {
         private readonly MitsubishiMcSimulatorServer _server;
+        private readonly McRelay _relay;
+        private CommFaults _faults = new CommFaults();
         private readonly object _hostWriteGate = new object();
         private bool _started;
         private bool _suspended;
@@ -44,12 +47,14 @@ namespace NexaEmulator.Runtime
             Catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             ListenAddress = address ?? throw new ArgumentNullException(nameof(address));
             RequestedPort = port;
-            _server = new MitsubishiMcSimulatorServer(address, port);
+            _server = new MitsubishiMcSimulatorServer(IPAddress.Loopback, 0);
+            _relay = new McRelay(address, port, () => _server.LocalEndPoint);
             Memory = _server.Stations.Single();
             Memory.Name = name;
             Memory.Written += OnMemoryWritten;
-            _server.ClientConnected += (s, e) => Raise(ClientConnected, e, "접속 알림");
-            _server.ClientDisconnected += (s, e) => Raise(ClientDisconnected, e, "끊김 알림");
+            _relay.ClientConnected += (s, e) => Raise(ClientConnected, e, "접속 알림");
+            _relay.ClientDisconnected += (s, e) => Raise(ClientDisconnected, e, "끊김 알림");
+            _relay.FaultInjected += (s, e) => Raise(FaultInjected, e, "통신 이상 알림");
         }
 
         public string Name { get; }
@@ -66,9 +71,15 @@ namespace NexaEmulator.Runtime
         public bool IsListening => _started && !_suspended;
 
         /// <summary>받고 있는 주소와 포트. 시작 전에는 null.</summary>
-        public IPEndPoint? LocalEndPoint => _started ? _server.LocalEndPoint : null;
+        public IPEndPoint? LocalEndPoint => _started ? _relay.LocalEndPoint : null;
 
-        public int ConnectedClientCount => _server.ConnectedClientCount;
+        public int ConnectedClientCount => _relay.ConnectedClientCount;
+
+        /// <summary>지금 넣고 있는 통신 이상(복사본). 모두 꺼져 있으면 <see cref="CommFaults.IsActive"/>가 거짓.</summary>
+        public CommFaults Faults
+        {
+            get { lock (_hostWriteGate) return _faults.Clone(); }
+        }
 
         /// <summary>블록에 값이 쓰였다. 처리기는 쓴 쪽 스레드에서 불리며, 예외는 무시된다.</summary>
         public event EventHandler<BlockWrittenEventArgs>? BlockWritten;
@@ -76,30 +87,49 @@ namespace NexaEmulator.Runtime
         /// <summary>장치 메모리에 값이 쓰였다(블록에 들지 않은 주소 포함).</summary>
         public event EventHandler<McDeviceWrittenEventArgs>? Written;
 
-        public event EventHandler<McClientConnectionEventArgs>? ClientConnected;
+        public event EventHandler<ClientConnectionEventArgs>? ClientConnected;
 
-        public event EventHandler<McClientConnectionEventArgs>? ClientDisconnected;
+        public event EventHandler<ClientConnectionEventArgs>? ClientDisconnected;
+
+        /// <summary>통신 이상을 넣었다(오류 응답, 응답 안 함, 끊기, 지연 시작). 처리기는 중계 스레드에서 불린다.</summary>
+        public event EventHandler<FaultInjectedEventArgs>? FaultInjected;
 
         /// <summary>포트를 열고 받기 시작한다. 한 번만 부를 수 있다(멈추고 다시 받으려면 <see cref="Suspend"/>/<see cref="Resume"/>).</summary>
         public async Task StartAsync()
         {
             if (_started) return;
             await _server.StartAsync().ConfigureAwait(false);
+            _relay.Start(); // 설정한 포트. 쓰고 있으면 SocketException(닫기는 DisposeAsync)
             _started = true;
         }
 
         /// <summary>연결을 끊고 새 접속을 받지 않는다. 메모리 값은 남는다.</summary>
         public void Suspend()
         {
-            _server.Suspend();
+            _relay.Suspend();
             _suspended = true;
         }
 
         public void Resume()
         {
-            _server.Resume();
+            _relay.Resume();
             _suspended = false;
         }
+
+        /// <summary>통신 이상을 바꾼다. 모두 끄려면 새 <see cref="CommFaults"/>를 준다. 횟수와 주기 끊기는 처음부터 다시 센다.</summary>
+        public void SetFaults(CommFaults faults)
+        {
+            if (faults is null) throw new ArgumentNullException(nameof(faults));
+            faults.Validate();
+            var copy = faults.Clone();
+            copy.Tag = string.IsNullOrWhiteSpace(copy.Tag) ? null : copy.Tag!.Trim();
+            var block = copy.Tag is null ? null : RequireBlock(copy.Tag);
+            lock (_hostWriteGate) _faults = copy;
+            _relay.Apply(new FaultPlan(copy, block));
+        }
+
+        /// <summary>클라이언트 연결을 지금 모두 끊는다. 새 접속은 받는다(클라이언트가 다시 붙는지 본다).</summary>
+        public void DisconnectClients() => _relay.DisconnectAll("화면에서 연결을 끊었다.");
 
         public PlcBlock RequireBlock(string tagOrBlock) =>
             Catalog.FindBlock(tagOrBlock) ?? throw new KeyNotFoundException("장치 " + Name + "에 태그(블록) '" + tagOrBlock + "'가 없다.");
@@ -333,10 +363,17 @@ namespace NexaEmulator.Runtime
             WriteItems(block, values.Select((v, i) => new KeyValuePair<PlcItem, string>(block.Items[i], v)).ToList());
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
             Memory.Written -= OnMemoryWritten;
-            return _server.DisposeAsync();
+            try
+            {
+                await _relay.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                await _server.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         public override string ToString() => Name;
