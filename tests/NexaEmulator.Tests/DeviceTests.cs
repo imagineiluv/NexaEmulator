@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
@@ -174,6 +175,63 @@ namespace NexaEmulator.Tests
 
             device.WriteBlock(device.RequireBlock("WB"), "1,9,1");
             Assert.Equal(new ushort[] { 0x8007, 9 }, device.Memory.ReadWords(McDevice.W, 0x100, 2)); // 비트 1과 15는 그대로
+        }
+
+        [Fact]
+        public async Task Bit_item_toggling_does_not_overwrite_client_writes_to_the_same_word()
+        {
+            await using var device = await StartAsync();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+
+            // 에뮬레이터는 W1000의 비트 0(ALIVE)만 계속 뒤집고, 클라이언트는 위쪽 바이트에 번호를 쓰고 곧바로 읽는다.
+            // 워드를 읽어 고친 뒤 통째로 다시 쓰면, 그 사이에 클라이언트가 쓴 번호가 이전 번호로 돌아간다.
+            using var stop = new CancellationTokenSource();
+            var host = Task.Run(() =>
+            {
+                var on = false;
+                while (!stop.IsCancellationRequested)
+                {
+                    on = !on;
+                    device.WriteItem("EQ01_STATUS", "ALIVE", on ? "1" : "0");
+                }
+            });
+
+            try
+            {
+                for (var k = 1; k <= 300; k++)
+                {
+                    await client.WriteWordsAsync(McTestClient.W, 0x1000, (ushort)((k & 0xFF) << 8));
+                    var word = (await client.ReadWordsAsync(McTestClient.W, 0x1000, 1))[0];
+                    Assert.Equal(k & 0xFF, word >> 8);
+                }
+            }
+            finally
+            {
+                stop.Cancel();
+                await host;
+            }
+        }
+
+        [Fact]
+        public async Task Bit_device_items_with_a_gap_leave_the_gap_point_alone()
+        {
+            var map = PlcMapReader.Parse(
+                "<PLCDriver><BlockMap><Block Name='BB' DeviceCode='B' HeadDevice='0' Points='20'>" +
+                "<Item Name='A' Offset='0' Points='1' Representation='BIT' />" +
+                "<Item Name='C' Offset='18' Points='1' Representation='BIT' />" +
+                "</Block></BlockMap></PLCDriver>");
+            await using var device = new PlcDevice("T", IPAddress.Loopback, 0, new TagCatalog(map.Blocks, new IoTag[0]));
+            await device.StartAsync();
+            device.Memory.WriteBits(McDevice.B, 1, new[] { true });
+            device.Memory.WriteBits(McDevice.B, 17, new[] { true });
+            var writes = new List<McDeviceWrittenEventArgs>();
+            device.Written += (s, e) => writes.Add(e);
+
+            device.WriteBlock(device.RequireBlock("BB"), "1,1");
+
+            Assert.Equal(new[] { true, true }, device.Memory.ReadBits(McDevice.B, 0, 2));
+            Assert.Equal(new[] { true, true, false }, device.Memory.ReadBits(McDevice.B, 17, 3));
+            Assert.Single(writes);
         }
 
         [Fact]

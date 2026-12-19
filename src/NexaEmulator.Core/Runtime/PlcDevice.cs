@@ -36,7 +36,7 @@ namespace NexaEmulator.Runtime
         private readonly MitsubishiMcSimulatorServer _server;
         private readonly McRelay _relay;
         private CommFaults _faults = new CommFaults();
-        private readonly object _hostWriteGate = new object();
+        private readonly object _faultsGate = new object();
         private bool _started;
         private bool _suspended;
 
@@ -78,7 +78,7 @@ namespace NexaEmulator.Runtime
         /// <summary>지금 넣고 있는 통신 이상(복사본). 모두 꺼져 있으면 <see cref="CommFaults.IsActive"/>가 거짓.</summary>
         public CommFaults Faults
         {
-            get { lock (_hostWriteGate) return _faults.Clone(); }
+            get { lock (_faultsGate) return _faults.Clone(); }
         }
 
         /// <summary>블록에 값이 쓰였다. 처리기는 쓴 쪽 스레드에서 불리며, 예외는 무시된다.</summary>
@@ -124,7 +124,7 @@ namespace NexaEmulator.Runtime
             var copy = faults.Clone();
             copy.Tag = string.IsNullOrWhiteSpace(copy.Tag) ? null : copy.Tag!.Trim();
             var block = copy.Tag is null ? null : RequireBlock(copy.Tag);
-            lock (_hostWriteGate) _faults = copy;
+            lock (_faultsGate) _faults = copy;
             _relay.Apply(new FaultPlan(copy, block));
         }
 
@@ -186,7 +186,8 @@ namespace NexaEmulator.Runtime
         /// <summary>
         /// 한 블록의 항목 여러 개를 메모리 쓰기 한 번으로 쓴다. 클라이언트는 반쯤 바뀐 블록을 읽지 않고,
         /// 쓰기 알림·통신 기록도 한 줄만 생긴다. 값은 모두 먼저 바꿔 보고, 하나라도 틀리면 아무것도 쓰지 않는다.
-        /// 항목 사이의 쓰지 않는 자리는 지금 값을 그대로 둔다.
+        /// 항목 사이의 쓰지 않는 자리는 지금 값을 그대로 둔다. 워드를 읽어 고친 뒤 다시 쓰지 않고 마스크 쓰기
+        /// (<see cref="McStationMemory.WriteWordsMasked"/>)를 써서, 같은 워드에 클라이언트가 쓴 값을 덮지 않는다.
         /// </summary>
         public void WriteItems(PlcBlock block, IReadOnlyList<KeyValuePair<PlcItem, string>> values)
         {
@@ -199,13 +200,17 @@ namespace NexaEmulator.Runtime
                 var points = values.Select(v => (v.Key.Offset, Bits: EncodeBits(v.Key, v.Value))).ToList();
                 var first = points.Min(p => p.Offset);
                 var end = points.Max(p => p.Offset + p.Bits.Length);
-                lock (_hostWriteGate)
+                var bits = new bool[end - first];
+                var written = new bool[end - first];
+                foreach (var (offset, itemBits) in points)
                 {
-                    var bits = Memory.ReadBits(block.Device, block.HeadDevice + first, end - first).ToArray();
-                    foreach (var (offset, itemBits) in points) Array.Copy(itemBits, 0, bits, offset - first, itemBits.Length);
-                    Memory.WriteBits(block.Device, block.HeadDevice + first, bits);
+                    Array.Copy(itemBits, 0, bits, offset - first, itemBits.Length);
+                    for (var i = 0; i < itemBits.Length; i++) written[offset - first + i] = true;
                 }
 
+                // 빈자리가 없으면 비트 쓰기 한 번, 있으면 16점을 한 워드로 묶어 마스크 쓰기 한 번.
+                if (written.All(w => w)) Memory.WriteBits(block.Device, block.HeadDevice + first, bits);
+                else WriteMaskedBits(block.Device, block.HeadDevice + first, bits, written);
                 return;
             }
 
@@ -215,27 +220,21 @@ namespace NexaEmulator.Runtime
                 : new WordPart(v.Key.Offset, v.Key.Offset + v.Key.Points, ItemCodec.Encode(v.Key.Representation, v.Value, v.Key.Points, v.Key.Multiplier), 0, null)).ToList();
             var firstWord = parts.Min(p => p.FirstWord);
             var endWord = parts.Max(p => p.EndWord);
-            lock (_hostWriteGate)
+            var words = new ushort[endWord - firstWord];
+            var masks = new ushort[endWord - firstWord];
+            foreach (var part in parts)
             {
-                var words = Memory.ReadWords(block.Device, block.HeadDevice + firstWord, endWord - firstWord).ToArray();
-                foreach (var part in parts)
+                if (part.Words != null)
                 {
-                    if (part.Words != null)
-                    {
-                        Array.Copy(part.Words, 0, words, part.FirstWord - firstWord, part.Words.Length);
-                        continue;
-                    }
-
-                    for (var i = 0; i < part.Bits!.Length; i++)
-                    {
-                        var bit = part.FirstBit - firstWord * 16 + i;
-                        var mask = (ushort)(1 << (bit % 16));
-                        words[bit / 16] = part.Bits[i] ? (ushort)(words[bit / 16] | mask) : (ushort)(words[bit / 16] & ~mask);
-                    }
+                    Array.Copy(part.Words, 0, words, part.FirstWord - firstWord, part.Words.Length);
+                    for (var i = 0; i < part.Words.Length; i++) masks[part.FirstWord - firstWord + i] = 0xFFFF;
+                    continue;
                 }
 
-                Memory.WriteWords(block.Device, block.HeadDevice + firstWord, words);
+                SetBits(words, masks, part.FirstBit - firstWord * 16, part.Bits!);
             }
+
+            Memory.WriteWordsMasked(block.Device, block.HeadDevice + firstWord, words, masks);
         }
 
         /// <summary>
@@ -255,13 +254,8 @@ namespace NexaEmulator.Runtime
                             fromItem.Multiplier.Equals(toItem.Multiplier);
             if (sameShape && fromWords && toWords)
             {
-                ushort[] words;
-                lock (_hostWriteGate)
-                {
-                    words = Memory.ReadWords(fromBlock.Device, fromBlock.HeadDevice + fromItem.Offset, fromItem.Points);
-                    Memory.WriteWords(toBlock.Device, toBlock.HeadDevice + toItem.Offset, words);
-                }
-
+                var words = Memory.ReadWords(fromBlock.Device, fromBlock.HeadDevice + fromItem.Offset, fromItem.Points);
+                Memory.WriteWords(toBlock.Device, toBlock.HeadDevice + toItem.Offset, words);
                 return ItemCodec.Decode(toItem.Representation, words, toItem.Multiplier);
             }
 
@@ -334,20 +328,39 @@ namespace NexaEmulator.Runtime
                 return;
             }
 
-            lock (_hostWriteGate)
-            {
-                var firstWord = item.FirstBit / 16;
-                var start = block.HeadDevice + firstWord;
-                var words = Memory.ReadWords(block.Device, start, item.End - firstWord).ToArray();
-                for (var i = 0; i < bits.Count; i++)
-                {
-                    var bit = item.FirstBit % 16 + i;
-                    var mask = (ushort)(1 << (bit % 16));
-                    words[bit / 16] = bits[i] ? (ushort)(words[bit / 16] | mask) : (ushort)(words[bit / 16] & ~mask);
-                }
+            var firstWord = item.FirstBit / 16;
+            var words = new ushort[item.End - firstWord];
+            var masks = new ushort[item.End - firstWord];
+            SetBits(words, masks, item.FirstBit % 16, bits.ToArray());
+            Memory.WriteWordsMasked(block.Device, block.HeadDevice + firstWord, words, masks);
+        }
 
-                Memory.WriteWords(block.Device, start, words);
+        /// <summary>비트들을 워드 배열의 firstBit번째 비트부터 넣고, 마스크에 그 자리를 켠다(앞 비트가 하위 비트).</summary>
+        private static void SetBits(ushort[] words, ushort[] masks, int firstBit, bool[] bits)
+        {
+            for (var i = 0; i < bits.Length; i++)
+            {
+                var bit = firstBit + i;
+                var mask = (ushort)(1 << (bit % 16));
+                masks[bit / 16] |= mask;
+                if (bits[i]) words[bit / 16] |= mask;
             }
+        }
+
+        /// <summary>비트 장치에서 written이 참인 점만 쓴다. 16점을 한 워드로 묶어 마스크 쓰기 한 번으로 한다.</summary>
+        private void WriteMaskedBits(McDevice device, int start, bool[] bits, bool[] written)
+        {
+            var words = new ushort[(bits.Length + 15) / 16];
+            var masks = new ushort[words.Length];
+            for (var i = 0; i < bits.Length; i++)
+            {
+                if (!written[i]) continue;
+                var mask = (ushort)(1 << (i % 16));
+                masks[i / 16] |= mask;
+                if (bits[i]) words[i / 16] |= mask;
+            }
+
+            Memory.WriteWordsMasked(device, start, words, masks);
         }
 
         /// <summary>
