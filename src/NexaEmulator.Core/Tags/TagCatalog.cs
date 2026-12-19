@@ -84,6 +84,30 @@ namespace NexaEmulator.Tags
             return tags;
         }
 
+        /// <summary>블록을 가리키는 indriver·outdriver의 이름(name) 목록. 설정 화면에서 드라이버 이름을 고를 때 쓴다.</summary>
+        public static IReadOnlyList<string> DriverNames(string json)
+        {
+            var names = new List<string>();
+            using var document = JsonDocument.Parse(json, Options);
+            if (!TryGet(document.RootElement, "IOS", out var groups) || groups.ValueKind != JsonValueKind.Array) return names;
+            foreach (var group in groups.EnumerateArray())
+            {
+                if (!TryGet(group, "iodata", out var entries) || entries.ValueKind != JsonValueKind.Array) continue;
+                foreach (var entry in entries.EnumerateArray())
+                {
+                    if (!TryGet(entry, "IOProperty", out var property)) continue;
+                    foreach (var side in new[] { "indriver", "outdriver" })
+                    {
+                        if (!TryGet(property, side, out var driver) || BlockName(driver) is null) continue;
+                        var name = Text(driver, "name")?.Trim();
+                        if (!string.IsNullOrEmpty(name) && !names.Contains(name!, StringComparer.OrdinalIgnoreCase)) names.Add(name!);
+                    }
+                }
+            }
+
+            return names;
+        }
+
         private static bool Matches(JsonElement driver, string? driverName)
         {
             if (driver.ValueKind != JsonValueKind.Object || BlockName(driver) is null) return false;

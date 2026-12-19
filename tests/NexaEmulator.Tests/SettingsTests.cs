@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NexaEmulator.Configuration;
+using NexaEmulator.Tags;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -85,6 +87,63 @@ namespace NexaEmulator.Tests
             Assert.Empty(EmulatorSettings.Parse(string.Empty).Devices);
             Assert.Empty(EmulatorSettings.Parse("# 주석만\n").Devices);
         }
+
+        [Fact]
+        public void Checker_reads_the_sample_files_and_finds_no_errors()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var findings = SettingsChecker.Check(settings);
+
+            Assert.DoesNotContain(findings, f => f.Level == CheckLevel.Error);
+            Assert.Contains(findings, f => f.Level == CheckLevel.Ok && f.Message.StartsWith("MAP 블록 ") && f.Message.Contains("IO 태그"));
+            Assert.Contains(findings, f => f.Level == CheckLevel.Ok && f.Message.StartsWith("워크플로우 "));
+            Assert.Equal(new[] { "EQ01_PLC", "EQ02_PLC" }, IoConfigReader.DriverNames(File.ReadAllText(TestSupport.Sample("IOConfig.json"))));
+        }
+
+        [Fact]
+        public void Checker_reports_missing_files_wrong_driver_and_shared_ports()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var first = settings.Devices[0];
+            first.IoDriverName = "EQ99_PLC";
+            var second = new DeviceSettings { Name = "EQ02_PLC", ListenAddress = "0.0.0.0", Port = first.Port, MapFile = "nope.xml", WorkflowFolder = "nope-folder" };
+            var third = new DeviceSettings { Name = "EQ03_PLC", ListenAddress = "127.0.0.1", Port = first.Port, MapFile = "nope.xml", Enabled = false };
+            settings.Devices.Add(second);
+            settings.Devices.Add(third);
+
+            var findings = SettingsChecker.Check(settings);
+            string[] Of(DeviceSettings d, CheckLevel level) => findings.Where(f => f.Device == d && f.Level == level).Select(f => f.Message).ToArray();
+
+            Assert.Contains(Of(first, CheckLevel.Warning), m => m.Contains("'EQ99_PLC'의 태그가 없다") && m.Contains("있는 이름: EQ01_PLC, EQ02_PLC"));
+            Assert.Contains(Of(first, CheckLevel.Error), m => m.Contains("EQ01_PLC와 EQ02_PLC가 같이 쓴다"));
+            Assert.Contains(Of(second, CheckLevel.Error), m => m.StartsWith("MAP 파일이 없다"));
+            Assert.Contains(Of(second, CheckLevel.Info), m => m.StartsWith("워크플로우 폴더가 아직 없다"));
+            // 꺼진 장치는 포트가 겹쳐도 괜찮다.
+            Assert.DoesNotContain(Of(third, CheckLevel.Error), m => m.Contains("같이 쓴다"));
+            Assert.Contains(Of(third, CheckLevel.Info), m => m.StartsWith("꺼져 있다"));
+        }
+
+        [Theory]
+        [InlineData("0.0.0.0", "127.0.0.1", true)]
+        [InlineData("127.0.0.1", "127.0.0.1", true)]
+        [InlineData("127.0.0.1", "192.168.0.10", false)]
+        public void Ports_clash_when_addresses_overlap(string a, string b, bool clash)
+        {
+            var x = new DeviceSettings { ListenAddress = a, Port = 5000 };
+            var y = new DeviceSettings { ListenAddress = b, Port = 5000 };
+            Assert.Equal(clash, SettingsChecker.SharesEndpoint(x, y));
+            y.Port = 5001;
+            Assert.False(SettingsChecker.SharesEndpoint(x, y));
+        }
+
+        [Theory]
+        [InlineData(@"C:\Client\emu", @"C:\Client\emu\maps\EQ01.xml", @"maps\EQ01.xml")]
+        [InlineData(@"C:\Client\emu\", @"c:\client\EMU\IOConfig.json", "IOConfig.json")]
+        [InlineData(@"C:\Client\emu", @"C:\Client\emulator\x.xml", @"C:\Client\emulator\x.xml")]
+        [InlineData(@"C:\Client\emu", @"D:\x.xml", @"D:\x.xml")]
+        [InlineData(@"C:\Client\emu", "workflows/EQ01", "workflows/EQ01")]
+        public void Paths_under_the_settings_folder_become_relative(string folder, string path, string expected) =>
+            Assert.Equal(expected, SettingsChecker.MakeRelative(folder, path));
 
         [Theory]
         [InlineData("emulator.yaml", true)]

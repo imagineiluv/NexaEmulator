@@ -60,6 +60,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="SettingsWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Themes\Controls.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -81,9 +85,14 @@
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="SettingsWindow.xaml.cs">
+      <DependentUpon>SettingsWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\WorkflowCanvas.cs" />
+    <Compile Include="FolderPicker.cs" />
     <Compile Include="ThemeManager.cs" />
     <Compile Include="ViewModels\Rows.cs" />
+    <Compile Include="ViewModels\SettingsRows.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

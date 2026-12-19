@@ -174,7 +174,7 @@ namespace NexaEmulator.Desktop
         {
             await StopAsync();
             _settingsPath = settingsPath;
-            SettingsPathText.Text = settingsPath is null ? "설정 파일 없음 — 설정 열기로 emulator.yaml을 고른다" : Path.GetFileName(settingsPath);
+            SettingsPathText.Text = settingsPath is null ? "설정 파일 없음 — 설정 편집으로 만들거나 설정 열기로 고른다" : Path.GetFileName(settingsPath);
             SettingsChip.ToolTip = settingsPath;
             if (settingsPath is null) return;
 
@@ -260,6 +260,29 @@ namespace NexaEmulator.Desktop
             if (dialog.ShowDialog(this) != true) return;
             _dirty = false;
             await StartAsync(dialog.FileName);
+        }
+
+        private async void OnEditSettings(object sender, RoutedEventArgs e)
+        {
+            var editor = new SettingsWindow(_settingsPath, _settingsPath is null ? AppDomain.CurrentDomain.BaseDirectory : null) { Owner = this };
+            editor.ShowDialog();
+            if (editor.AppliedPath is null)
+            {
+                if (editor.SavedPath != null)
+                    SetStatus("설정을 저장했다: " + Path.GetFileName(editor.SavedPath) + " — 다시 시작하면 적용한다.");
+                return;
+            }
+
+            CommitPendingEdits();
+            if (!ConfirmDiscard())
+            {
+                SetStatus("설정을 저장했다. 워크플로우를 저장한 뒤 다시 시작하면 적용한다.");
+                return;
+            }
+
+            _dirty = false;
+            await StartAsync(editor.AppliedPath);
+            SetStatus("설정을 저장하고 장치를 다시 띄웠다: " + Path.GetFileName(editor.AppliedPath));
         }
 
         private async void OnRestart(object sender, RoutedEventArgs e)
