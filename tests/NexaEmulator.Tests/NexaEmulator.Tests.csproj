@@ -68,6 +68,7 @@
     <Compile Include="ValueTemplateTests.cs" />
     <Compile Include="WorkflowHistoryTests.cs" />
     <Compile Include="WorkflowTests.cs" />
+    <Compile Include="WorkflowWatchTests.cs" />
     <Compile Include="WriteDecoderTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

@@ -179,7 +179,7 @@ namespace NexaEmulator.Workflows
     /// 트리거에 "실행 중이면 끝난 뒤 이어서 실행"(whileRunning: queue)을 켜면 기억했다가 앞 실행이 끝난 뒤 한 번 더 실행한다.
     /// 그동안 여러 번 와도 한 번으로 합친다. 서로 다른 워크플로우는 동시에 돈다.
     /// </summary>
-    public sealed class WorkflowEngine : IDisposable
+    public sealed partial class WorkflowEngine : IDisposable
     {
         private static int _lastRunId;
         private readonly object _gate = new object();
@@ -221,6 +221,8 @@ namespace NexaEmulator.Workflows
         /// <summary>폴더의 *.workflow를 다시 읽고 컴파일한다. 시작한 상태면 트리거도 다시 건다.</summary>
         public void Reload()
         {
+            // 읽기 전에 적어 둔다. 읽는 사이에 바뀐 파일은 다음 검사에서 다르게 보여 다시 읽힌다.
+            var stamps = Stamp(Folder);
             var entries = new List<WorkflowEntry>();
             if (Directory.Exists(Folder))
             {
@@ -234,6 +236,7 @@ namespace NexaEmulator.Workflows
                 foreach (var old in _entries) old.ClearPending();
                 foreach (var entry in entries) entry.IsPaused = _paused.Contains(FullPath(entry.FilePath));
                 _entries = entries;
+                _stamps = stamps;
                 if (_started)
                 {
                     InitializeConditionStates(entries);
@@ -332,6 +335,7 @@ namespace NexaEmulator.Workflows
                 startup = _entries.Where(e => e.Trigger.Kind == TriggerKind.Startup && !e.IsPaused).ToList();
             }
 
+            StartWatching();
             foreach (var entry in startup) Dispatch(entry, "시작 트리거");
         }
 
@@ -351,6 +355,7 @@ namespace NexaEmulator.Workflows
 
             // 취소는 잠금 밖에서 한다(취소에 걸린 콜백이 바로 돌 수 있다).
             stopping.Cancel();
+            StopWatching();
         }
 
         /// <summary>

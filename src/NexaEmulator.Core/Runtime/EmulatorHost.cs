@@ -143,7 +143,7 @@ namespace NexaEmulator.Runtime
                     throw new InvalidDataException("받을 주소 '" + settings.ListenAddress + "'가 IP 주소가 아니다.");
 
                 device = new PlcDevice(settings.Name, address, settings.Port, catalog);
-                engine = new WorkflowEngine(device, root.Resolve(settings.WorkflowFolder)!);
+                engine = new WorkflowEngine(device, root.Resolve(settings.WorkflowFolder)!) { WatchFolder = true };
                 engine.Reload();
                 beforeStart?.Invoke(engine);
                 await device.StartAsync().ConfigureAwait(false);

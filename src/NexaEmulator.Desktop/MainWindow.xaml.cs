@@ -319,6 +319,7 @@ namespace NexaEmulator.Desktop
                 {
                     if (_device?.Engine == engine) ShowWorkflows();
                 }));
+                engine.FilesChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() => OnWorkflowFilesChanged(engine, e)));
             });
 
             foreach (var runtime in _host.Devices)
@@ -890,6 +891,65 @@ namespace NexaEmulator.Desktop
             ShowEditor(WorkflowModel.Load(path), path);
             Tabs.SelectedIndex = 0;
             SetStatus("새 워크플로우: " + path);
+        }
+
+        /// <summary>
+        /// 다른 편집기 등이 워크플로우 폴더를 바꿔 엔진이 다시 읽었다(목록은 WorkflowsChanged로 이미 다시 그렸다).
+        /// 열어 둔 워크플로우가 바뀌었으면, 고친 것이 없을 때만 파일 내용으로 다시 연다. 고친 것이 있으면 그대로 두고 알린다.
+        /// </summary>
+        private void OnWorkflowFilesChanged(WorkflowEngine engine, WorkflowFilesChangedEventArgs e)
+        {
+            if (_device?.Engine != engine) return;
+            var path = _editingPath;
+            if (path is null || !e.Touches(path))
+            {
+                SetStatus("워크플로우 폴더가 바뀌어 다시 읽었다(파일 " + e.Count + "개).");
+                return;
+            }
+
+            var name = Path.GetFileName(path);
+            if (e.IsRemoved(path))
+            {
+                if (_dirty)
+                {
+                    SetStatus("폴더에서 없어졌다: " + name + ". 고친 내용은 남아 있고, 저장하면 다시 만든다.");
+                    return;
+                }
+
+                ShowEditor(null, null);
+                SetStatus("폴더에서 없어져 편집기를 닫았다: " + name);
+                return;
+            }
+
+            if (_dirty)
+            {
+                SetStatus("밖에서 바뀌었다: " + name + ". 고친 내용은 그대로 두었다. 저장하면 덮어쓰고, 다시 읽기(↻)를 누르면 파일 내용으로 바꾼다.");
+                return;
+            }
+
+            WorkflowModel model;
+            try
+            {
+                model = WorkflowModel.Load(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                SetStatus("밖에서 바뀌었는데 읽지 못했다: " + name + " — " + ex.Message);
+                return;
+            }
+
+            // 이 화면이 막 저장한 것과 같으면 되돌리기 기록을 지우지 않도록 그대로 둔다.
+            if (_editing != null && model.Snapshot().SequenceEqual(_editing.Snapshot())) return;
+
+            var selected = FlowCanvas.SelectedNodeId;
+            ShowEditor(model, path);
+            if (selected != null && model.FindNode(selected) != null)
+            {
+                FlowCanvas.Select(selected);
+                ShowSelectedNode();
+            }
+
+            SetStatus("밖에서 바뀌어 다시 열었다: " + name);
         }
 
         private void OnReloadWorkflows(object sender, RoutedEventArgs e)
