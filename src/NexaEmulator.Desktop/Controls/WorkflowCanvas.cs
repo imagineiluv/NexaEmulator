@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
+using System.Windows.Threading;
+using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
 
 namespace NexaEmulator.Desktop.Controls
@@ -19,30 +26,42 @@ namespace NexaEmulator.Desktop.Controls
     }
 
     /// <summary>
-    /// 워크플로우를 상자와 화살표로 그린다. 상자를 끌어 옮기고, 눌러 고른다.
-    /// 실행 중에는 노드 상태(실행 중·성공·실패)를 색으로 보인다.
+    /// 워크플로우를 카드와 곡선으로 그린다. 카드를 끌어 옮기고, 눌러 고른다.
+    /// 실행 중에는 노드 상태와 지나간 연결을 색으로, 기다리는 노드는 남은 시간을 막대로 보인다.
+    /// 색은 화면 테마(Nx.* 리소스)에서 가져오므로 테마를 바꾸면 <see cref="Redraw"/>를 부른다.
     /// </summary>
     public sealed class WorkflowCanvas : Canvas
     {
-        public const double NodeWidth = 200;
-        public const double NodeHeight = 76;
+        public const double NodeWidth = 224;
+        public const double NodeHeight = 104;
+        private const double MinZoom = 0.4;
+        private const double MaxZoom = 2.0;
 
-        private static readonly Brush EdgeBrush = new SolidColorBrush(Color.FromRgb(0x60, 0x60, 0x60));
-        private static readonly Brush SelectedBrush = Brushes.DodgerBlue;
         private readonly Dictionary<string, NodeVisualState> _states = new Dictionary<string, NodeVisualState>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _ports = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, DateTimeOffset> _startedAt = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        private readonly List<Progress> _progress = new List<Progress>();
+        private readonly DispatcherTimer _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        private readonly ScaleTransform _scale = new ScaleTransform(1, 1);
         private WorkflowModel? _model;
         private string? _selected;
         private string? _dragging;
         private Point _dragOffset;
+        private Size _viewport;
 
         public WorkflowCanvas()
         {
-            Background = Brushes.WhiteSmoke;
             ClipToBounds = true;
+            Focusable = true;
+            FocusVisualStyle = null;
+            LayoutTransform = _scale;
+            _tick.Tick += (s, e) => UpdateProgress();
             MouseLeftButtonDown += (s, e) =>
             {
-                if (e.OriginalSource == this) Select(null);
+                if (e.OriginalSource != this) return;
+                // 먼저 포커스를 옮겨 오른쪽 칸 글 상자의 입력을 지금 고른 노드에 넣게 한다.
+                Focus();
+                Select(null);
             };
         }
 
@@ -51,6 +70,8 @@ namespace NexaEmulator.Desktop.Controls
 
         /// <summary>노드를 끌어 옮겼다(모델의 X, Y가 바뀌었다).</summary>
         public event EventHandler? NodeMoved;
+
+        public event EventHandler? ZoomChanged;
 
         public WorkflowModel? Model
         {
@@ -61,11 +82,37 @@ namespace NexaEmulator.Desktop.Controls
                 _selected = null;
                 _states.Clear();
                 _ports.Clear();
+                _startedAt.Clear();
                 Redraw();
             }
         }
 
         public string? SelectedNodeId => _selected;
+
+        public double Zoom
+        {
+            get => _scale.ScaleX;
+            set
+            {
+                var zoom = Math.Max(MinZoom, Math.Min(MaxZoom, Math.Round(value, 2)));
+                if (Math.Abs(zoom - _scale.ScaleX) < 0.001) return;
+                _scale.ScaleX = zoom;
+                _scale.ScaleY = zoom;
+                UpdateSize();
+                ZoomChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        /// <summary>캔버스를 담은 스크롤 영역 크기. 점 배경이 영역을 다 채우게 한다.</summary>
+        public Size Viewport
+        {
+            get => _viewport;
+            set
+            {
+                _viewport = value;
+                UpdateSize();
+            }
+        }
 
         public void Select(string? nodeId)
         {
@@ -75,10 +122,32 @@ namespace NexaEmulator.Desktop.Controls
             SelectionChanged?.Invoke(this, nodeId);
         }
 
-        public void SetNodeState(string nodeId, NodeVisualState state, string? port = null)
+        /// <summary>노드 카드가 둘러싼 ScrollViewer 안에 보이도록 스크롤한다. 크기가 바뀐 뒤에 해야 해서 한 박자 늦춘다.</summary>
+        public void ScrollToNode(string nodeId)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var node = _model?.Nodes.FirstOrDefault(n => n.Id == nodeId);
+                if (node is null) return;
+                BringIntoView(new Rect(Math.Max(0, node.X - 40), Math.Max(0, node.Y - 40), NodeWidth + 80, NodeHeight + 80));
+            }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>노드 상태를 바꾼다. <paramref name="port"/>는 끝난 노드가 나간 포트, <paramref name="at"/>은 상태가 바뀐 시각.</summary>
+        public void SetNodeState(string nodeId, NodeVisualState state, string? port = null, DateTimeOffset? at = null)
         {
             _states[nodeId] = state;
-            if (port != null) _ports[nodeId] = port;
+            if (state == NodeVisualState.Running)
+            {
+                _startedAt[nodeId] = at ?? DateTimeOffset.Now;
+                _ports.Remove(nodeId);
+            }
+            else
+            {
+                _startedAt.Remove(nodeId);
+                if (port != null) _ports[nodeId] = port;
+            }
+
             Redraw();
         }
 
@@ -86,83 +155,228 @@ namespace NexaEmulator.Desktop.Controls
         {
             _states.Clear();
             _ports.Clear();
+            _startedAt.Clear();
             Redraw();
+        }
+
+        /// <summary>노드가 모두 보이게 배율을 맞춘다. 배율은 <paramref name="minZoom"/>~<paramref name="maxZoom"/> 안에서 고른다(작으면 스크롤한다).</summary>
+        public void FitToViewport(double maxZoom, double minZoom = MinZoom)
+        {
+            if (_model is null || _model.Nodes.Count == 0 || _viewport.Width < 50 || _viewport.Height < 50) return;
+            var width = _model.Nodes.Max(n => n.X) + NodeWidth + 80;
+            var height = _model.Nodes.Max(n => n.Y) + NodeHeight + 80;
+            Zoom = Math.Max(minZoom, Math.Min(maxZoom, Math.Min(_viewport.Width / width, _viewport.Height / height)));
         }
 
         public void Redraw()
         {
             Children.Clear();
+            _progress.Clear();
+            Background = DotBrush();
             if (_model is null)
             {
-                Width = double.NaN;
-                Height = double.NaN;
+                _tick.Stop();
+                UpdateSize();
                 return;
             }
 
             foreach (var edge in _model.Edges) DrawEdge(edge);
             foreach (var node in _model.Nodes) DrawNode(node);
-
-            Width = Math.Max(600, _model.Nodes.Select(n => n.X + NodeWidth + 40).DefaultIfEmpty(0).Max());
-            Height = Math.Max(300, _model.Nodes.Select(n => n.Y + NodeHeight + 40).DefaultIfEmpty(0).Max());
+            UpdateSize();
+            UpdateProgress();
+            if (_progress.Count > 0) _tick.Start();
+            else _tick.Stop();
         }
+
+        private void UpdateSize()
+        {
+            var zoom = _scale.ScaleX;
+            var contentWidth = _model?.Nodes.Select(n => n.X + NodeWidth + 60).DefaultIfEmpty(0).Max() ?? 0;
+            var contentHeight = _model?.Nodes.Select(n => n.Y + NodeHeight + 90).DefaultIfEmpty(0).Max() ?? 0;
+            Width = Math.Max(contentWidth, Math.Max(0, _viewport.Width - 2) / zoom);
+            Height = Math.Max(contentHeight, Math.Max(0, _viewport.Height - 2) / zoom);
+        }
+
+        // ───────── 노드 ─────────
 
         private void DrawNode(NodeModel node)
         {
             _states.TryGetValue(node.Id, out var state);
-            var background = state switch
-            {
-                NodeVisualState.Running => (Brush)new SolidColorBrush(Color.FromRgb(0xBB, 0xDE, 0xFB)),
-                NodeVisualState.Succeeded => new SolidColorBrush(Color.FromRgb(0xC8, 0xE6, 0xC9)),
-                NodeVisualState.Failed => new SolidColorBrush(Color.FromRgb(0xFF, 0xCD, 0xD2)),
-                _ => Brushes.White,
-            };
+            var selected = node.Id == _selected;
+            var running = state == NodeVisualState.Running;
+            var failed = state == NodeVisualState.Failed;
+            var accent = Brush("Nx.Accent");
 
             var title = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label + " (" + node.Id + ")",
+                Text = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label,
                 FontWeight = FontWeights.SemiBold,
+                FontSize = 14,
+                Foreground = Brush("Nx.Text"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
             };
-            var type = new TextBlock
+            var icon = new TextBlock
             {
-                Text = (node.Type?.DisplayName ?? node.TypeId) + (_ports.TryGetValue(node.Id, out var port) ? "  → " + port : string.Empty),
-                Foreground = Brushes.DimGray,
-                FontSize = 11,
+                FontFamily = IconFont,
+                FontSize = 15,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0),
             };
+            switch (state)
+            {
+                case NodeVisualState.Running:
+                    icon.Text = IconGlyphs.OfNodeType(node.TypeId);
+                    icon.Foreground = accent;
+                    break;
+                case NodeVisualState.Succeeded:
+                    icon.Text = IconGlyphs.Success;
+                    icon.Foreground = Brush("Nx.Success");
+                    break;
+                case NodeVisualState.Failed:
+                    icon.Text = IconGlyphs.Error;
+                    icon.Foreground = Brush("Nx.Danger");
+                    break;
+                default:
+                    icon.Text = IconGlyphs.OfNodeType(node.TypeId);
+                    icon.Foreground = Brush("Nx.TextSubtle");
+                    break;
+            }
+
+            var header = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(icon, Dock.Right);
+            header.Children.Add(icon);
+            header.Children.Add(title);
+
+            var (badgeText, badgeSoft) = BadgeColors(node.TypeId);
+            var port = _ports.TryGetValue(node.Id, out var p) && p != "out" ? p : null;
+            var badge = new Border
+            {
+                Background = Brush(badgeSoft),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 1, 6, 2),
+                Margin = new Thickness(0, 6, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Child = new TextBlock
+                {
+                    Text = (node.Type?.DisplayName ?? node.TypeId) + (port is null ? string.Empty : " → " + port),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brush(badgeText),
+                },
+            };
+
+            var duration = running ? DurationOf(node) : null;
             var summary = new TextBlock
             {
                 Text = node.Summary(),
+                FontSize = 11,
+                Foreground = Brush("Nx.TextMuted"),
                 TextWrapping = TextWrapping.Wrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxHeight = 32,
-                FontSize = 11,
+                MaxHeight = duration is null ? 30 : 15,
+                Margin = new Thickness(0, 6, 0, 0),
             };
-            var panel = new StackPanel();
-            panel.Children.Add(title);
-            panel.Children.Add(type);
-            panel.Children.Add(summary);
 
-            var box = new Border
+            var panel = new StackPanel();
+            panel.Children.Add(header);
+            panel.Children.Add(badge);
+            panel.Children.Add(summary);
+            if (duration is double total) panel.Children.Add(ProgressRow(node.Id, total, accent));
+
+            var shadowColor = selected || running ? ColorOf("Nx.Accent") : ResourceColor("Nx.ShadowColor");
+            var card = new NodeCard(this, node.Id)
             {
                 Width = NodeWidth,
                 Height = NodeHeight,
-                Background = background,
-                BorderBrush = node.Id == _selected ? SelectedBrush : Brushes.Gray,
-                BorderThickness = new Thickness(node.Id == _selected ? 2.5 : 1),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(6, 4, 6, 4),
+                Background = Brush("Nx.Surface"),
+                BorderBrush = selected || running ? accent : failed ? Brush("Nx.Danger") : Brush("Nx.Border"),
+                BorderThickness = new Thickness(selected || running ? 2 : 1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(selected || running ? 13 : 14, selected || running ? 11 : 12, selected || running ? 13 : 14, 10),
                 Child = panel,
                 Cursor = Cursors.SizeAll,
-                ToolTip = (node.Type?.Description ?? node.TypeId) + Environment.NewLine + node.Summary(),
+                ToolTip = (node.Type?.Description ?? node.TypeId) + Environment.NewLine + node.Id + " · " + node.Summary(),
                 Tag = node.Id,
+                Effect = new DropShadowEffect
+                {
+                    Color = shadowColor,
+                    BlurRadius = selected || running ? 18 : 10,
+                    ShadowDepth = selected || running ? 0 : 1.5,
+                    Direction = 270,
+                    Opacity = selected || running ? 0.35 : 0.10,
+                },
             };
-            box.MouseLeftButtonDown += OnNodeMouseDown;
-            box.MouseMove += OnNodeMouseMove;
-            box.MouseLeftButtonUp += OnNodeMouseUp;
-            SetLeft(box, node.X);
-            SetTop(box, node.Y);
-            Children.Add(box);
+            AutomationProperties.SetAutomationId(card, "node:" + node.Id);
+            AutomationProperties.SetName(card, title.Text + " (" + (node.Type?.DisplayName ?? node.TypeId) + ")");
+            card.MouseLeftButtonDown += OnNodeMouseDown;
+            card.MouseMove += OnNodeMouseMove;
+            card.MouseLeftButtonUp += OnNodeMouseUp;
+            SetLeft(card, node.X);
+            SetTop(card, node.Y);
+            Children.Add(card);
         }
+
+        private FrameworkElement ProgressRow(string nodeId, double totalMs, Brush accent)
+        {
+            var fill = new Border { Background = accent, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+            var track = new Border
+            {
+                Height = 4,
+                CornerRadius = new CornerRadius(2),
+                Background = Brush("Nx.Border"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = fill,
+            };
+            var text = new TextBlock { FontSize = 10, Foreground = Brush("Nx.TextMuted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var row = new DockPanel { Margin = new Thickness(0, 7, 0, 0) };
+            DockPanel.SetDock(text, Dock.Right);
+            row.Children.Add(text);
+            row.Children.Add(track);
+            _progress.Add(new Progress(nodeId, totalMs, track, fill, text));
+            return row;
+        }
+
+        private void UpdateProgress()
+        {
+            if (_progress.Count == 0)
+            {
+                _tick.Stop();
+                return;
+            }
+
+            var now = DateTimeOffset.Now;
+            foreach (var item in _progress)
+            {
+                if (!_startedAt.TryGetValue(item.NodeId, out var started)) continue;
+                var elapsed = Math.Max(0, (now - started).TotalMilliseconds);
+                var fraction = item.TotalMs <= 0 ? 1 : Math.Min(1, elapsed / item.TotalMs);
+                var trackWidth = item.Track.ActualWidth > 0 ? item.Track.ActualWidth : 120;
+                item.Fill.Width = trackWidth * fraction;
+                item.Text.Text = Seconds(Math.Min(elapsed, item.TotalMs)) + " / " + Seconds(item.TotalMs);
+            }
+        }
+
+        private static string Seconds(double ms) => (ms / 1000).ToString("0.0", CultureInfo.InvariantCulture) + "s";
+
+        /// <summary>기다리는 노드(값 기다리기, 기다리기)의 정해진 시간(ms). 없으면 null.</summary>
+        private static double? DurationOf(NodeModel node)
+        {
+            var name = node.TypeId == "plc.wait" ? "timeoutMs" : node.TypeId == "delay" ? "ms" : null;
+            if (name is null) return null;
+            return double.TryParse(node.GetText(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var ms) && ms > 0 ? ms : (double?)null;
+        }
+
+        private static (string Text, string Soft) BadgeColors(string? typeId) => typeId switch
+        {
+            "plc.write" => ("Nx.Success", "Nx.SuccessSoft"),
+            "plc.check" => ("Nx.Purple", "Nx.PurpleSoft"),
+            "plc.wait" => ("Nx.Accent", "Nx.AccentSoft"),
+            "delay" => ("Nx.Warning", "Nx.WarningSoft"),
+            _ => ("Nx.TextMuted", "Nx.SurfaceAlt"),
+        };
+
+        // ───────── 연결 ─────────
 
         private void DrawEdge(EdgeModel edge)
         {
@@ -173,31 +387,54 @@ namespace NexaEmulator.Desktop.Controls
             var outputs = from.OutputPorts;
             var index = Math.Max(0, outputs.ToList().IndexOf(edge.FromPort));
             var start = new Point(from.X + NodeWidth, from.Y + NodeHeight * (index + 1) / (outputs.Count + 1));
-            var end = new Point(to.X, to.Y + NodeHeight / 2);
+            var end = new Point(to.X - 2, to.Y + NodeHeight / 2);
             var bend = Math.Max(40, Math.Abs(end.X - start.X) / 2);
+            var c1 = new Point(start.X + bend, start.Y);
+            var c2 = new Point(end.X - bend, end.Y);
+
+            var taken = _ports.TryGetValue(from.Id, out var port) && port == edge.FromPort;
+            var stroke = taken ? Brush("Nx.Success") : Brush("Nx.Edge");
 
             var figure = new PathFigure { StartPoint = start };
-            figure.Segments.Add(new BezierSegment(new Point(start.X + bend, start.Y), new Point(end.X - bend, end.Y), end, true));
+            figure.Segments.Add(new BezierSegment(c1, c2, end, true));
             var geometry = new PathGeometry();
             geometry.Figures.Add(figure);
-            Children.Add(new Path { Data = geometry, Stroke = EdgeBrush, StrokeThickness = 1.5 });
+            Children.Add(new Path { Data = geometry, Stroke = stroke, StrokeThickness = taken ? 2 : 1.5 });
 
-            // 화살촉
-            var arrow = new Polygon
+            Children.Add(new Polygon
             {
-                Points = new PointCollection { end, new Point(end.X - 9, end.Y - 5), new Point(end.X - 9, end.Y + 5) },
-                Fill = EdgeBrush,
-            };
-            Children.Add(arrow);
+                Points = new PointCollection { new Point(end.X + 2, end.Y), new Point(end.X - 7, end.Y - 4.5), new Point(end.X - 7, end.Y + 4.5) },
+                Fill = stroke,
+            });
 
             if (outputs.Count > 1 || edge.FromPort != "out")
             {
-                var label = new TextBlock { Text = edge.FromPort, FontSize = 10, Foreground = Brushes.DimGray, Background = Brushes.WhiteSmoke };
-                SetLeft(label, start.X + 4);
-                SetTop(label, start.Y - 14);
+                var label = new Border
+                {
+                    Background = Brush("Nx.Surface"),
+                    BorderBrush = taken ? stroke : Brush("Nx.Border"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(7, 1, 7, 2),
+                    Child = new TextBlock { Text = edge.FromPort, FontSize = 10.5, Foreground = taken ? stroke : Brush("Nx.TextMuted") },
+                };
+                label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var at = Bezier(start, c1, c2, end, 0.28);
+                SetLeft(label, at.X - label.DesiredSize.Width / 2);
+                SetTop(label, at.Y - label.DesiredSize.Height / 2);
                 Children.Add(label);
             }
         }
+
+        private static Point Bezier(Point p0, Point p1, Point p2, Point p3, double t)
+        {
+            var u = 1 - t;
+            return new Point(
+                u * u * u * p0.X + 3 * u * u * t * p1.X + 3 * u * t * t * p2.X + t * t * t * p3.X,
+                u * u * u * p0.Y + 3 * u * u * t * p1.Y + 3 * u * t * t * p2.Y + t * t * t * p3.Y);
+        }
+
+        // ───────── 끌기 ─────────
 
         private void OnNodeMouseDown(object sender, MouseButtonEventArgs e)
         {
@@ -205,10 +442,15 @@ namespace NexaEmulator.Desktop.Controls
             var id = (string)box.Tag;
             _dragging = id;
             _dragOffset = e.GetPosition(box);
-            box.CaptureMouse();
+            Focus();
             if (_selected != id) Select(id);
+            CaptureCard(id);
             e.Handled = true;
         }
+
+        /// <summary>다시 그리면 카드가 새로 만들어지므로, 끄는 동안에는 같은 노드의 새 카드가 마우스를 잡게 한다.</summary>
+        private void CaptureCard(string nodeId) =>
+            Children.OfType<Border>().FirstOrDefault(b => b.Tag as string == nodeId)?.CaptureMouse();
 
         private void OnNodeMouseMove(object sender, MouseEventArgs e)
         {
@@ -216,13 +458,13 @@ namespace NexaEmulator.Desktop.Controls
             var node = _model.FindNode(_dragging);
             if (node is null) return;
             var position = e.GetPosition(this);
-            node.X = Math.Max(0, Math.Round((position.X - _dragOffset.X) / 10) * 10);
-            node.Y = Math.Max(0, Math.Round((position.Y - _dragOffset.Y) / 10) * 10);
-            var captured = Mouse.Captured;
+            var x = Math.Max(0, Math.Round((position.X - _dragOffset.X) / 10) * 10);
+            var y = Math.Max(0, Math.Round((position.Y - _dragOffset.Y) / 10) * 10);
+            if (x == node.X && y == node.Y) return;
+            node.X = x;
+            node.Y = y;
             Redraw();
-            // 다시 그리면 상자가 새로 만들어지므로 같은 노드의 새 상자에 잡기를 옮긴다.
-            var box = Children.OfType<Border>().FirstOrDefault(b => (string)b.Tag == node.Id);
-            if (captured != null && box != null) box.CaptureMouse();
+            CaptureCard(node.Id);
         }
 
         private void OnNodeMouseUp(object sender, MouseButtonEventArgs e)
@@ -232,6 +474,108 @@ namespace NexaEmulator.Desktop.Controls
             ((UIElement)sender).ReleaseMouseCapture();
             Mouse.Captured?.ReleaseMouseCapture();
             NodeMoved?.Invoke(this, EventArgs.Empty);
+        }
+
+        // ───────── 테마 ─────────
+
+        private static readonly FontFamily IconFont = new FontFamily("Segoe MDL2 Assets");
+
+        private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
+
+        private Color ColorOf(string key) => (TryFindResource(key) as SolidColorBrush)?.Color ?? Colors.Gray;
+
+        private Color ResourceColor(string key) => TryFindResource(key) is Color color ? color : Colors.Black;
+
+        private Brush DotBrush()
+        {
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing(Brush("Nx.Canvas"), null, new RectangleGeometry(new Rect(0, 0, 20, 20))));
+            group.Children.Add(new GeometryDrawing(Brush("Nx.CanvasDot"), null, new EllipseGeometry(new Point(1.5, 1.5), 1.1, 1.1)));
+            var brush = new DrawingBrush(group)
+            {
+                TileMode = TileMode.Tile,
+                Viewport = new Rect(0, 0, 20, 20),
+                ViewportUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(0, 0, 20, 20),
+                ViewboxUnits = BrushMappingMode.Absolute,
+            };
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>
+        /// 노드 카드. 화면 읽기 프로그램과 UI 자동화에서 노드를 고를 수 있게 목록 항목으로 드러낸다
+        /// (AutomationId "node:노드id", 고르기 = 캔버스에서 누른 것과 같다).
+        /// </summary>
+        private sealed class NodeCard : Border
+        {
+            public NodeCard(WorkflowCanvas owner, string nodeId)
+            {
+                Owner = owner;
+                NodeId = nodeId;
+            }
+
+            public WorkflowCanvas Owner { get; }
+
+            public string NodeId { get; }
+
+            protected override AutomationPeer OnCreateAutomationPeer() => new NodeCardPeer(this);
+        }
+
+        private sealed class NodeCardPeer : FrameworkElementAutomationPeer, ISelectionItemProvider
+        {
+            public NodeCardPeer(NodeCard card)
+                : base(card)
+            {
+            }
+
+            private NodeCard Card => (NodeCard)Owner;
+
+            public bool IsSelected => Card.Owner.SelectedNodeId == Card.NodeId;
+
+            public IRawElementProviderSimple? SelectionContainer => null;
+
+            public void Select()
+            {
+                Card.Owner.Focus();
+                Card.Owner.Select(Card.NodeId);
+            }
+
+            public void AddToSelection() => Select();
+
+            public void RemoveFromSelection()
+            {
+                if (IsSelected) Card.Owner.Select(null);
+            }
+
+            protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+
+            protected override string GetClassNameCore() => "WorkflowNode";
+
+            public override object? GetPattern(PatternInterface patternInterface) =>
+                patternInterface == PatternInterface.SelectionItem ? this : base.GetPattern(patternInterface);
+        }
+
+        private sealed class Progress
+        {
+            public Progress(string nodeId, double totalMs, Border track, Border fill, TextBlock text)
+            {
+                NodeId = nodeId;
+                TotalMs = totalMs;
+                Track = track;
+                Fill = fill;
+                Text = text;
+            }
+
+            public string NodeId { get; }
+
+            public double TotalMs { get; }
+
+            public Border Track { get; }
+
+            public Border Fill { get; }
+
+            public TextBlock Text { get; }
         }
     }
 }

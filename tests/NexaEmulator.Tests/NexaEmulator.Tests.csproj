@@ -60,6 +60,7 @@
     <Compile Include="TagTests.cs" />
     <Compile Include="TestSupport.cs" />
     <Compile Include="WorkflowTests.cs" />
+    <Compile Include="WriteDecoderTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

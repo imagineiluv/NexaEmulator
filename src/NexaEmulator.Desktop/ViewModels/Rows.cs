@@ -1,11 +1,13 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Windows.Media;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaLogic.Plc.Simulator;
 
 namespace NexaEmulator.Desktop.ViewModels
 {
@@ -13,12 +15,15 @@ namespace NexaEmulator.Desktop.ViewModels
     {
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+        protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
         {
-            if (EqualityComparer<T>.Default.Equals(field, value)) return;
+            if (EqualityComparer<T>.Default.Equals(field, value)) return false;
             field = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+            Raise(name);
+            return true;
         }
+
+        protected void Raise(string? name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     /// <summary>콤보 상자 항목: 값과 보일 글.</summary>
@@ -37,9 +42,20 @@ namespace NexaEmulator.Desktop.ViewModels
         public override string ToString() => Text;
     }
 
+    public enum DeviceState
+    {
+        Listening,
+        Suspended,
+        Failed,
+    }
+
     public sealed class DeviceRow : ObservableObject
     {
-        private string _status = string.Empty;
+        private string _endpoint = string.Empty;
+        private string _connectionText = string.Empty;
+        private DeviceState _state;
+        private string _suspendTip = string.Empty;
+        private string _suspendGlyph = IconGlyphs.Power;
 
         public DeviceRow(DeviceRuntime runtime)
         {
@@ -51,10 +67,40 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Name => Runtime.Name;
 
-        public string Status
+        public string? Error => Runtime.Error;
+
+        public bool HasError => Runtime.Device is null;
+
+        public bool CanSuspend => !HasError;
+
+        public string Endpoint
         {
-            get => _status;
-            private set => Set(ref _status, value);
+            get => _endpoint;
+            private set => Set(ref _endpoint, value);
+        }
+
+        public string ConnectionText
+        {
+            get => _connectionText;
+            private set => Set(ref _connectionText, value);
+        }
+
+        public DeviceState State
+        {
+            get => _state;
+            private set => Set(ref _state, value);
+        }
+
+        public string SuspendTip
+        {
+            get => _suspendTip;
+            private set => Set(ref _suspendTip, value);
+        }
+
+        public string SuspendGlyph
+        {
+            get => _suspendGlyph;
+            private set => Set(ref _suspendGlyph, value);
         }
 
         public void Refresh()
@@ -62,38 +108,53 @@ namespace NexaEmulator.Desktop.ViewModels
             var device = Runtime.Device;
             if (device is null)
             {
-                Status = "시작 못 함: " + Runtime.Error;
+                State = DeviceState.Failed;
+                Endpoint = "시작하지 못했다";
+                ConnectionText = "오류";
                 return;
             }
 
             var endpoint = device.LocalEndPoint;
-            Status = (device.IsListening ? "받는 중 " : "끊음 ") + (endpoint is null ? string.Empty : endpoint.Address + ":" + endpoint.Port) +
-                     " · 클라이언트 연결 " + device.ConnectedClientCount + "개";
+            Endpoint = endpoint is null ? device.ListenAddress + ":" + device.RequestedPort : endpoint.Address + ":" + endpoint.Port;
+            State = device.IsListening ? DeviceState.Listening : DeviceState.Suspended;
+            ConnectionText = device.IsListening ? "클라이언트 연결 " + device.ConnectedClientCount : "끊음 · 새 접속 막음";
+            SuspendTip = device.IsListening ? "연결 끊기: 클라이언트 연결을 끊고 새 접속을 받지 않는다(메모리 값은 남는다)" : "다시 받기";
+            SuspendGlyph = device.IsListening ? IconGlyphs.Power : IconGlyphs.Play;
         }
+    }
+
+    public enum WorkflowVisual
+    {
+        Idle,
+        Running,
+        Succeeded,
+        Failed,
+        Error,
+        Warning,
     }
 
     public sealed class WorkflowRow : ObservableObject
     {
-        private string _state;
-        private Brush _stateBrush;
+        private WorkflowVisual _visual;
+        private string _badge = string.Empty;
+        private string _last = string.Empty;
 
         public WorkflowRow(WorkflowEntry entry)
         {
             Entry = entry;
             if (!entry.IsRunnable)
             {
-                _state = "오류: " + string.Join(" / ", entry.Errors);
-                _stateBrush = Brushes.DarkRed;
+                _visual = WorkflowVisual.Error;
+                Problem = "오류: " + string.Join(" / ", entry.Errors);
             }
             else if (entry.Warnings.Count > 0)
             {
-                _state = "경고: " + string.Join(" / ", entry.Warnings);
-                _stateBrush = Brushes.DarkOrange;
+                _visual = WorkflowVisual.Warning;
+                Problem = "경고: " + string.Join(" / ", entry.Warnings);
             }
             else
             {
-                _state = "대기";
-                _stateBrush = Brushes.DimGray;
+                Problem = string.Empty;
             }
         }
 
@@ -103,17 +164,63 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Trigger => Entry.Trigger.Describe();
 
-        public string State
+        public string Subtitle => Trigger + (_last.Length == 0 ? string.Empty : " · " + _last);
+
+        public string Problem { get; }
+
+        public bool HasProblem => Problem.Length > 0;
+
+        public WorkflowVisual Visual
         {
-            get => _state;
-            set => Set(ref _state, value);
+            get => _visual;
+            private set => Set(ref _visual, value);
         }
 
-        public Brush StateBrush
+        public string Badge
         {
-            get => _stateBrush;
-            set => Set(ref _stateBrush, value);
+            get => _badge;
+            private set
+            {
+                if (Set(ref _badge, value)) Raise(nameof(HasBadge));
+            }
         }
+
+        public bool HasBadge => _badge.Length > 0;
+
+        public void Started(int runId)
+        {
+            Badge = "실행 중 #" + runId;
+            Visual = WorkflowVisual.Running;
+        }
+
+        public void Queued()
+        {
+            if (!_badge.Contains("예약")) Badge = (_badge.Length == 0 ? string.Empty : _badge + " · ") + "예약 1";
+        }
+
+        public void Finished(bool succeeded, DateTimeOffset at, string status)
+        {
+            Badge = string.Empty;
+            Visual = succeeded ? WorkflowVisual.Succeeded : WorkflowVisual.Failed;
+            _last = at.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : " " + status);
+            Raise(nameof(Subtitle));
+        }
+    }
+
+    public sealed class NodeTypeChoice
+    {
+        public NodeTypeChoice(NodeTypeInfo info)
+        {
+            Info = info;
+        }
+
+        public NodeTypeInfo Info { get; }
+
+        public string Glyph => IconGlyphs.OfNodeType(Info.TypeId);
+
+        public string DisplayName => Info.DisplayName;
+
+        public string Description => Info.Description;
     }
 
     public sealed class PropertyRow : ObservableObject
@@ -126,15 +233,59 @@ namespace NexaEmulator.Desktop.ViewModels
             _value = value;
         }
 
+        public static IReadOnlyList<Choice<string>> Operators { get; } =
+            Condition.Operators.Select(o => new Choice<string>(o, Condition.Describe(o) + "  (" + o + ")")).ToList();
+
         public NodePropertyInfo Info { get; }
 
         public string DisplayName => Info.DisplayName + (Info.Required ? " *" : string.Empty);
 
+        public bool IsOperator => Info.Kind == NodePropertyKind.Operator;
+
+        public bool IsText => !IsOperator;
+
         public string Value
         {
             get => _value;
-            set => Set(ref _value, value);
+            set => Set(ref _value, value ?? string.Empty);
         }
+
+        /// <summary>화면만 바꾼다(모델에 다시 쓰지 않는다).</summary>
+        public void Reset(string value)
+        {
+            _value = value;
+            Raise(nameof(Value));
+        }
+    }
+
+    /// <summary>고른 노드의 출력 포트와 그 포트에서 이어지는 노드.</summary>
+    public sealed class PortRow
+    {
+        public PortRow(string port, IEnumerable<string> targets)
+        {
+            Port = port;
+            Targets = string.Join(", ", targets);
+        }
+
+        public string Port { get; }
+
+        public string Text => Describe(Port);
+
+        public string Targets { get; }
+
+        public bool HasTargets => Targets.Length > 0;
+
+        public string TargetText => HasTargets ? "→ " + Targets : "연결 없음(여기서 끝난다)";
+
+        public static string Describe(string port) => port switch
+        {
+            "out" => "다음",
+            "true" => "참 (true)",
+            "false" => "거짓 (false)",
+            "matched" => "조건 맞음 (matched)",
+            "timeout" => "시간 초과 (timeout)",
+            _ => port,
+        };
     }
 
     public sealed class TagRow : ObservableObject
@@ -146,10 +297,7 @@ namespace NexaEmulator.Desktop.ViewModels
             Block = block;
             Item = item;
             IoNames = string.Join(", ", ioTags.Select(t => t.IoName));
-            // 워드 장치의 비트는 MELSEC 표기(W1A0.A)로 보인다. MAP의 Offset은 10진 "워드:비트"다.
-            Address = item.IsWordBit
-                ? DeviceAddress.Format(block.Device, block.HeadDevice + item.FirstBit / 16) + "." + (item.FirstBit % 16).ToString("X")
-                : DeviceAddress.Format(block.Device, block.HeadDevice + item.Offset);
+            Address = block.ItemAddress(item);
         }
 
         public PlcBlock Block { get; }
@@ -164,9 +312,7 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Address { get; }
 
-        public string Representation =>
-            Item.Representation + (Item.Points > 1 ? "×" + Item.Points : string.Empty) +
-            (Item.Multiplier != 1 ? " (×" + Item.Multiplier.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")" : string.Empty);
+        public string Representation => Item.RepresentationText;
 
         public string Value
         {
@@ -175,25 +321,42 @@ namespace NexaEmulator.Desktop.ViewModels
         }
     }
 
+    /// <summary>진행 기록 한 줄. Tone은 화면 색(accent, muted, success, danger, warning).</summary>
     public sealed class RunRow
     {
         public RunRow(RunEvent e)
         {
-            Time = e.Timestamp.ToString("HH:mm:ss.fff");
+            Time = e.Timestamp.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
             Device = e.DeviceName;
             Workflow = e.WorkflowName;
-            RunId = e.RunId;
-            Kind = e.Kind switch
-            {
-                RunEventKind.RunStarted => "실행 시작",
-                RunEventKind.NodeStarted => "노드 시작",
-                RunEventKind.NodeFinished => "노드 끝",
-                RunEventKind.RunFinished => "실행 끝",
-                _ => "알림",
-            };
+            RunId = "#" + e.RunId.ToString(CultureInfo.InvariantCulture);
             Node = e.NodeId ?? string.Empty;
             Status = e.Status ?? string.Empty;
             Message = e.Message;
+            var failed = Status == "실패" || Status == "취소" || Status == "Faulted" || Status == "Canceled";
+            switch (e.Kind)
+            {
+                case RunEventKind.RunStarted:
+                    Kind = "실행 시작";
+                    Tone = "accent";
+                    break;
+                case RunEventKind.NodeStarted:
+                    Kind = "노드 시작";
+                    Tone = "muted";
+                    break;
+                case RunEventKind.NodeFinished:
+                    Kind = "노드 끝";
+                    Tone = failed ? "danger" : "success";
+                    break;
+                case RunEventKind.RunFinished:
+                    Kind = "실행 끝";
+                    Tone = Status == "Succeeded" ? "success" : "danger";
+                    break;
+                default:
+                    Kind = Status.Length > 0 ? Status : "알림";
+                    Tone = Status == "예약" ? "accent" : "warning";
+                    break;
+            }
         }
 
         public string Time { get; }
@@ -202,14 +365,161 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Workflow { get; }
 
-        public int RunId { get; }
+        public string RunId { get; }
 
         public string Kind { get; }
+
+        public string Tone { get; }
 
         public string Node { get; }
 
         public string Status { get; }
 
         public string Message { get; }
+    }
+
+    public enum CommKind
+    {
+        Write,
+        HostWrite,
+        Connect,
+        Disconnect,
+        Notice,
+    }
+
+    /// <summary>통신 기록 한 줄.</summary>
+    public sealed class CommRow
+    {
+        private CommRow(string deviceName, CommKind kind, DateTimeOffset timestamp)
+        {
+            DeviceName = deviceName;
+            Kind = kind;
+            Timestamp = timestamp;
+        }
+
+        public string DeviceName { get; }
+
+        public CommKind Kind { get; }
+
+        public DateTimeOffset Timestamp { get; }
+
+        public string Time => Timestamp.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+
+        public string KindText => Kind switch
+        {
+            CommKind.Write => "쓰기",
+            CommKind.HostWrite => "내부 쓰기",
+            CommKind.Connect => "연결",
+            CommKind.Disconnect => "끊김",
+            _ => "알림",
+        };
+
+        public string Address { get; private set; } = "-";
+
+        public string Tags { get; private set; } = "-";
+
+        public string Size { get; private set; } = "-";
+
+        public string Preview { get; private set; } = "-";
+
+        /// <summary>쓰기 기록이면 시뮬레이터가 알린 쓰기 원본.</summary>
+        public McDeviceWrittenEventArgs? Write { get; private set; }
+
+        public string SearchText { get; private set; } = string.Empty;
+
+        public static CommRow ForWrite(string deviceName, McDeviceWrittenEventArgs e, IEnumerable<string> blocks)
+        {
+            var row = new CommRow(deviceName, e.Source == McWriteSource.Client ? CommKind.Write : CommKind.HostWrite, e.Timestamp)
+            {
+                Write = e,
+                Address = DeviceAddress.Format(e.Device, e.StartNumber),
+                Size = "×" + e.Count.ToString(CultureInfo.InvariantCulture) + (e.Unit == McAccessUnit.Bit ? "점" : string.Empty),
+            };
+            var names = blocks.ToList();
+            row.Tags = names.Count == 0 ? "-" : string.Join(", ", names);
+            row.Preview = e.Unit == McAccessUnit.Word
+                ? string.Join(" ", e.Words.Take(16).Select(w => w.ToString("X4", CultureInfo.InvariantCulture))) + (e.Words.Count > 16 ? " …" : string.Empty)
+                : string.Concat(e.Bits.Take(64).Select(b => b ? '1' : '0')) + (e.Bits.Count > 64 ? " …" : string.Empty);
+            row.Index();
+            return row;
+        }
+
+        public static CommRow ForConnection(string deviceName, bool connected, McClientConnectionEventArgs e)
+        {
+            var row = new CommRow(deviceName, connected ? CommKind.Connect : CommKind.Disconnect, e.Timestamp)
+            {
+                Address = e.RemoteEndPoint?.ToString() ?? "-",
+                Tags = "#" + e.ConnectionId.ToString(CultureInfo.InvariantCulture),
+            };
+            row.Index();
+            return row;
+        }
+
+        public static CommRow ForNotice(string deviceName, string message)
+        {
+            var row = new CommRow(deviceName, CommKind.Notice, DateTimeOffset.Now) { Preview = message };
+            row.Index();
+            return row;
+        }
+
+        public string ToCsv() =>
+            string.Join(",", new[] { Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), DeviceName, KindText, Address, Tags, Size, Preview }
+                .Select(v => "\"" + v.Replace("\"", "\"\"") + "\""));
+
+        private void Index() => SearchText = string.Join(" ", DeviceName, KindText, Address, Tags, Preview).ToUpperInvariant();
+    }
+
+    /// <summary>패킷 상세의 항목 한 줄. Tone은 원본 HEX에 칠한 색 번호(0~3)다.</summary>
+    public sealed class ParseRow
+    {
+        public ParseRow(DecodedItem item, int tone)
+        {
+            Item = item.Item.Name;
+            Block = item.Block.Name;
+            Address = item.Address;
+            Type = item.Type;
+            Value = item.ValueText;
+            Tone = tone;
+        }
+
+        public string Item { get; }
+
+        public string Block { get; }
+
+        public string Address { get; }
+
+        public string Type { get; }
+
+        public string Value { get; }
+
+        public int Tone { get; }
+    }
+
+    /// <summary>Segoe MDL2 Assets 아이콘 글자.</summary>
+    public static class IconGlyphs
+    {
+        public const string Power = "";
+        public const string Play = "";
+        public const string Pause = "";
+        public const string Clock = "";
+        public const string Success = "";
+        public const string Error = "";
+        public const string Cancel = "";
+        public const string Edit = "";
+        public const string Branch = "";
+        public const string Stopwatch = "";
+        public const string Message = "";
+        public const string Node = "";
+        public const string Chip = "";
+
+        public static string OfNodeType(string? typeId) => typeId switch
+        {
+            "plc.write" => Edit,
+            "plc.check" => Branch,
+            "plc.wait" => Clock,
+            "delay" => Stopwatch,
+            "log" => Message,
+            _ => Node,
+        };
     }
 }

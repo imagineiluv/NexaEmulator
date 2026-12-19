@@ -348,8 +348,8 @@ namespace NexaEmulator.Workflows
                 var row = 0;
                 foreach (var node in column)
                 {
-                    node.X = 30 + column.Key * 230;
-                    node.Y = 30 + row * 120;
+                    node.X = 40 + column.Key * 300;
+                    node.Y = 40 + row * 150;
                     row++;
                 }
             }

@@ -68,6 +68,7 @@
     <Compile Include="Tags\PlcBlock.cs" />
     <Compile Include="Tags\PlcMapReader.cs" />
     <Compile Include="Tags\TagCatalog.cs" />
+    <Compile Include="Tags\WriteDecoder.cs" />
     <Compile Include="Workflows\Condition.cs" />
     <Compile Include="Workflows\EmulatorNodes.cs" />
     <Compile Include="Workflows\RunEvent.cs" />

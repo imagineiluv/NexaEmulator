@@ -84,6 +84,11 @@ namespace NexaEmulator.Tags
         /// <summary>블록 머리에서 이 항목이 끝나는 곳(워드 장치면 워드, 비트 장치면 점, 끝은 포함하지 않는다).</summary>
         public int End => IsWordBit ? (FirstBit + Points + 15) / 16 : Offset + Points;
 
+        /// <summary>화면에 보일 표현. 예: I, A×10, EXP×2, I (×0.1).</summary>
+        public string RepresentationText =>
+            Representation + (Points > 1 ? "×" + Points.ToString(CultureInfo.InvariantCulture) : string.Empty) +
+            (Multiplier != 1 ? " (×" + Multiplier.ToString(CultureInfo.InvariantCulture) + ")" : string.Empty);
+
         public override string ToString() => Name;
     }
 
@@ -122,6 +127,15 @@ namespace NexaEmulator.Tags
 
         public PlcItem? FindItem(string name) =>
             Items.FirstOrDefault(i => string.Equals(i.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>항목의 첫 주소. 워드 장치의 비트 항목은 MELSEC 표기(W1A0.A)다. MAP의 Offset은 10진 "워드:비트"다.</summary>
+        public string ItemAddress(PlcItem item)
+        {
+            if (item is null) throw new ArgumentNullException(nameof(item));
+            return item.IsWordBit
+                ? DeviceAddress.Format(Device, HeadDevice + item.FirstBit / 16) + "." + (item.FirstBit % 16).ToString("X", CultureInfo.InvariantCulture)
+                : DeviceAddress.Format(Device, HeadDevice + item.Offset);
+        }
 
         /// <summary>
         /// [<paramref name="start"/>, <paramref name="start"/>+<paramref name="count"/>) 구간이 이 블록과 겹치는지.

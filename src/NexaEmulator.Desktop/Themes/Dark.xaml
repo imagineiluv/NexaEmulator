@@ -1,0 +1,35 @@
+<!-- 어두운 화면 색. Light.xaml과 같은 키를 쓴다. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="Nx.Window" Color="#111318" />
+  <SolidColorBrush x:Key="Nx.Surface" Color="#1A1D24" />
+  <SolidColorBrush x:Key="Nx.SurfaceAlt" Color="#20242C" />
+  <SolidColorBrush x:Key="Nx.Hover" Color="#272C36" />
+  <SolidColorBrush x:Key="Nx.Border" Color="#2C323D" />
+  <SolidColorBrush x:Key="Nx.BorderStrong" Color="#3B4350" />
+  <SolidColorBrush x:Key="Nx.Text" Color="#E6E9EF" />
+  <SolidColorBrush x:Key="Nx.TextMuted" Color="#A3ACBA" />
+  <SolidColorBrush x:Key="Nx.TextSubtle" Color="#7D8797" />
+  <SolidColorBrush x:Key="Nx.Accent" Color="#3B82F6" />
+  <SolidColorBrush x:Key="Nx.AccentHover" Color="#60A5FA" />
+  <SolidColorBrush x:Key="Nx.AccentSoft" Color="#1C2A44" />
+  <SolidColorBrush x:Key="Nx.AccentText" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Nx.Success" Color="#34C76F" />
+  <SolidColorBrush x:Key="Nx.SuccessSoft" Color="#16301F" />
+  <SolidColorBrush x:Key="Nx.Danger" Color="#F05252" />
+  <SolidColorBrush x:Key="Nx.DangerSoft" Color="#3A1D1F" />
+  <SolidColorBrush x:Key="Nx.Warning" Color="#F5A524" />
+  <SolidColorBrush x:Key="Nx.WarningSoft" Color="#3A2C12" />
+  <SolidColorBrush x:Key="Nx.Purple" Color="#A78BFA" />
+  <SolidColorBrush x:Key="Nx.PurpleSoft" Color="#2A2342" />
+  <SolidColorBrush x:Key="Nx.Canvas" Color="#15181E" />
+  <SolidColorBrush x:Key="Nx.CanvasDot" Color="#2B313B" />
+  <SolidColorBrush x:Key="Nx.Edge" Color="#5C6676" />
+  <Color x:Key="Nx.ShadowColor">#000000</Color>
+
+  <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#20242C" />
+  <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#1A1D24" />
+  <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#E6E9EF" />
+  <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#E6E9EF" />
+  <SolidColorBrush x:Key="{x:Static SystemColors.GrayTextBrushKey}" Color="#7D8797" />
+</ResourceDictionary>

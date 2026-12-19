@@ -9,7 +9,11 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NexaFramework.Workflow.Definitions;
@@ -21,6 +25,7 @@ using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
 using Condition = NexaEmulator.Workflows.Condition;
+using Path = System.IO.Path;
 
 namespace NexaEmulator.Desktop
 {
@@ -28,35 +33,60 @@ namespace NexaEmulator.Desktop
     {
         private const int MaxRunRows = 3000;
         private const int MaxCommRows = 2000;
+        private const int TagTab = 2;
+        private const int CommTab = 3;
+
+        private static readonly string[] ToneKeys = { "Nx.Accent", "Nx.Success", "Nx.Purple", "Nx.Warning" };
+        private static readonly string[] ToneSoftKeys = { "Nx.AccentSoft", "Nx.SuccessSoft", "Nx.PurpleSoft", "Nx.WarningSoft" };
 
         private readonly ObservableCollection<DeviceRow> _devices = new ObservableCollection<DeviceRow>();
         private readonly ObservableCollection<WorkflowRow> _workflowRows = new ObservableCollection<WorkflowRow>();
         private readonly ObservableCollection<RunRow> _runs = new ObservableCollection<RunRow>();
         private readonly ObservableCollection<TagRow> _tags = new ObservableCollection<TagRow>();
-        private readonly ObservableCollection<string> _comm = new ObservableCollection<string>();
+        private readonly ObservableCollection<CommRow> _comm = new ObservableCollection<CommRow>();
+        private readonly List<CommRow> _commPending = new List<CommRow>();
+        private readonly Dictionary<DeviceRuntime, CommStats> _commStats = new Dictionary<DeviceRuntime, CommStats>();
         private readonly ObservableCollection<PropertyRow> _properties = new ObservableCollection<PropertyRow>();
         private readonly DispatcherTimer _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        private readonly ICollectionView _commView;
+        private readonly ICollectionView _tagView;
 
         private string? _settingsPath;
         private EmulatorHost? _host;
         private DeviceRuntime? _device;
         private WorkflowModel? _editing;
         private string? _editingPath;
+        private NodeModel? _shownNode;
+        private DateTimeOffset? _lastEvent;
         private bool _dirty;
         private bool _loading;
         private bool _tagEditing;
+        private bool _commPaused;
         private bool _closed;
 
         public MainWindow()
         {
             InitializeComponent();
 
+            ThemeManager.LoadSaved();
+            _loading = true;
+            (ThemeManager.IsDark ? DarkThemeButton : LightThemeButton).IsChecked = true;
+            _loading = false;
+            ThemeManager.Changed += OnThemeApplied;
+            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+
             DeviceList.ItemsSource = _devices;
             WorkflowList.ItemsSource = _workflowRows;
             RunGrid.ItemsSource = _runs;
             TagGrid.ItemsSource = _tags;
-            CommList.ItemsSource = _comm;
-            PropertyGrid.ItemsSource = _properties;
+            CommGrid.ItemsSource = _comm;
+            PropertyItems.ItemsSource = _properties;
+            NodeTypeList.ItemsSource = EmulatorNodeTypes.All.Select(t => new NodeTypeChoice(t)).ToList();
+
+            _commView = CollectionViewSource.GetDefaultView(_comm);
+            _commView.Filter = CommFilter;
+            _tagView = CollectionViewSource.GetDefaultView(_tags);
+            _tagView.Filter = TagFilter;
 
             TriggerKindBox.ItemsSource = new[]
             {
@@ -66,8 +96,6 @@ namespace NexaEmulator.Desktop
                 new Choice<TriggerKind>(TriggerKind.Interval, "일정 간격마다"),
             };
             TriggerOpBox.ItemsSource = Condition.Operators.Select(o => new Choice<string>(o, Condition.Describe(o))).ToList();
-            NodeTypeBox.ItemsSource = EmulatorNodeTypes.All;
-            NodeTypeBox.SelectedIndex = 0;
             NodeJoinBox.ItemsSource = new[]
             {
                 new Choice<WorkflowJoinPolicy>(WorkflowJoinPolicy.All, "모두 기다림"),
@@ -77,8 +105,15 @@ namespace NexaEmulator.Desktop
 
             FlowCanvas.SelectionChanged += (s, id) => ShowSelectedNode();
             FlowCanvas.NodeMoved += (s, e) => MarkDirty();
+            FlowCanvas.ZoomChanged += (s, e) => ZoomText.Text = (FlowCanvas.Zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
+            FlowCanvas.KeyDown += OnCanvasKeyDown;
             TriggerTagBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => FillTriggerItems()));
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
+            PreviewKeyDown += OnWindowKeyDown;
+
+            ShowEditor(null, null);
+            ShowPacket(null);
+            UpdateStatusBar();
 
             _refresh.Tick += (s, e) => RefreshLive();
             _refresh.Start();
@@ -138,7 +173,8 @@ namespace NexaEmulator.Desktop
         {
             await StopAsync();
             _settingsPath = settingsPath;
-            SettingsPathText.Text = settingsPath ?? "설정 파일 없음 — [설정 열기]로 emulator.json을 고른다";
+            SettingsPathText.Text = settingsPath is null ? "설정 파일 없음 — 설정 열기로 emulator.json을 고른다" : Path.GetFileName(settingsPath);
+            SettingsChip.ToolTip = settingsPath;
             if (settingsPath is null) return;
 
             EmulatorSettings settings;
@@ -165,19 +201,21 @@ namespace NexaEmulator.Desktop
 
             foreach (var runtime in _host.Devices)
             {
+                _commStats[runtime] = new CommStats();
                 if (runtime.Device is PlcDevice device)
                 {
                     device.Written += (s, e) => OnWritten(runtime, e);
-                    device.ClientConnected += (s, e) => AddComm(runtime.Name, "클라이언트 연결 #" + e.ConnectionId + " " + e.RemoteEndPoint, false);
-                    device.ClientDisconnected += (s, e) => AddComm(runtime.Name, "클라이언트 끊김 #" + e.ConnectionId + " " + e.RemoteEndPoint, false);
+                    device.ClientConnected += (s, e) => AddComm(runtime, CommRow.ForConnection(runtime.Name, true, e));
+                    device.ClientDisconnected += (s, e) => AddComm(runtime, CommRow.ForConnection(runtime.Name, false, e));
                 }
 
                 _devices.Add(new DeviceRow(runtime));
             }
 
             var failed = _host.Devices.Count(d => d.Error != null);
-            SetStatus(_host.Devices.Count + "개 장치 시작" + (failed > 0 ? ", " + failed + "개 실패(장치 목록에 이유)" : string.Empty));
+            SetStatus(_host.Devices.Count + "개 장치 시작" + (failed > 0 ? ", " + failed + "개 실패(장치 카드에 이유)" : string.Empty));
             if (_devices.Count > 0) DeviceList.SelectedIndex = 0;
+            UpdateStatusBar();
         }
 
         private async Task StopAsync()
@@ -186,6 +224,7 @@ namespace NexaEmulator.Desktop
             _workflowRows.Clear();
             _tags.Clear();
             _devices.Clear();
+            _commStats.Clear();
             _device = null;
             var host = _host;
             _host = null;
@@ -201,9 +240,11 @@ namespace NexaEmulator.Desktop
             }
 
             e.Cancel = true;
+            CommitPendingEdits();
             if (!ConfirmDiscard()) return;
             _dirty = false;
             _refresh.Stop();
+            ThemeManager.Changed -= OnThemeApplied;
             await StopAsync();
             _closed = true;
             Close();
@@ -211,6 +252,7 @@ namespace NexaEmulator.Desktop
 
         private async void OnOpenSettings(object sender, RoutedEventArgs e)
         {
+            CommitPendingEdits();
             if (!ConfirmDiscard()) return;
             var dialog = new OpenFileDialog { Filter = "에뮬레이터 설정 (*.json)|*.json|모든 파일 (*.*)|*.*", Title = "emulator.json 고르기" };
             if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
@@ -221,6 +263,7 @@ namespace NexaEmulator.Desktop
 
         private async void OnRestart(object sender, RoutedEventArgs e)
         {
+            CommitPendingEdits();
             if (!ConfirmDiscard()) return;
             _dirty = false;
             await StartAsync(_settingsPath);
@@ -228,12 +271,37 @@ namespace NexaEmulator.Desktop
 
         private void SetStatus(string text) => StatusText.Text = DateTime.Now.ToString("HH:mm:ss ", CultureInfo.InvariantCulture) + text;
 
+        private void OnWindowKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control && _editing != null)
+            {
+                SaveEditing();
+                e.Handled = true;
+            }
+        }
+
+        // ───────────────────────── 테마 ─────────────────────────
+
+        private void OnThemeChecked(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            ThemeManager.Apply(sender == DarkThemeButton);
+        }
+
+        private void OnThemeApplied(object? sender, EventArgs e)
+        {
+            FlowCanvas.Redraw();
+            ShowPacket(CommGrid.SelectedItem as CommRow);
+            UpdateStatusBar();
+        }
+
         // ───────────────────────── 장치 ─────────────────────────
 
         private void OnDeviceSelected(object sender, SelectionChangedEventArgs e)
         {
             var row = DeviceList.SelectedItem as DeviceRow;
             if (row?.Runtime == _device) return;
+            CommitPendingEdits();
             if (!ConfirmDiscard())
             {
                 _loading = true;
@@ -247,30 +315,65 @@ namespace NexaEmulator.Desktop
             ShowEditor(null, null);
             ShowWorkflows();
             ShowTags();
-            UpdateSuspendButton();
+            UpdateCommSummary();
+            UpdateStatusBar();
         }
 
         private void OnSuspendResume(object sender, RoutedEventArgs e)
         {
-            var device = _device?.Device;
-            if (device is null) return;
+            if (!((sender as FrameworkElement)?.DataContext is DeviceRow row) || !(row.Runtime.Device is PlcDevice device)) return;
             if (device.IsListening) device.Suspend();
             else device.Resume();
-            UpdateSuspendButton();
-            AddComm(device.Name, device.IsListening ? "다시 받기 시작" : "연결을 끊고 새 접속을 막음", false);
-        }
-
-        private void UpdateSuspendButton()
-        {
-            var device = _device?.Device;
-            SuspendButton.IsEnabled = device != null;
-            SuspendButton.Content = device is null || device.IsListening ? "연결 끊기" : "다시 받기";
+            row.Refresh();
+            UpdateStatusBar();
+            AddComm(row.Runtime, CommRow.ForNotice(device.Name, device.IsListening ? "다시 받기 시작" : "연결을 끊고 새 접속을 막음"));
         }
 
         private void RefreshLive()
         {
             foreach (var row in _devices) row.Refresh();
-            if (!_tagEditing && Tabs.SelectedIndex == 2) RefreshTagValues();
+            if (!_tagEditing && Tabs.SelectedIndex == TagTab) RefreshTagValues();
+            if (Tabs.SelectedIndex == CommTab) UpdateCommSummary();
+            UpdateStatusBar();
+        }
+
+        private void UpdateStatusBar()
+        {
+            var runtime = _device;
+            var device = runtime?.Device;
+            string dotKey;
+            if (runtime is null)
+            {
+                dotKey = "Nx.TextSubtle";
+                DeviceSummaryText.Text = _host is null ? "장치 없음" : "장치를 고른다";
+            }
+            else if (device is null)
+            {
+                dotKey = "Nx.Danger";
+                DeviceSummaryText.Text = runtime.Name + " 시작하지 못했다";
+            }
+            else
+            {
+                dotKey = device.IsListening ? "Nx.Success" : "Nx.Warning";
+                var endpoint = device.LocalEndPoint;
+                var running = runtime.Engine?.Workflows.Count(w => w.IsRunning) ?? 0;
+                DeviceSummaryText.Text = runtime.Name + (device.IsListening ? " 받는 중" : " 끊음") +
+                                         (endpoint is null ? string.Empty : " (" + endpoint.Address + ":" + endpoint.Port + ")") +
+                                         " · 클라이언트 연결 " + device.ConnectedClientCount + " · 실행 중 워크플로우 " + running;
+            }
+
+            StatusDot.SetResourceReference(Shape.FillProperty, dotKey);
+            LastEventText.Text = _lastEvent is DateTimeOffset at ? "마지막 이벤트 " + at.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) : string.Empty;
+        }
+
+        private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (e.OriginalSource != Tabs || WorkflowSidePanel is null) return;
+            var comm = Tabs.SelectedIndex == CommTab;
+            WorkflowSidePanel.Visibility = comm ? Visibility.Collapsed : Visibility.Visible;
+            CommSidePanel.Visibility = comm ? Visibility.Visible : Visibility.Collapsed;
+            if (Tabs.SelectedIndex == TagTab) RefreshTagValues();
+            if (comm) UpdateCommSummary();
         }
 
         // ───────────────────────── 워크플로우 목록 ─────────────────────────
@@ -283,6 +386,7 @@ namespace NexaEmulator.Desktop
             {
                 _workflowRows.Clear();
                 var engine = _device?.Engine;
+                WorkflowEmptyText.Visibility = engine != null && engine.Workflows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (engine is null) return;
                 foreach (var entry in engine.Workflows) _workflowRows.Add(new WorkflowRow(entry));
                 WorkflowList.SelectedItem = _workflowRows.FirstOrDefault(r => PathEquals(r.Entry.FilePath, selectedPath));
@@ -298,6 +402,7 @@ namespace NexaEmulator.Desktop
             if (_loading) return;
             var row = WorkflowList.SelectedItem as WorkflowRow;
             if (row is null || PathEquals(row.Entry.FilePath, _editingPath)) return;
+            CommitPendingEdits();
             if (!ConfirmDiscard())
             {
                 _loading = true;
@@ -309,6 +414,7 @@ namespace NexaEmulator.Desktop
             try
             {
                 ShowEditor(WorkflowModel.Load(row.Entry.FilePath), row.Entry.FilePath);
+                if (Tabs.SelectedIndex != 0) Tabs.SelectedIndex = 0;
             }
             catch (Exception ex)
             {
@@ -320,6 +426,7 @@ namespace NexaEmulator.Desktop
         private void OnNewWorkflow(object sender, RoutedEventArgs e)
         {
             var engine = _device?.Engine;
+            CommitPendingEdits();
             if (engine is null || !ConfirmDiscard()) return;
             Directory.CreateDirectory(engine.Folder);
             var number = 1;
@@ -338,11 +445,13 @@ namespace NexaEmulator.Desktop
             _editingPath = path;
             engine.Reload();
             ShowEditor(WorkflowModel.Load(path), path);
+            Tabs.SelectedIndex = 0;
             SetStatus("새 워크플로우: " + path);
         }
 
         private void OnReloadWorkflows(object sender, RoutedEventArgs e)
         {
+            CommitPendingEdits();
             if (!ConfirmDiscard()) return;
             _dirty = false;
             var path = _editingPath;
@@ -363,23 +472,45 @@ namespace NexaEmulator.Desktop
             _loading = true;
             try
             {
-                EditorPanel.IsEnabled = model != null;
+                var open = model != null;
+                foreach (var element in new UIElement[] { WorkflowNameBox, CheckButton, SaveButton, RunButton, InspectorPanel, CanvasToolbar })
+                    element.IsEnabled = open;
+                CanvasToolbar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                EmptyEditorText.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
                 FlowCanvas.Model = model;
                 WorkflowNameBox.Text = model?.Name ?? string.Empty;
                 FillTriggerTags();
                 ShowTrigger();
+                ShowWorkflowInfo();
                 ShowSelectedNode();
             }
             finally
             {
                 _loading = false;
             }
+
+            if (model != null)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                {
+                    FlowCanvas.FitToViewport(1.0, 0.8);
+                    CanvasScroll.ScrollToHome();
+                }));
+            }
+        }
+
+        private void ShowWorkflowInfo()
+        {
+            WorkflowInfoText.Text = _editing is null || _editingPath is null
+                ? string.Empty
+                : _editing.Trigger.Describe() + " · " + Path.GetFileName(_editingPath) + (_dirty ? " · 저장 안 함" : string.Empty);
         }
 
         private void MarkDirty()
         {
             if (_editing is null || _loading) return;
             _dirty = true;
+            ShowWorkflowInfo();
             SetStatus("저장 안 한 변경: " + _editing.Name);
         }
 
@@ -408,6 +539,7 @@ namespace NexaEmulator.Desktop
             }
 
             _dirty = false;
+            ShowWorkflowInfo();
             _device?.Engine?.Reload();
             var (_, errors) = _editing.Compile();
             SetStatus("저장: " + _editingPath + (errors.Count > 0 ? " — 오류 " + errors.Count + "개(실행 안 됨)" : string.Empty));
@@ -417,7 +549,7 @@ namespace NexaEmulator.Desktop
         /// <summary>글 상자에 남아 있는 입력을 모델에 넣는다(포커스를 잃기 전에 저장을 누른 경우).</summary>
         private void CommitPendingEdits()
         {
-            PropertyGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            if (Keyboard.FocusedElement is TextBox box) box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
             ApplyNodeLabel();
             ApplyTrigger();
         }
@@ -441,6 +573,7 @@ namespace NexaEmulator.Desktop
         {
             var engine = _device?.Engine;
             if (engine is null || _editingPath is null) return;
+            CommitPendingEdits();
             if (_dirty)
             {
                 var answer = MessageBox.Show(this, "실행은 저장된 파일로 한다. 먼저 저장할까?", "실행", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
@@ -450,7 +583,6 @@ namespace NexaEmulator.Desktop
 
             var entry = engine.Workflows.FirstOrDefault(w => PathEquals(w.FilePath, _editingPath));
             if (entry is null) return;
-            Tabs.SelectedIndex = 0;
             var summary = await engine.RunAsync(entry, "수동 실행");
             if (summary != null) SetStatus(entry.Name + " 실행 #" + summary.RunId + ": " + summary.Status + (summary.Fault is null ? string.Empty : " — " + summary.Fault));
         }
@@ -468,6 +600,34 @@ namespace NexaEmulator.Desktop
             if (_editing is null || _loading) return;
             _editing.Name = WorkflowNameBox.Text;
             MarkDirty();
+        }
+
+        // ── 캔버스 확대·축소
+
+        private void OnZoomIn(object sender, RoutedEventArgs e) => FlowCanvas.Zoom += 0.1;
+
+        private void OnZoomOut(object sender, RoutedEventArgs e) => FlowCanvas.Zoom -= 0.1;
+
+        private void OnFitCanvas(object sender, RoutedEventArgs e) => FlowCanvas.FitToViewport(1.25);
+
+        private void OnCanvasWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (Keyboard.Modifiers != ModifierKeys.Control) return;
+            FlowCanvas.Zoom += e.Delta > 0 ? 0.1 : -0.1;
+            e.Handled = true;
+        }
+
+        private void OnCanvasScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            if (e.ViewportWidthChange != 0 || e.ViewportHeightChange != 0)
+                FlowCanvas.Viewport = new Size(CanvasScroll.ViewportWidth, CanvasScroll.ViewportHeight);
+        }
+
+        private void OnCanvasKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Delete || _shownNode is null) return;
+            OnDeleteNode(sender, e);
+            e.Handled = true;
         }
 
         // ── 트리거
@@ -525,7 +685,7 @@ namespace NexaEmulator.Desktop
 
         private void ApplyTrigger()
         {
-            if (_editing is null) return;
+            if (_editing is null || _loading) return;
             var trigger = _editing.Trigger.Clone();
             trigger.Kind = (TriggerKindBox.SelectedItem as Choice<TriggerKind>)?.Value ?? TriggerKind.Manual;
             trigger.Tag = Blank(TriggerTagBox.Text);
@@ -555,6 +715,12 @@ namespace NexaEmulator.Desktop
 
         private NodeModel? SelectedNode => FlowCanvas.SelectedNodeId is string id ? _editing?.FindNode(id) : null;
 
+        private string NodeName(string nodeId)
+        {
+            var node = _editing?.FindNode(nodeId);
+            return node is null || string.IsNullOrWhiteSpace(node.Label) ? nodeId : node.Label + " (" + nodeId + ")";
+        }
+
         private void ShowSelectedNode()
         {
             var wasLoading = _loading;
@@ -562,23 +728,34 @@ namespace NexaEmulator.Desktop
             try
             {
                 var node = SelectedNode;
+                _shownNode = node;
+                foreach (var row in _properties) row.PropertyChanged -= OnPropertyRowChanged;
                 _properties.Clear();
+
+                NodeEmptyText.Visibility = node is null ? Visibility.Visible : Visibility.Collapsed;
+                NodeDetails.Visibility = node is null ? Visibility.Collapsed : Visibility.Visible;
                 NodeLabelBox.Text = node?.Label ?? string.Empty;
-                NodeLabelBox.IsEnabled = node != null;
-                NodeJoinBox.IsEnabled = node != null;
                 NodeJoinBox.SelectedItem = node is null ? null : NodeJoinBox.Items.Cast<Choice<WorkflowJoinPolicy>>().FirstOrDefault(c => c.Value == node.JoinPolicy);
-                SelectedNodeText.Text = node is null
-                    ? "노드를 누르면 여기서 고친다. 상자는 끌어서 옮긴다."
-                    : node.Id + " · " + (node.Type?.Description ?? "알 수 없는 노드 형식 " + node.TypeId);
+                ShowNodeHeader();
                 if (node?.Type != null)
                 {
-                    foreach (var property in node.Type.Properties) _properties.Add(new PropertyRow(property, node.GetText(property.Name)));
+                    foreach (var property in node.Type.Properties)
+                    {
+                        var row = new PropertyRow(property, node.GetText(property.Name));
+                        row.PropertyChanged += OnPropertyRowChanged;
+                        _properties.Add(row);
+                    }
                 }
 
+                ShowPorts();
+                EdgeHintText.Text = node is null
+                    ? "캔버스에서 노드를 고르면 그 노드에서 나가는 연결을 만든다."
+                    : NodeName(node.Id) + "에서 나가는 연결을 만든다. 포트에 연결이 없으면 그 갈래는 거기서 끝난다.";
                 EdgePortBox.ItemsSource = node?.OutputPorts ?? (IReadOnlyList<string>)Array.Empty<string>();
                 EdgePortBox.SelectedIndex = node is null ? -1 : 0;
                 EdgeTargetBox.ItemsSource = _editing?.Nodes.Where(n => n != node).Select(n => n.Id).ToList() ?? new List<string>();
                 ShowEdges();
+                if (node != null && InspectorTabs.SelectedIndex == 1) InspectorTabs.SelectedIndex = 0;
             }
             finally
             {
@@ -586,21 +763,44 @@ namespace NexaEmulator.Desktop
             }
         }
 
+        private void ShowNodeHeader()
+        {
+            var node = _shownNode;
+            if (node is null) return;
+            NodeIconText.Text = IconGlyphs.OfNodeType(node.TypeId);
+            NodeTitleText.Text = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label;
+            NodeIdText.Text = node.Id;
+            NodeTypeText.Text = node.Type is null ? "알 수 없는 노드 형식 " + node.TypeId : node.Type.DisplayName + "  (" + node.TypeId + ")";
+            NodeDescriptionText.Text = node.Type?.Description ?? string.Empty;
+        }
+
+        private void ShowPorts()
+        {
+            var node = _shownNode;
+            PortList.ItemsSource = node is null || _editing is null
+                ? new List<PortRow>()
+                : node.OutputPorts.Select(p => new PortRow(p, _editing.Edges.Where(e => e.FromNode == node.Id && e.FromPort == p).Select(e => NodeName(e.ToNode)))).ToList();
+        }
+
         private void ShowEdges()
         {
-            var node = SelectedNode;
+            var node = _shownNode;
             EdgeList.ItemsSource = node is null || _editing is null
                 ? new List<EdgeModel>()
                 : _editing.Edges.Where(e => e.FromNode == node.Id || e.ToNode == node.Id).ToList();
         }
 
-        private void OnAddNode(object sender, RoutedEventArgs e)
+        private void OnShowNodeTypes(object sender, RoutedEventArgs e) => AddNodePopup.IsOpen = true;
+
+        private void OnAddNodeOfType(object sender, RoutedEventArgs e)
         {
-            if (_editing is null || !(NodeTypeBox.SelectedItem is NodeTypeInfo type)) return;
-            var from = SelectedNode;
-            var x = from != null ? from.X + WorkflowCanvas.NodeWidth + 60 : _editing.Nodes.Select(n => n.X + WorkflowCanvas.NodeWidth + 60).DefaultIfEmpty(40).Max();
+            AddNodePopup.IsOpen = false;
+            if (_editing is null || !((sender as FrameworkElement)?.DataContext is NodeTypeChoice choice)) return;
+            var type = choice.Info;
+            var from = _shownNode;
+            var x = from != null ? from.X + WorkflowCanvas.NodeWidth + 70 : _editing.Nodes.Select(n => n.X + WorkflowCanvas.NodeWidth + 70).DefaultIfEmpty(40).Max();
             var y = from?.Y ?? 40;
-            while (_editing.Nodes.Any(n => Math.Abs(n.X - x) < 20 && Math.Abs(n.Y - y) < WorkflowCanvas.NodeHeight)) y += WorkflowCanvas.NodeHeight + 30;
+            while (_editing.Nodes.Any(n => Math.Abs(n.X - x) < 20 && Math.Abs(n.Y - y) < WorkflowCanvas.NodeHeight)) y += WorkflowCanvas.NodeHeight + 40;
             var node = _editing.AddNode(type, x, y);
 
             // 고른 노드에서 비어 있는 첫 출력 포트를 새 노드로 잇는다.
@@ -613,11 +813,12 @@ namespace NexaEmulator.Desktop
             MarkDirty();
             FlowCanvas.Redraw();
             FlowCanvas.Select(node.Id);
+            FlowCanvas.ScrollToNode(node.Id);
         }
 
         private void OnDeleteNode(object sender, RoutedEventArgs e)
         {
-            var node = SelectedNode;
+            var node = _shownNode;
             if (_editing is null || node is null) return;
             _editing.RemoveNode(node.Id);
             MarkDirty();
@@ -632,43 +833,44 @@ namespace NexaEmulator.Desktop
 
         private void ApplyNodeLabel()
         {
-            var node = SelectedNode;
-            if (node is null) return;
+            var node = _shownNode;
+            if (node is null || _loading) return;
             var label = Blank(NodeLabelBox.Text);
             if (label == node.Label) return;
             node.Label = label;
             MarkDirty();
+            ShowNodeHeader();
             FlowCanvas.Redraw();
         }
 
         private void OnNodeJoinChanged(object sender, SelectionChangedEventArgs e)
         {
-            var node = SelectedNode;
+            var node = _shownNode;
             if (_loading || node is null || !(NodeJoinBox.SelectedItem is Choice<WorkflowJoinPolicy> choice) || choice.Value == node.JoinPolicy) return;
             node.JoinPolicy = choice.Value;
             MarkDirty();
         }
 
-        private void OnPropertyEdited(object sender, DataGridCellEditEndingEventArgs e)
+        private void OnPropertyRowChanged(object? sender, PropertyChangedEventArgs e)
         {
-            var node = SelectedNode;
-            if (e.EditAction != DataGridEditAction.Commit || node is null || !(e.Row.Item is PropertyRow row) || !(e.EditingElement is TextBox box)) return;
-            if (box.Text == node.GetText(row.Info.Name)) return;
+            var node = _shownNode;
+            if (_loading || node is null || e.PropertyName != nameof(PropertyRow.Value) || !(sender is PropertyRow row)) return;
+            if (row.Value == node.GetText(row.Info.Name)) return;
             try
             {
-                node.SetText(row.Info, box.Text);
+                node.SetText(row.Info, row.Value);
             }
             catch (FormatException ex)
             {
                 MessageBox.Show(this, ex.Message, row.Info.DisplayName, MessageBoxButton.OK, MessageBoxImage.Warning);
-                box.Text = node.GetText(row.Info.Name);
+                Dispatcher.BeginInvoke(new Action(() => row.Reset(node.GetText(row.Info.Name))));
                 return;
             }
 
             MarkDirty();
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                row.Value = node.GetText(row.Info.Name);
+                row.Reset(node.GetText(row.Info.Name));
                 FlowCanvas.Redraw();
             }));
         }
@@ -677,22 +879,24 @@ namespace NexaEmulator.Desktop
 
         private void OnAddEdge(object sender, RoutedEventArgs e)
         {
-            var node = SelectedNode;
+            var node = _shownNode;
             if (_editing is null || node is null || !(EdgePortBox.SelectedItem is string port) || !(EdgeTargetBox.SelectedItem is string target)) return;
             if (_editing.Edges.Any(ed => ed.FromNode == node.Id && ed.FromPort == port && ed.ToNode == target)) return;
             _editing.Edges.Add(new EdgeModel(_editing.NewEdgeId(), node.Id, port, target));
             MarkDirty();
             FlowCanvas.Redraw();
             ShowEdges();
+            ShowPorts();
         }
 
         private void OnDeleteEdge(object sender, RoutedEventArgs e)
         {
-            if (_editing is null || !(EdgeList.SelectedItem is EdgeModel edge)) return;
+            if (_editing is null || !((sender as FrameworkElement)?.DataContext is EdgeModel edge)) return;
             _editing.Edges.Remove(edge);
             MarkDirty();
             FlowCanvas.Redraw();
             ShowEdges();
+            ShowPorts();
         }
 
         // ───────────────────────── 진행 ─────────────────────────
@@ -701,12 +905,14 @@ namespace NexaEmulator.Desktop
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                _lastEvent = e.Timestamp;
                 var engine = sender as WorkflowEngine;
                 var interval = engine?.Workflows.FirstOrDefault(w => w.Id == e.WorkflowId)?.Trigger.Kind == TriggerKind.Interval;
                 if (!(interval && HideIntervalRunsBox.IsChecked == true))
                 {
                     _runs.Insert(0, new RunRow(e));
                     while (_runs.Count > MaxRunRows) _runs.RemoveAt(_runs.Count - 1);
+                    RunCountText.Text = _runs.Count + "줄";
                 }
 
                 if (engine == null || engine != _device?.Engine) return;
@@ -722,16 +928,13 @@ namespace NexaEmulator.Desktop
             switch (e.Kind)
             {
                 case RunEventKind.RunStarted:
-                    row.State = "실행 중 #" + e.RunId + " (" + e.Message + ")";
-                    row.StateBrush = Brushes.RoyalBlue;
-                    break;
-                case RunEventKind.NodeStarted:
-                    row.State = "실행 중 #" + e.RunId + " → " + e.NodeId;
+                    row.Started(e.RunId);
                     break;
                 case RunEventKind.RunFinished:
-                    var ok = e.Status == WorkflowRunStatusText.Succeeded;
-                    row.State = e.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + (ok ? "성공" : e.Status + " " + e.Message);
-                    row.StateBrush = ok ? Brushes.ForestGreen : Brushes.DarkRed;
+                    row.Finished(e.Status == WorkflowRunStatusText.Succeeded, e.Timestamp, e.Status ?? string.Empty);
+                    break;
+                case RunEventKind.Notice when e.Status == "예약":
+                    row.Queued();
                     break;
             }
         }
@@ -744,11 +947,11 @@ namespace NexaEmulator.Desktop
                     FlowCanvas.ClearStates();
                     break;
                 case RunEventKind.NodeStarted when e.NodeId != null:
-                    FlowCanvas.SetNodeState(e.NodeId, NodeVisualState.Running);
+                    FlowCanvas.SetNodeState(e.NodeId, NodeVisualState.Running, null, e.Timestamp);
                     break;
                 case RunEventKind.NodeFinished when e.NodeId != null:
                     var failed = e.Status == "실패" || e.Status == "취소";
-                    FlowCanvas.SetNodeState(e.NodeId, failed ? NodeVisualState.Failed : NodeVisualState.Succeeded, failed ? e.Status : e.Status == "out" ? null : e.Status);
+                    FlowCanvas.SetNodeState(e.NodeId, failed ? NodeVisualState.Failed : NodeVisualState.Succeeded, failed ? null : e.Status, e.Timestamp);
                     break;
             }
         }
@@ -756,6 +959,7 @@ namespace NexaEmulator.Desktop
         private void OnClearRuns(object sender, RoutedEventArgs e)
         {
             _runs.Clear();
+            RunCountText.Text = string.Empty;
             FlowCanvas.ClearStates();
         }
 
@@ -767,7 +971,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             if (device is null)
             {
-                TagWarningsBox.Text = _device?.Error ?? string.Empty;
+                ShowTagWarnings(_device?.Error ?? string.Empty, _device?.Error != null);
                 return;
             }
 
@@ -777,10 +981,19 @@ namespace NexaEmulator.Desktop
                 foreach (var item in block.Items) _tags.Add(new TagRow(block, item, ioTags));
             }
 
-            TagWarningsBox.Text = device.Catalog.Warnings.Count == 0
-                ? "MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그. 경고 없음."
-                : string.Join(Environment.NewLine, device.Catalog.Warnings);
+            if (device.Catalog.Warnings.Count == 0)
+                ShowTagWarnings("MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그. 경고 없음.", false);
+            else
+                ShowTagWarnings("경고 " + device.Catalog.Warnings.Count + "개" + Environment.NewLine + string.Join(Environment.NewLine, device.Catalog.Warnings), true);
             RefreshTagValues();
+        }
+
+        private void ShowTagWarnings(string text, bool warning)
+        {
+            TagWarningsBox.Text = text;
+            TagWarningsIcon.Text = warning ? "" : "";
+            TagWarningsIcon.SetResourceReference(TextBlock.ForegroundProperty, warning ? "Nx.Warning" : "Nx.TextMuted");
+            TagWarningsBox.SetResourceReference(ForegroundProperty, warning ? "Nx.Warning" : "Nx.TextMuted");
         }
 
         private void RefreshTagValues()
@@ -818,32 +1031,258 @@ namespace NexaEmulator.Desktop
             Dispatcher.BeginInvoke(new Action(RefreshTagValues));
         }
 
+        private bool TagFilter(object item)
+        {
+            var text = TagSearchBox?.Text.Trim();
+            if (string.IsNullOrEmpty(text) || !(item is TagRow row)) return true;
+            return Contains(row.IoNames, text!) || Contains(row.BlockName, text!) || Contains(row.ItemName, text!) || Contains(row.Address, text!);
+        }
+
+        private static bool Contains(string value, string text) => value.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private void OnTagSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            TagSearchHint.Visibility = TagSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _tagView?.Refresh();
+        }
+
         // ───────────────────────── 통신 ─────────────────────────
 
         private void OnWritten(DeviceRuntime runtime, McDeviceWrittenEventArgs e)
         {
             var device = runtime.Device!;
             var blocks = device.Catalog.Blocks.Where(b => b.Overlaps(e.Device, e.StartNumber, e.Count)).Select(b => b.Name).ToList();
-            var values = e.Unit == McAccessUnit.Word
-                ? string.Join(" ", e.Words.Take(16).Select(w => w.ToString("X4", CultureInfo.InvariantCulture))) + (e.Words.Count > 16 ? " …" : string.Empty)
-                : string.Concat(e.Bits.Take(64).Select(b => b ? '1' : '0')) + (e.Bits.Count > 64 ? " …" : string.Empty);
-            var text = (e.Source == McWriteSource.Client ? "클라이언트 쓰기 " : "에뮬레이터 쓰기 ") + DeviceAddress.Format(e.Device, e.StartNumber) +
-                       " ×" + e.Count + (blocks.Count > 0 ? " [" + string.Join(", ", blocks) + "]" : string.Empty) + "  " + values;
-            AddComm(runtime.Name, text, e.Source == McWriteSource.Host);
+            AddComm(runtime, CommRow.ForWrite(runtime.Name, e, blocks));
         }
 
-        private void AddComm(string device, string text, bool hostWrite)
+        private void AddComm(DeviceRuntime runtime, CommRow row)
         {
-            var line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [" + device + "] " + text;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (hostWrite && ShowHostWritesBox.IsChecked != true) return;
-                _comm.Insert(0, line);
-                while (_comm.Count > MaxCommRows) _comm.RemoveAt(_comm.Count - 1);
+                if (_closed) return;
+                if (_commStats.TryGetValue(runtime, out var stats))
+                {
+                    if (row.Kind == CommKind.Write) stats.ClientWrites++;
+                    if (row.Kind == CommKind.Connect) stats.Connects++;
+                }
+
+                _lastEvent = row.Timestamp;
+                if (_commPaused)
+                {
+                    _commPending.Add(row);
+                    if (_commPending.Count > MaxCommRows) _commPending.RemoveAt(0);
+                    UpdatePauseButton();
+                    return;
+                }
+
+                InsertComm(row);
             }));
         }
 
-        private void OnClearComm(object sender, RoutedEventArgs e) => _comm.Clear();
+        private void InsertComm(CommRow row)
+        {
+            _comm.Insert(0, row);
+            while (_comm.Count > MaxCommRows) _comm.RemoveAt(_comm.Count - 1);
+        }
+
+        private bool CommFilter(object item)
+        {
+            if (!(item is CommRow row)) return false;
+            if (row.Kind == CommKind.HostWrite && ShowHostWritesBox.IsChecked != true) return false;
+            if (CommWriteChip.IsChecked == true && row.Kind != CommKind.Write && row.Kind != CommKind.HostWrite) return false;
+            if (CommConnectChip.IsChecked == true && row.Kind != CommKind.Connect) return false;
+            if (CommDisconnectChip.IsChecked == true && row.Kind != CommKind.Disconnect) return false;
+            var text = CommSearchBox.Text.Trim().ToUpperInvariant();
+            if (text.Length == 0) return true;
+            return row.SearchText.Contains(text) || row.SearchText.Replace(" ", string.Empty).Contains(text.Replace(" ", string.Empty));
+        }
+
+        private void OnCommFilterChanged(object sender, RoutedEventArgs e)
+        {
+            if (_commView is null) return;
+            CommSearchHint.Visibility = CommSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _commView.Refresh();
+        }
+
+        private void OnPauseComm(object sender, RoutedEventArgs e)
+        {
+            _commPaused = !_commPaused;
+            if (!_commPaused)
+            {
+                foreach (var row in _commPending) InsertComm(row);
+                _commPending.Clear();
+            }
+
+            UpdatePauseButton();
+        }
+
+        private void UpdatePauseButton()
+        {
+            PauseCommIcon.Text = _commPaused ? IconGlyphs.Play : IconGlyphs.Pause;
+            PauseCommText.Text = _commPaused ? "다시 보기" + (_commPending.Count > 0 ? " (" + _commPending.Count + "줄 대기)" : string.Empty) : "일시정지";
+        }
+
+        private void OnExportComm(object sender, RoutedEventArgs e)
+        {
+            var dialog = new SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "comm-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv",
+                Title = "통신 기록 내보내기",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            var rows = _commView.Cast<CommRow>().Reverse().ToList();
+            try
+            {
+                var text = new StringBuilder();
+                text.AppendLine("\"시각\",\"장치\",\"구분\",\"주소\",\"태그\",\"크기\",\"데이터\"");
+                foreach (var row in rows) text.AppendLine(row.ToCsv());
+                File.WriteAllText(dialog.FileName, text.ToString(), new UTF8Encoding(true));
+                SetStatus("통신 기록 " + rows.Count + "줄 저장: " + dialog.FileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "내보내지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void OnClearComm(object sender, RoutedEventArgs e)
+        {
+            _comm.Clear();
+            _commPending.Clear();
+            UpdatePauseButton();
+            ShowPacket(null);
+        }
+
+        private void UpdateCommSummary()
+        {
+            var runtime = _device;
+            var device = runtime?.Device;
+            var stats = runtime != null && _commStats.TryGetValue(runtime, out var s) ? s : null;
+            ReadRequestsText.Text = device is null ? "-" : ((long)device.Memory.ReadWordRequests + device.Memory.ReadBitRequests).ToString("N0", CultureInfo.InvariantCulture);
+            ClientWritesText.Text = stats is null ? "-" : stats.ClientWrites.ToString("N0", CultureInfo.InvariantCulture);
+            ConnectionsText.Text = device is null ? "-" : device.ConnectedClientCount.ToString(CultureInfo.InvariantCulture);
+            ReconnectsText.Text = stats is null ? "-" : Math.Max(0, stats.Connects - 1).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void OnCommSelected(object sender, SelectionChangedEventArgs e) => ShowPacket(CommGrid.SelectedItem as CommRow);
+
+        /// <summary>패킷 상세: 쓴 값의 원본 HEX/ASCII와 MAP 항목별 값을 보인다. 항목마다 같은 색을 칠한다.</summary>
+        private void ShowPacket(CommRow? row)
+        {
+            HexText.Inlines.Clear();
+            ParseGrid.ItemsSource = null;
+            PacketChip.Visibility = Visibility.Collapsed;
+            var muted = Res("Nx.TextMuted");
+            if (row is null)
+            {
+                HexText.Inlines.Add(new Run("위 표에서 줄을 고르면 쓴 값을 보인다.") { Foreground = muted, FontFamily = FontFamily });
+                return;
+            }
+
+            var write = row.Write;
+            if (write is null)
+            {
+                HexText.Inlines.Add(new Run(row.Time + "  " + row.DeviceName + "  " + row.KindText) { Foreground = Res("Nx.Text") });
+                HexText.Inlines.Add(new LineBreak());
+                HexText.Inlines.Add(new Run(row.Kind == CommKind.Notice ? row.Preview : "클라이언트 " + row.Tags + "  " + row.Address) { Foreground = muted });
+                return;
+            }
+
+            var catalog = _host?.Devices.FirstOrDefault(d => d.Name == row.DeviceName)?.Device?.Catalog;
+            var words = write.Unit == McAccessUnit.Word ? write.Words : null;
+            var bits = write.Unit == McAccessUnit.Bit ? write.Bits : null;
+            var decoded = catalog is null ? new List<DecodedItem>() : WriteDecoder.Decode(catalog, write.Device, write.StartNumber, words, bits).ToList();
+            ParseGrid.ItemsSource = decoded.Select((d, i) => new ParseRow(d, i % ToneKeys.Length)).ToList();
+
+            var count = words?.Count ?? bits?.Count ?? 0;
+            var tones = Enumerable.Repeat(-1, count).ToArray();
+            for (var i = 0; i < decoded.Count; i++)
+            {
+                for (var k = decoded[i].DataStart; k < decoded[i].DataStart + decoded[i].DataLength && k < count; k++)
+                    if (tones[k] < 0) tones[k] = i % ToneKeys.Length;
+            }
+
+            var blockNames = decoded.Select(d => d.Block.Name).Distinct().ToList();
+            PacketChipText.Text = DeviceAddress.Format(write.Device, write.StartNumber) + " | " +
+                                  (blockNames.Count == 0 ? "MAP에 없는 주소" : string.Join(", ", blockNames)) +
+                                  " (" + count + (words != null ? " 워드" : " 점") + ")";
+            PacketChip.Visibility = Visibility.Visible;
+
+            if (words != null) RenderWords(write, words, tones);
+            else if (bits != null) RenderBits(write, bits, tones);
+        }
+
+        private void RenderWords(McDeviceWrittenEventArgs write, IReadOnlyList<ushort> words, int[] tones)
+        {
+            const int perLine = 8;
+            var muted = Res("Nx.TextSubtle");
+            var text = Res("Nx.Text");
+            for (var line = 0; line * perLine < words.Count; line++)
+            {
+                if (line > 0) HexText.Inlines.Add(new LineBreak());
+                var first = line * perLine;
+                HexText.Inlines.Add(new Run(DeviceAddress.Format(write.Device, write.StartNumber + first).PadRight(9)) { Foreground = muted });
+                for (var j = 0; j < perLine; j++)
+                {
+                    var index = first + j;
+                    if (index >= words.Count)
+                    {
+                        HexText.Inlines.Add(new Run("     "));
+                        continue;
+                    }
+
+                    HexText.Inlines.Add(new Run(" "));
+                    HexText.Inlines.Add(Colored(words[index].ToString("X4", CultureInfo.InvariantCulture), tones[index], text));
+                }
+
+                HexText.Inlines.Add(new Run("   "));
+                for (var j = 0; j < perLine && first + j < words.Count; j++)
+                {
+                    var word = words[first + j];
+                    HexText.Inlines.Add(Colored(Printable((byte)(word & 0xFF)) + Printable((byte)(word >> 8)), tones[first + j], text));
+                }
+            }
+        }
+
+        private void RenderBits(McDeviceWrittenEventArgs write, IReadOnlyList<bool> bits, int[] tones)
+        {
+            const int perLine = 16;
+            var muted = Res("Nx.TextSubtle");
+            var text = Res("Nx.Text");
+            for (var line = 0; line * perLine < bits.Count; line++)
+            {
+                if (line > 0) HexText.Inlines.Add(new LineBreak());
+                var first = line * perLine;
+                HexText.Inlines.Add(new Run(DeviceAddress.Format(write.Device, write.StartNumber + first).PadRight(9)) { Foreground = muted });
+                for (var j = 0; j < perLine && first + j < bits.Count; j++)
+                {
+                    HexText.Inlines.Add(new Run(j % 4 == 0 ? "  " : " "));
+                    HexText.Inlines.Add(Colored(bits[first + j] ? "1" : "0", tones[first + j], text));
+                }
+            }
+        }
+
+        private Run Colored(string value, int tone, Brush plain)
+        {
+            var run = new Run(value) { Foreground = plain };
+            if (tone < 0) return run;
+            run.Foreground = Res(ToneKeys[tone]);
+            run.Background = Res(ToneSoftKeys[tone]);
+            run.FontWeight = FontWeights.SemiBold;
+            return run;
+        }
+
+        private static string Printable(byte value) => value >= 0x20 && value < 0x7F ? ((char)value).ToString() : ".";
+
+        private Brush Res(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
+
+        private sealed class CommStats
+        {
+            public int ClientWrites { get; set; }
+
+            public int Connects { get; set; }
+        }
 
         private static class WorkflowRunStatusText
         {
