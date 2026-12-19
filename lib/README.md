@@ -4,7 +4,7 @@
 
 | 파일 | 원본 | 버전·커밋 | SHA-256 |
 | --- | --- | --- | --- |
-| `NexaLogic/NexaLogic.Plc.Simulator.dll` | NexaLogic `src/NexaLogic.Plc.Simulator` (netstandard2.0) | 0.2.0, `main` 커밋 `01c1ec8b62c170cf17030b73b2f6789e7b935248`(PR #78 병합) | `86b09a7ed5e9bbc4854be130d27766387736cc4bc8b7145e9e01a301a100755b` |
+| `NexaLogic/NexaLogic.Plc.Simulator.dll` | NexaLogic `src/NexaLogic.Plc.Simulator` (netstandard2.0) | 0.2.0, `main` 커밋 `7872e5e10014800f6585a962ea9d570f42dbb938`(PR #80 병합) | `b8fd6769a58c71571c0e7da5f96cbfe3697abb3d7ca06fc9bc868e9a83e600a7` |
 | `NexaFramework/NexaFramework.Workflow.dll` | NexaFramework `NexaFramework.Workflow` (net48) | 2.0.0-preview.1, 커밋 `48ad2df9bdaf1ff26f48d68352a0e13b617e2802` | `806b2ed869aba0fe1ee67f6c8cdda9d55ce98f2f34cba915d768899b834ea9d0` |
 
 `ProjectFileTests.Lib_dlls_match_the_hashes_in_their_readme`가 이 표의 해시와 파일을 비교한다. DLL을 바꾸면 이 표도 같이 고친다.
@@ -20,6 +20,9 @@
   - 쓰기·접속 알림
   - 바인드 주소
   - 비트 단위 니블 순서(앞 점이 위쪽 4비트)
+- NexaLogic 이슈 #79(PR #80, main에 병합됨)에서 더 넣은 것:
+  - 마스크 쓰기(`WriteWordsMasked`): 워드 안의 일부 비트만 한 잠금 안에서 바꾼다. 클라이언트가 같은 워드에 쓴 값을 덮지 않는다.
+  - 요청 단위 읽기 알림(`Read`): 클라이언트 읽기 요청마다 블록과 돌려준 값을 알린다.
 - 다시 만들기(.NET SDK 8.0.4xx, NexaLogic 작업 폴더에서):
 
   ```
