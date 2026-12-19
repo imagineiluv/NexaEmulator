@@ -1,0 +1,299 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using NexaEmulator.Configuration;
+using NexaEmulator.Runtime;
+using NexaEmulator.Tags;
+using NexaEmulator.Testing;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    public class ExpectationTests
+    {
+        private const string Handshake =
+            "name: LOT 시작\n" +
+            "timeout: 20s\n" +
+            "expectations:\n" +
+            "  - name: REQ 뒤 3초 안에 REPLY 1, RESULT 1\n" +
+            "    when: EQ01_LOT_START_REQ.REQ = 1\n" +
+            "    then: EQ01_LOT_START_REPLY.REPLY = 1; EQ01_LOT_START_REPLY.RESULT = 1\n" +
+            "    within: 3s\n" +
+            "  - name: 시작하면 MODE 1\n" +
+            "    then: EQ01_STATUS.MODE = 1\n" +
+            "  - name: 거절하지 않는다\n" +
+            "    never: EQ01_LOT_START_REPLY.RESULT = 2\n" +
+            "  - name: 틀린 기대(RESULT 9)\n" +
+            "    when: EQ01_LOT_START_REQ.REQ = 1\n" +
+            "    then: EQ01_LOT_START_REPLY.RESULT = 9\n" +
+            "    within: 300ms\n";
+
+        [Fact]
+        public void Expectation_file_reads_kinds_durations_and_defaults()
+        {
+            var file = ExpectationFile.Parse(Handshake);
+            Assert.Equal("LOT 시작", file.DisplayName);
+            Assert.Equal(TimeSpan.FromSeconds(20), file.TimeoutValue);
+            Assert.Equal(new[] { ExpectationKind.Response, ExpectationKind.Eventually, ExpectationKind.Never, ExpectationKind.Response }, file.Expectations.Select(e => e.Kind));
+            Assert.Equal(TimeSpan.FromSeconds(3), file.Expectations[1].WithinValue);
+            Assert.Equal(TimeSpan.FromMilliseconds(300), file.Expectations[3].WithinValue);
+            Assert.Equal(1, file.Expectations[0].CountValue);
+
+            Assert.Equal(TimeSpan.FromMilliseconds(1500), DurationText.Parse("1.5s", TimeSpan.Zero, "x"));
+            Assert.Equal(TimeSpan.FromMinutes(2), DurationText.Parse("2m", TimeSpan.Zero, "x"));
+            Assert.Equal(TimeSpan.FromSeconds(4), DurationText.Parse("4", TimeSpan.Zero, "x"));
+            Assert.Equal("300ms", DurationText.Format(TimeSpan.FromMilliseconds(300)));
+            Assert.Equal("1.5s", DurationText.Format(TimeSpan.FromMilliseconds(1500)));
+            Assert.Equal("3s", DurationText.Format(TimeSpan.FromSeconds(3)));
+
+            var unnamed = ExpectationFile.Parse("expectations:\n  - when: A.B = 1\n    then: C.D = 1\n  - never: E = 2\n");
+            Assert.Equal("A.B = 1 → C.D = 1", unnamed.Expectations[0].DisplayName);
+            Assert.Equal("never E = 2", unnamed.Expectations[1].DisplayName);
+            Assert.Equal(ExpectationFile.DefaultTimeout, unnamed.TimeoutValue);
+        }
+
+        [Theory]
+        [InlineData("expectations: []\n", "기대가 하나도 없다")]
+        [InlineData("expectations:\n  - when: A = 1\n", "1번째 기대: then")]
+        [InlineData("expectations:\n  - never: A = 1\n    then: B = 1\n", "never는 when·then과 함께 쓰지 않는다")]
+        [InlineData("expectations:\n  - then: A = 1\n    within: soon\n", "within 'soon'")]
+        [InlineData("timeout: x\nexpectations:\n  - then: A = 1\n", "timeout 'x'")]
+        [InlineData("expectations:\n  - then: A ~ 1\n", "1번째 기대: 함께 볼 조건 1번째")]
+        [InlineData("expectations:\n  - name: a\n    then: A = 1\n  - name: A\n    then: B = 1\n", "기대 이름 'a'가 두 번")]
+        [InlineData("expectations:\n  - then: A = 1\nrun:\n  - delay: 1s\n", "run의 workflow")]
+        [InlineData("expectations:\n  - then: A = 1\n    count: -1\n", "count는 0 이상")]
+        [InlineData("expectations:\n  - then: A = 1\n    wrong: 1\n", "3행 5열: 모르는 키 'wrong'")]
+        [InlineData("expectations:\n  - then: A = 1\n    count: many\n", "값 'many'를 읽지 못했다")]
+        public void Expectation_file_errors_say_where(string yaml, string expected)
+        {
+            var ex = Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml"));
+            Assert.Contains(expected, ex.Message);
+        }
+
+        [Fact]
+        public async Task Runner_checks_tags_and_workflows_against_the_running_device()
+        {
+            await using var host = await StartSampleAsync();
+            var file = ExpectationFile.Parse(
+                "expectations:\n" +
+                "  - then: NO_SUCH.TAG = 1\n" +
+                "  - device: OTHER\n    then: EQ01_STATUS.MODE = 1\n" +
+                "  - then: EQ01_STATUS.NOPE = 1\n" +
+                "run:\n  - workflow: missing\n");
+            using var runner = new ExpectationRunner(file, host);
+            var problems = runner.Check();
+            Assert.Contains(problems, p => p.Contains("1번째 기대") && p.Contains("'NO_SUCH'가 없다"));
+            Assert.Contains(problems, p => p.Contains("2번째 기대") && p.Contains("'OTHER'가 없다"));
+            Assert.Contains(problems, p => p.Contains("3번째 기대") && p.Contains("항목 'NOPE'가 없다"));
+            Assert.Contains(problems, p => p.StartsWith("run missing: ") && p.Contains("워크플로우가 없다"));
+            Assert.Throws<InvalidOperationException>(() => runner.Start());
+        }
+
+        /// <summary>샘플 장치에 MC로 LOT 시작을 요청하고, 맞는 기대는 통과·틀린 기대는 실패, 끝나면 일찍 닫고 JUnit·TRX로 낸다.</summary>
+        [Fact]
+        public async Task Runner_passes_and_fails_expectations_from_client_writes_and_reports_junit_and_trx()
+        {
+            await using var host = await StartSampleAsync();
+            var device = host.Devices.Single().Device!;
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1", "시작 워크플로우가 MODE를 쓴다");
+
+            using var runner = new ExpectationRunner(ExpectationFile.Parse(Handshake), host);
+            Assert.Empty(runner.Check());
+            runner.Start();
+
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            var request = new List<ushort> { 1 };
+            request.AddRange(ItemCodec.Encode(ItemRepresentation.A, "LOT-0001", 10));
+            request.Add(25);
+            await client.WriteWordsAsync(McTestClient.D, 2000, request.ToArray());
+
+            var started = DateTimeOffset.Now;
+            var report = await runner.RunAsync(null, CancellationToken.None);
+            Assert.True(DateTimeOffset.Now - started < TimeSpan.FromSeconds(10), "모두 정해지면 timeout(20s)을 기다리지 않고 끝난다");
+            Assert.Equal("모두 정해졌다", report.Ending);
+            Assert.Equal(4, report.Results.Count);
+            Assert.Equal(1, report.FailedCount);
+
+            var handshake = report.Results[0];
+            Assert.True(handshake.Passed, string.Join(" / ", handshake.Failures));
+            Assert.Equal(1, handshake.Occurred);
+            Assert.Equal(1, handshake.Satisfied);
+            Assert.Contains(handshake.Log, l => l.Contains(" when 참(1번째): EQ01_LOT_START_REQ.REQ = 1"));
+            Assert.Contains(handshake.Log, l => l.Contains(" then 참, ") && l.Contains("EQ01_LOT_START_REPLY.RESULT = 1"));
+            Assert.True(report.Results[1].Passed);
+            Assert.True(report.Results[2].Passed);
+            var wrong = report.Results[3];
+            Assert.False(wrong.Passed);
+            Assert.Contains("300ms 안에 then이 참이 되지 않았다. 마지막 값: EQ01_LOT_START_REPLY.RESULT = 1", wrong.Failures[0]);
+            Assert.StartsWith("실패: 틀린 기대(RESULT 9) (0/1) — ", wrong.Summary);
+            Assert.Equal("기대 4개 중 3개 통과, 1개 실패(모두 정해졌다, ", report.Summary.Substring(0, report.Summary.LastIndexOf(", ", StringComparison.Ordinal) + 2));
+
+            var junit = XDocument.Parse(ExpectationReportWriter.ToJUnit(report));
+            var suite = junit.Root!.Element("testsuite")!;
+            Assert.Equal("LOT 시작", (string)suite.Attribute("name")!);
+            Assert.Equal("4", (string)suite.Attribute("tests")!);
+            Assert.Equal("1", (string)suite.Attribute("failures")!);
+            var cases = suite.Elements("testcase").ToList();
+            Assert.Equal(report.Results.Select(r => r.Name), cases.Select(c => (string)c.Attribute("name")!));
+            Assert.All(cases, c => Assert.Equal("NexaEmulator.EQ01_PLC", (string)c.Attribute("classname")!));
+            var failure = Assert.Single(cases.Where(c => c.Element("failure") != null)).Element("failure")!;
+            Assert.Contains("300ms 안에", (string)failure.Attribute("message")!);
+
+            XNamespace t = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+            var trx = XDocument.Parse(ExpectationReportWriter.ToTrx(report));
+            var results = trx.Root!.Element(t + "Results")!.Elements(t + "UnitTestResult").ToList();
+            Assert.Equal(new[] { "Passed", "Passed", "Passed", "Failed" }, results.Select(r => (string)r.Attribute("outcome")!));
+            var counters = trx.Root.Element(t + "ResultSummary")!.Element(t + "Counters")!;
+            Assert.Equal("4", (string)counters.Attribute("total")!);
+            Assert.Equal("1", (string)counters.Attribute("failed")!);
+            Assert.Equal("Failed", (string)trx.Root.Element(t + "ResultSummary")!.Attribute("outcome")!);
+            var ids = trx.Root.Element(t + "TestDefinitions")!.Elements(t + "UnitTest").Select(u => (string)u.Attribute("id")!).ToList();
+            Assert.Equal(results.Select(r => (string)r.Attribute("testId")!), ids);
+            Assert.Equal(ids, XDocument.Parse(ExpectationReportWriter.ToTrx(report)).Root!.Element(t + "TestDefinitions")!.Elements(t + "UnitTest").Select(u => (string)u.Attribute("id")!));
+        }
+
+        [Fact]
+        public async Task Never_fails_when_it_happens_and_run_starts_a_workflow_and_count_must_be_reached()
+        {
+            await using var host = await StartSampleAsync();
+            var device = host.Devices.Single().Device!;
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_SIGNAL", "READY") == "1", "시작 워크플로우가 READY를 쓴다");
+            var file = ExpectationFile.Parse(
+                "timeout: 1500ms\n" +
+                "run:\n  - workflow: reference\n    delay: 100ms\n" +
+                "expectations:\n" +
+                "  - name: 바쁨 비트를 켜지 않는다\n    never: EQ01_SIGNAL.BUSY = 1\n" +
+                "  - name: REQ가 두 번\n    when: EQ01_LOT_START_REQ.REQ = 1\n    then: EQ01_LOT_START_REPLY.REPLY = 1\n    count: 2\n" +
+                "  - name: 일어나지 않아도 된다\n    when: EQ01_LOT_START_REQ.REQ = 1\n    then: EQ01_LOT_START_REPLY.REPLY = 1\n    count: 0\n");
+            using var runner = new ExpectationRunner(file, host);
+            var messages = new List<string>();
+            runner.Message += (d, m) => { lock (messages) messages.Add(d + " " + m); };
+            var report = await runner.RunAsync(null, CancellationToken.None);
+
+            Assert.Equal("제한 시간 1.5s이 지났다", report.Ending);
+            lock (messages) Assert.Contains("EQ01_PLC 워크플로우 실행: 참고: 워크플로우 기능 모음", messages);
+            var never = report.Results[0];
+            Assert.False(never.Passed);
+            Assert.Matches(@"^\d\d:\d\d:\d\d\.\d{3}에 참이 됐다: EQ01_SIGNAL\.BUSY = 1 ", never.Failures[0]);
+            Assert.Equal("실패: 바쁨 비트를 켜지 않는다 — " + never.Failures[0], never.Summary);
+            Assert.False(report.Results[1].Passed);
+            Assert.Equal("when이 2번 참이 돼야 하는데 0번이었다.", report.Results[1].Failures.Single());
+            Assert.True(report.Results[2].Passed);
+        }
+
+        [Fact]
+        public async Task Placeholders_in_then_take_the_value_at_the_moment_when_became_true()
+        {
+            await using var host = await StartSampleAsync();
+            var device = host.Devices.Single().Device!;
+            var file = ExpectationFile.Parse(
+                "timeout: 5s\n" +
+                "expectations:\n" +
+                "  - name: 응답 수량은 요청 수량\n    when: EQ01_LOT_START_REQ.REQ = 1\n    then: EQ01_LOT_START_REPLY.RESULT = {EQ01_LOT_START_REQ.QTY}\n    within: 1s\n");
+            using var runner = new ExpectationRunner(file, host);
+            runner.Start();
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", "7");
+            device.WriteItem("EQ01_LOT_START_REQ", "REQ", "1");
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", "8"); // when 뒤에 바뀐 값은 보지 않는다
+            device.WriteItem("EQ01_LOT_START_REPLY", "RESULT", "8");
+            await Task.Delay(100);
+            device.WriteItem("EQ01_LOT_START_REPLY", "RESULT", "7");
+            var report = await runner.RunAsync(null, CancellationToken.None);
+            Assert.True(report.Passed, string.Join(" / ", report.Results.SelectMany(r => r.Failures)));
+            Assert.Contains(report.Results[0].Log, l => l.Contains("EQ01_LOT_START_REPLY.RESULT = 7 (= 7 → 참)"));
+        }
+
+        /// <summary>콘솔 모드 --expect: 종료 코드 4와 결과 파일, 기대 파일이 틀리면 2.</summary>
+        [Fact]
+        public async Task Console_expect_mode_exits_with_4_on_failure_and_writes_the_report()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n");
+                var expect = Path.Combine(folder, "smoke.expect.yaml");
+                File.WriteAllText(expect,
+                    "name: 연기 시험\ntimeout: 10s\nexpectations:\n" +
+                    "  - name: 응답은 0에서 시작\n    then: LOT_START_REPLY.REPLY = 0\n" +
+                    "  - name: 아무도 쓰지 않는 응답\n    then: LOT_START_REPLY.REPLY = 1\n    within: 200ms\n");
+                var reportPath = Path.Combine(folder, "out", "result.xml");
+
+                var output = new StringWriter();
+                var options = HeadlessOptions.Parse(new[] { yaml, "--expect", expect, "--report", reportPath });
+                var code = await HeadlessRunner.RunAsync(options, TextWriter.Synchronized(output), CancellationToken.None);
+
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, code);
+                var text = output.ToString();
+                Assert.Contains("기대 시험 연기 시험: 기대 2개, 길어도 10s 본다", text);
+                Assert.Contains("[EQ01_PLC] 통과: 응답은 0에서 시작 (1/1)", text);
+                Assert.Contains("[EQ01_PLC] 실패: 실패: 아무도 쓰지 않는 응답 (0/1) — 시작 뒤 200ms 안에 then이 참이 되지 않았다.", text);
+                Assert.Contains("실패: 기대 2개 중 1개 통과, 1개 실패(모두 정해졌다", text);
+                Assert.Contains("JUnit XML 결과 " + reportPath, text);
+                Assert.EndsWith("끝." + Environment.NewLine, text);
+                var suite = XDocument.Load(reportPath).Root!.Element("testsuite")!;
+                Assert.Equal("1", (string)suite.Attribute("failures")!);
+
+                File.WriteAllText(expect, "expectations:\n  - then: NO_SUCH = 1\n");
+                output = new StringWriter();
+                code = await HeadlessRunner.RunAsync(options, TextWriter.Synchronized(output), CancellationToken.None);
+                Assert.Equal(HeadlessExitCode.Settings, code);
+                Assert.Contains("오류: 기대 파일: 1번째 기대(NO_SUCH = 1 (3s 안))", output.ToString());
+
+                File.WriteAllText(expect, "expectations: [\n");
+                output = new StringWriter();
+                code = await HeadlessRunner.RunAsync(options, TextWriter.Synchronized(output), CancellationToken.None);
+                Assert.Equal(HeadlessExitCode.Settings, code);
+                Assert.Matches(new Regex("오류: 기대 파일을 읽지 못했다\\(.*smoke\\.expect\\.yaml\\): smoke\\.expect\\.yaml \\d+행"), output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>samples/emulator.expect.yaml은 샘플 설정에서 통과한다(CI도 dist로 같은 것을 돌린다).</summary>
+        [Fact]
+        public async Task Sample_expectations_pass_against_the_sample_settings()
+        {
+            var file = ExpectationFile.Load(TestSupport.Sample("emulator.expect.yaml"));
+            await using var host = await StartSampleAsync();
+            using var runner = new ExpectationRunner(file, host);
+            Assert.Empty(runner.Check());
+            var report = await runner.RunAsync(null, CancellationToken.None);
+            Assert.True(report.Passed, string.Join(" / ", report.Results.Where(r => !r.Passed).Select(r => r.Summary)));
+            Assert.Equal("모두 정해졌다", report.Ending);
+            Assert.Equal(2, report.Results[1].Satisfied);
+        }
+
+        [Fact]
+        public void Expect_options_parse_and_reject_wrong_mixes()
+        {
+            var options = HeadlessOptions.Parse(new[] { "a.yaml", "--expect", "b.expect.yaml", "--report", "r.trx", "--seconds", "5" });
+            Assert.Equal("b.expect.yaml", options.ExpectPath);
+            Assert.Equal("r.trx", options.ReportPath);
+            Assert.True(ExpectationReportWriter.IsTrx(options.ReportPath!));
+            Assert.Contains("--report는 --expect와", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--report", "r.xml" })).Message);
+            Assert.Contains("--check와 같이 쓰지 않는다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--check", "--expect", "b" })).Message);
+            Assert.Contains("--expect 뒤에", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--expect" })).Message);
+            Assert.Contains("--expect <기대 파일.yaml>", HeadlessOptions.Usage);
+        }
+
+        private static async Task<EmulatorHost> StartSampleAsync()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            settings.Devices[0].Port = 0;
+            settings.Logs = new LogSettings { Enabled = false };
+            var host = await EmulatorHost.StartAsync(settings);
+            Assert.Null(host.Devices.Single().Error);
+            return host;
+        }
+    }
+}

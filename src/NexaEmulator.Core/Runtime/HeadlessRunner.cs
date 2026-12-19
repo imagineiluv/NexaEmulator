@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
+using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
 
@@ -26,6 +27,9 @@ namespace NexaEmulator.Runtime
 
         /// <summary>켜 둔 장치 가운데 띄우지 못한 것이 있다(나머지는 돌렸다). 하나도 못 띄웠으면 바로 끝난다.</summary>
         public const int Device = 3;
+
+        /// <summary>기대 시험(<c>--expect</c>)에서 실패한 기대가 있다.</summary>
+        public const int ExpectationFailed = 4;
     }
 
     /// <summary>콘솔 모드의 선택. <see cref="Parse"/>가 명령줄 인자에서 만든다.</summary>
@@ -33,6 +37,7 @@ namespace NexaEmulator.Runtime
     {
         public const string Usage =
             "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check] [--verbose] [--seconds N]\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
             "        NexaEmulator.Console.exe --version\n" +
             "\n" +
             "  창 없이 설정 파일의 장치를 띄운다. Ctrl+C(또는 창 닫기)로 끝낸다. 기록 파일은 화면과 같이 남는다.\n" +
@@ -40,11 +45,14 @@ namespace NexaEmulator.Runtime
             "  --check       띄우지 않고 설정만 검사한다(설정 편집 화면의 검사와 같다). 오류가 있으면 종료 코드 2.\n" +
             "  --verbose, -v 받은 쓰기와 잘 끝난 워크플로우 진행도 모두 보인다.\n" +
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
-            "  --seconds N   N초 돌고 끝낸다(시험·스크립트용).\n" +
+            "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
+            "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다.\n" +
+            "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4.\n" +
+            "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML.\n" +
             "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
-            "  종료 코드: 0 정상, 1 인자 오류, 2 설정 오류, 3 띄우지 못한 장치가 있다.";
+            "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다.";
 
         /// <summary>설정 파일 경로.</summary>
         public string SettingsPath { get; set; } = string.Empty;
@@ -63,6 +71,12 @@ namespace NexaEmulator.Runtime
 
         /// <summary>버전을 달라고 했다.</summary>
         public bool ShowVersion { get; set; }
+
+        /// <summary>기대 파일 경로. 있으면 기대 시험으로 돈다.</summary>
+        public string? ExpectPath { get; set; }
+
+        /// <summary>기대 시험 결과 파일(JUnit XML 또는 .trx).</summary>
+        public string? ReportPath { get; set; }
 
         /// <summary>명령줄 인자를 읽는다. 틀리면 이유를 담은 <see cref="ArgumentException"/>.</summary>
         public static HeadlessOptions Parse(IReadOnlyList<string> args)
@@ -95,6 +109,14 @@ namespace NexaEmulator.Runtime
                             throw new ArgumentException("--seconds '" + args[i] + "'는 0보다 큰 초가 아니다.");
                         options.Duration = TimeSpan.FromSeconds(seconds);
                         break;
+                    case "--expect":
+                        if (i + 1 >= args.Count) throw new ArgumentException("--expect 뒤에 기대 파일을 적는다(예: --expect lot.expect.yaml).");
+                        options.ExpectPath = args[++i];
+                        break;
+                    case "--report":
+                        if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
+                        options.ReportPath = args[++i];
+                        break;
                     default:
                         if (arg.StartsWith("-", StringComparison.Ordinal)) throw new ArgumentException("알 수 없는 옵션 '" + arg + "'.");
                         if (options.SettingsPath.Length > 0) throw new ArgumentException("설정 파일은 하나만 준다('" + options.SettingsPath + "', '" + arg + "').");
@@ -104,6 +126,8 @@ namespace NexaEmulator.Runtime
             }
 
             if (!options.Help && !options.ShowVersion && options.SettingsPath.Length == 0) throw new ArgumentException("설정 파일을 준다.");
+            if (options.ReportPath != null && options.ExpectPath is null) throw new ArgumentException("--report는 --expect와 같이 쓴다.");
+            if (options.ExpectPath != null && options.CheckOnly) throw new ArgumentException("--expect는 --check와 같이 쓰지 않는다(띄워야 본다).");
             return options;
         }
     }
@@ -134,6 +158,21 @@ namespace NexaEmulator.Runtime
 
             if (options.CheckOnly) return Check(settings, path, console);
 
+            ExpectationFile? expectations = null;
+            if (options.ExpectPath != null)
+            {
+                var expectPath = Path.GetFullPath(options.ExpectPath);
+                try
+                {
+                    expectations = ExpectationFile.Load(expectPath);
+                }
+                catch (Exception ex)
+                {
+                    console.Write(null, "오류", "기대 파일을 읽지 못했다(" + expectPath + "): " + ex.Message);
+                    return HeadlessExitCode.Settings;
+                }
+            }
+
             console.Write(null, null, BuildInfo.ProductLine + " · 설정 " + path);
             EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
             EmulatorLog.Logged += onLog;
@@ -162,6 +201,8 @@ namespace NexaEmulator.Runtime
                     console.Write(null, "오류", "띄운 장치가 없어 끝낸다.");
                     return HeadlessExitCode.Device;
                 }
+
+                if (expectations != null) return await RunExpectationsAsync(expectations, options, host, console, failed, stop).ConfigureAwait(false);
 
                 console.Write(null, null, options.Duration is TimeSpan d
                     ? d.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 돌고 끝낸다(Ctrl+C로 먼저 끝낼 수 있다)."
@@ -195,6 +236,45 @@ namespace NexaEmulator.Runtime
                 if (logFiles?.Dropped > 0) console.Write(null, "경고", "기록 파일에 못 남긴 줄 " + logFiles.Dropped + "개(너무 몰렸다).");
                 if (host != null) console.Write(null, null, "끝.");
             }
+        }
+
+        private static async Task<int> RunExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, bool deviceFailed, CancellationToken stop)
+        {
+            using var runner = new ExpectationRunner(file, host);
+            var problems = runner.Check();
+            if (problems.Count > 0)
+            {
+                foreach (var problem in problems) console.Write(null, "오류", "기대 파일: " + problem);
+                return HeadlessExitCode.Settings;
+            }
+
+            runner.Message += (device, text) => console.Write(device, null, text);
+            var limit = options.Duration is TimeSpan d && d < file.TimeoutValue ? d : file.TimeoutValue;
+            console.Write(null, null, "기대 시험 " + file.DisplayName + ": 기대 " + file.Expectations.Count + "개, 길어도 " + DurationText.Format(limit) + " 본다(Ctrl+C로 멈춘다).");
+            var report = await runner.RunAsync(options.Duration, stop).ConfigureAwait(false);
+            foreach (var result in report.Results)
+            {
+                console.Write(result.Device, result.Passed ? null : "실패", result.Summary);
+                foreach (var failure in result.Failures.Skip(1)) console.Write(result.Device, "실패", "  " + failure);
+            }
+
+            console.Write(null, report.Passed ? null : "실패", report.Summary);
+            if (options.ReportPath != null)
+            {
+                var reportPath = Path.GetFullPath(options.ReportPath);
+                try
+                {
+                    ExpectationReportWriter.Write(report, reportPath);
+                    console.Write(null, null, (ExpectationReportWriter.IsTrx(reportPath) ? "TRX" : "JUnit XML") + " 결과 " + reportPath);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+                {
+                    console.Write(null, "오류", "결과 파일을 쓰지 못했다(" + reportPath + "): " + ex.Message);
+                }
+            }
+
+            console.Write(null, null, "닫는 중…");
+            return !report.Passed ? HeadlessExitCode.ExpectationFailed : deviceFailed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
         }
 
         private static int Check(EmulatorSettings settings, string path, Lines console)

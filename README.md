@@ -155,13 +155,42 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 .\NexaEmulator.Console.exe samples\emulator.yaml --check    # 띄우지 않고 설정만 검사한다
 .\NexaEmulator.Console.exe samples\emulator.yaml -v --seconds 60
 .\NexaEmulator.Console.exe --version                       # 버전과 커밋을 보이고 끝낸다
+.\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
 ```
 
 - 장치마다 받는 주소·포트와 워크플로우 수, 쓴 초기값·메모리 상태를 먼저 적고, 그 뒤로 연결·끊김, 통신 이상, 끝난 실행(간격 트리거는 빼고), 워크플로우 실패·알림, 에뮬레이터 오류를 한 줄씩 적는다(`시각 [장치] 수준: 내용`).
 - `--verbose`(`-v`)는 받은 쓰기와 노드 하나하나의 진행까지 적는다. `--seconds N`은 N초 돌고 끝낸다.
 - Ctrl+C·Ctrl+Break나 콘솔 창 닫기를 받으면 워크플로우를 멈추고 장치를 닫은 뒤 기록 파일을 비우고 끝낸다. 닫다가 멈추면 Ctrl+C를 한 번 더 누른다.
-- 종료 코드: 0 정상, 1 인자 오류, 2 설정을 읽지 못했거나 `--check`에서 오류, 3 띄우지 못한 장치가 있다(하나도 못 띄웠으면 바로 끝난다).
+- 종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일을 읽지 못했거나 `--check`에서 오류, 3 띄우지 못한 장치가 있다(하나도 못 띄웠으면 바로 끝난다), 4 실패한 기대가 있다.
 - 설정은 명령줄로만 받는다(화면처럼 마지막으로 연 파일을 찾지 않는다).
+
+### 기대 시험(`--expect`)
+
+클라이언트와 주고받는 순서를 자동으로 확인할 때 쓴다. 기대 파일(YAML)에 "REQ가 1이 되면 3초 안에 REPLY가 1"처럼 적고 `--expect`로 주면, 장치를 띄운 채 조건을 보다가 통과·실패를 적고 끝난다. 실패한 기대가 있으면 종료 코드 4. `--report`를 주면 결과를 JUnit XML로(확장자가 `.trx`면 TRX로) 써서 CI 보고 도구가 읽는다. 샘플은 `samples\emulator.expect.yaml`이고, CI(`build.yml`)가 dist로 이것을 돌린다.
+
+```yaml
+name: LOT 시작 핸드셰이크
+timeout: 60s                    # 이 안에 정해지지 않은 기대는 실패
+run:                            # 띄운 뒤 실행할 워크플로우(선택)
+  - workflow: reference         # id나 이름. 장치가 여럿이면 device도 적는다
+    delay: 1s
+expectations:
+  - name: REQ 뒤 3초 안에 응답
+    when: EQ01_LOT_START_REQ.REQ = 1             # 거짓→참이 될 때마다
+    then: EQ01_LOT_START_REPLY.REPLY = 1; EQ01_LOT_START_REPLY.RESULT = 1
+    within: 3s                                   # 기본 3s
+    count: 1                                     # 적어도 이만큼 일어나야 통과(기본 1, 0이면 안 일어나도 된다)
+  - name: 시작하면 원격 모드
+    then: EQ01_STATUS.MODE = 1                   # when 없이: 시작부터 within 안에
+  - name: 거절하지 않는다
+    never: EQ01_LOT_START_REPLY.RESULT = 2       # 끝날 때까지 한 번도 참이면 안 된다
+```
+
+- 조건은 워크플로우의 "함께 볼 조건"과 같다(`태그.항목 = 값`을 `;`로 나눠 여럿, `match: any`면 하나라도). 연산은 `=`, `!=`, `>`, `>=`, `<`, `<=`.
+- then 값의 `{태그.항목}`은 when이 참이 된 순간의 값으로 바뀐다(요청 값을 돌려주는지 볼 때).
+- 장치 메모리가 바뀔 때마다(클라이언트·워크플로우 쓰기) 바로 보고, 그 사이에도 50ms마다 본다. 장치를 띄운 뒤부터 본다(시작 워크플로우가 먼저 쓴 값은 then만 쓴 기대로 본다).
+- when·then 기대가 모두 정해지면 timeout 전에 끝난다. never만 있으면 timeout(또는 `--seconds`, 둘 중 짧은 것)까지 본다.
+- 클라이언트 쪽은 실제 클라이언트 프로그램, 시험용 클라이언트(`tools\MCProtocolTestSet`), 또는 워크플로우로 흉내 낸다.
 
 ## 워크플로우
 
@@ -412,13 +441,13 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
+| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험(`Testing`) |
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·32·48·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
+| `samples` | 가짜 예제: emulator.yaml, 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
-| `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험. `release.yml`: 태그 `v*`를 올리면 릴리스 |
+| `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
 
 실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.

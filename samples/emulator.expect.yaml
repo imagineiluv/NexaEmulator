@@ -1,0 +1,31 @@
+# 기대 시험 샘플(콘솔 모드 --expect). 장치를 띄운 채 아래 조건을 보고, 실패한 기대가 있으면 종료 코드 4로 끝난다.
+#   NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
+# --report의 확장자가 .trx면 TRX, 아니면 JUnit XML로 결과를 쓴다(CI 보고 도구가 읽는다).
+#
+# 기대 세 가지:
+#   when + then : when이 거짓에서 참이 될 때마다 within(기본 3s) 안에 then이 참이 돼야 한다.
+#                 count(기본 1)만큼 일어나야 통과, 0이면 일어나지 않아도 된다.
+#                 then 값의 {태그.항목}은 when이 참이 된 순간의 값으로 바뀐다.
+#   then만      : 시작한 뒤 within 안에 참이 돼야 한다.
+#   never       : 끝날 때까지 한 번도 참이 되면 안 된다.
+# 조건은 워크플로우의 "함께 볼 조건"과 같다: "태그.항목 = 값"을 ;로 나눠 여럿, match: any면 하나라도.
+# when·then 기대가 모두 정해지면 일찍 끝나고, 아니면 timeout(기본 60s)에 끝난다.
+# run에 워크플로우(id나 이름)를 적으면 띄운 뒤 delay만큼 기다렸다가 실행한다.
+name: EQ01 샘플 연기 시험
+timeout: 30s
+expectations:
+  - name: 시작하면 원격 모드와 준비
+    then: EQ01_STATUS.MODE = 1; EQ01_SIGNAL.READY = 1
+    within: 3s
+  - name: ALIVE가 1초마다 바뀐다
+    when: EQ01_STATUS.ALIVE = 1
+    then: EQ01_STATUS.ALIVE = 0
+    within: 2s
+    count: 2
+  - name: LOT 시작 요청에 3초 안에 응답
+    when: EQ01_LOT_START_REQ.REQ = 1
+    then: EQ01_LOT_START_REPLY.REPLY = 1
+    within: 3s
+    count: 0                 # 클라이언트가 요청하지 않으면 보지 않는다
+  - name: 바쁨 비트를 켜지 않는다
+    never: EQ01_SIGNAL.BUSY = 1

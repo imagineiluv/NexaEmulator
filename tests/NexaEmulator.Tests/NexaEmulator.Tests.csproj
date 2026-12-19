@@ -59,6 +59,7 @@
     <Compile Include="ConditionListTests.cs" />
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
+    <Compile Include="ExpectationTests.cs" />
     <Compile Include="HeadlessTests.cs" />
     <Compile Include="InitValueTests.cs" />
     <Compile Include="MemorySnapshotTests.cs" />

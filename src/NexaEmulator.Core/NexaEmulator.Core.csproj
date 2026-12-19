@@ -83,6 +83,9 @@
     <Compile Include="Tags\PlcMapReader.cs" />
     <Compile Include="Tags\TagCatalog.cs" />
     <Compile Include="Tags\WriteDecoder.cs" />
+    <Compile Include="Testing\ExpectationFile.cs" />
+    <Compile Include="Testing\ExpectationReportWriter.cs" />
+    <Compile Include="Testing\ExpectationRunner.cs" />
     <Compile Include="Workflows\Condition.cs" />
     <Compile Include="Workflows\ConditionList.cs" />
     <Compile Include="Workflows\EdgeRoute.cs" />

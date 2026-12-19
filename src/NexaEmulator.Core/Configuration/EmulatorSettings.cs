@@ -133,7 +133,8 @@ namespace NexaEmulator.Configuration
             return Path.GetFullPath(Path.IsPathRooted(expanded) ? expanded : Path.Combine(BaseDirectory, expanded));
         }
 
-        private static string Describe(YamlException ex, string yaml)
+        /// <summary>YAML 읽기 오류를 한국어로(모르는 키, 값 모양, 이스케이프). 기대 파일도 쓴다.</summary>
+        internal static string Describe(YamlException ex, string yaml)
         {
             var unknown = Regex.Match(ex.Message, "Property '([^']+)' not found on type");
             if (unknown.Success) return "모르는 키 '" + unknown.Groups[1].Value + "'다(키는 대소문자까지 맞아야 한다).";

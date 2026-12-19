@@ -34,6 +34,22 @@ jobs:
           Write-Host $line
           if ($line -notmatch '^NexaEmulator \d+\.\d+\.\d+ \([0-9a-f]{7}\)$') { throw "빌드 버전에 커밋이 없거나 변경이 섞였다: $line" }
 
+      # 샘플 설정을 띄우고 기대 시험 샘플을 돌린다(실패하면 종료 코드 4). 결과는 JUnit XML로 남긴다.
+      - name: Run the sample expectations
+        shell: pwsh
+        run: |
+          & ./dist/NexaEmulator.Console.exe dist/samples/emulator.yaml --expect dist/samples/emulator.expect.yaml --report expect-result/sample.xml
+          if ($LASTEXITCODE -ne 0) { throw "기대 시험 샘플이 실패했다(종료 코드 $LASTEXITCODE)." }
+
+      - name: Upload expectation result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexaEmulator-expect-result
+          path: expect-result/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload dist
         uses: actions/upload-artifact@v4
         with:
