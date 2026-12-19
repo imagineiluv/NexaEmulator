@@ -114,6 +114,7 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
   - 설정 화면은 `logs`를 고치지 않고 저장할 때 그대로 둔다. 바꾸려면 설정 파일을 직접 고친다.
 - **설정 열기·설정 편집·다시 시작:** 오른쪽 위 단추. 다시 시작은 설정·MAP·IOConfig·워크플로우를 다시 읽는다.
 - **밝게/어둡게:** 오른쪽 위 해·달 단추로 바꾼다. 고른 것은 `%LOCALAPPDATA%\NexaEmulator\theme.txt`에 남는다. Windows 고대비를 켜면 그 색을 따른다(실행 중에 켜고 꺼도 따라간다).
+- **칸 너비:** 옆 칸과 워크플로우 속성 칸의 경계를 끌어 너비를 바꾼다(경계를 Tab으로 고르고 ←·→로도 된다). 경계를 두 번 누르면 처음 너비로 돌아간다. 바꾼 너비는 `%LOCALAPPDATA%\NexaEmulator\layout.txt`에 남는다.
 
 ## 워크플로우
 
