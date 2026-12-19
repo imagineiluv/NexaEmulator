@@ -77,6 +77,9 @@ namespace NexaEmulator.Runtime
 
         public int ConnectedClientCount => _relay.ConnectedClientCount;
 
+        /// <summary>클라이언트가 붙는 중계(시험이 확률 뽑기 등을 바꾼다).</summary>
+        internal McRelay Relay => _relay;
+
         /// <summary>지금 넣고 있는 통신 이상(복사본). 모두 꺼져 있으면 <see cref="CommFaults.IsActive"/>가 거짓.</summary>
         public CommFaults Faults
         {

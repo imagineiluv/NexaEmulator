@@ -33,6 +33,8 @@ namespace NexaEmulator.Runtime
         private FaultPlan _plan = FaultPlan.None;
         private int _remaining;
         private int _delayNoticed;
+        private long _appliedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        private readonly Random _random = new Random();
         private Timer? _disconnectTimer;
         private int _disposed;
 
@@ -46,6 +48,13 @@ namespace NexaEmulator.Runtime
 
         /// <summary>시뮬레이터에 붙거나 응답 하나를 받기까지 기다리는 시간. 통신 이상의 응답 지연은 받은 뒤에 넣으므로 여기에 들지 않는다.</summary>
         internal TimeSpan UpstreamTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+        /// <summary>확률을 정한 통신 이상에서 요청마다 0~99를 뽑는다(시험이 바꾼다). 뽑은 값이 확률보다 작으면 넣는다.</summary>
+        internal Func<int>? Roll { get; set; }
+
+        /// <summary>통신 이상을 적용하고 지난 시간(시간 창).</summary>
+        private TimeSpan SinceApplied =>
+            TimeSpan.FromSeconds((System.Diagnostics.Stopwatch.GetTimestamp() - Interlocked.Read(ref _appliedAt)) / (double)System.Diagnostics.Stopwatch.Frequency);
 
         public int ConnectedClientCount
         {
@@ -84,6 +93,7 @@ namespace NexaEmulator.Runtime
             {
                 if (_disposed != 0) return;
                 _plan = plan;
+                Interlocked.Exchange(ref _appliedAt, System.Diagnostics.Stopwatch.GetTimestamp());
                 Interlocked.Exchange(ref _remaining, plan.Faults.Count);
                 Interlocked.Exchange(ref _delayNoticed, 0);
                 _disconnectTimer?.Dispose();
@@ -92,7 +102,10 @@ namespace NexaEmulator.Runtime
                 if (seconds > 0)
                 {
                     var period = TimeSpan.FromSeconds(seconds);
-                    _disconnectTimer = new Timer(_ => CloseAll(seconds + "초마다 끊기: 연결을 끊었다."), null, period, period);
+                    _disconnectTimer = new Timer(_ =>
+                    {
+                        if (plan.Faults.InWindow(SinceApplied)) CloseAll(seconds + "초마다 끊기: 연결을 끊었다.");
+                    }, null, period, period);
                 }
             }
         }
@@ -178,8 +191,17 @@ namespace NexaEmulator.Runtime
         {
             var plan = Volatile.Read(ref _plan);
             if (!plan.Faults.AffectsRequests || !plan.Matches(request)) return null;
+            if (!plan.Faults.InWindow(SinceApplied)) return null;
+            if (plan.Faults.Probability < 100 && NextRoll() >= plan.Faults.Probability) return null;
             if (plan.Faults.Count > 0 && Interlocked.Decrement(ref _remaining) < 0) return null;
             return plan.Faults;
+        }
+
+        private int NextRoll()
+        {
+            var roll = Roll;
+            if (roll != null) return roll();
+            lock (_random) return _random.Next(100);
         }
 
         private void Notify(Session session, string message) =>
@@ -297,6 +319,22 @@ namespace NexaEmulator.Runtime
 
                         if (fault?.Response == FaultResponse.ErrorEndCode)
                             _relay.Notify(this, "오류 " + fault.EndCode.ToString("X4", CultureInfo.InvariantCulture) + " 응답: " + request.Describe());
+                        if (fault?.Response == FaultResponse.Corrupt)
+                        {
+                            response = McRequest.Corrupt(response, request.IsAscii);
+                            _relay.Notify(this, "깨진 응답: " + request.Describe());
+                        }
+
+                        if (fault?.Response == FaultResponse.Partial)
+                        {
+                            var half = Math.Max(1, response.Length / 2);
+                            await client.WriteAsync(response, 0, half).ConfigureAwait(false);
+                            await client.FlushAsync().ConfigureAwait(false);
+                            _relay.Notify(this, "응답 " + half.ToString(CultureInfo.InvariantCulture) + "/" + response.Length.ToString(CultureInfo.InvariantCulture) +
+                                                "바이트만 보내고 끊었다: " + request.Describe());
+                            break;
+                        }
+
                         await client.WriteAsync(response, 0, response.Length).ConfigureAwait(false);
                     }
                 }
@@ -462,6 +500,31 @@ namespace NexaEmulator.Runtime
         }
 
         /// <summary>응답 하나를 읽는다. 끊겼으면 null.</summary>
+        /// <summary>
+        /// 응답을 깨뜨린 복사본: 종료 코드 뒤 데이터를 뒤집는다(바이너리는 비트 반전, ASCII는 16진 글자 x를 F-x로).
+        /// 데이터가 없으면(쓰기 응답) 서브헤더를 뒤집는다(D000 → 2FFF).
+        /// </summary>
+        public static byte[] Corrupt(byte[] response, bool ascii)
+        {
+            var copy = (byte[])response.Clone();
+            var dataStart = ascii ? AsciiHeaderLength + 4 : BinaryHeaderLength + 2;
+            var from = copy.Length > dataStart ? dataStart : 0;
+            var to = copy.Length > dataStart ? copy.Length : Math.Min(copy.Length, ascii ? 4 : 2);
+            for (var i = from; i < to; i++) copy[i] = ascii ? FlipHex(copy[i]) : (byte)~copy[i];
+            return copy;
+        }
+
+        private static byte FlipHex(byte c)
+        {
+            int value;
+            if (c >= (byte)'0' && c <= (byte)'9') value = c - '0';
+            else if (c >= (byte)'A' && c <= (byte)'F') value = c - 'A' + 10;
+            else if (c >= (byte)'a' && c <= (byte)'f') value = c - 'a' + 10;
+            else return c;
+            value = 15 - value;
+            return (byte)(value < 10 ? '0' + value : 'A' + value - 10);
+        }
+
         public static async Task<byte[]?> ReadResponseAsync(Stream stream, bool ascii)
         {
             var header = new byte[ascii ? AsciiHeaderLength : BinaryHeaderLength];

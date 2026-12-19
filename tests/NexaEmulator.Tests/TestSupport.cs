@@ -145,6 +145,24 @@ namespace NexaEmulator.Tests
             return (body[0] | (body[1] << 8), body.Skip(2).ToArray());
         }
 
+        /// <summary>바이트를 정확히 이만큼 읽는다(응답 머리를 확인하지 않는다).</summary>
+        public async Task<byte[]> ReadRawAsync(int count)
+        {
+            using var cts = new CancellationTokenSource(5000);
+            return await ReadExactAsync(count, cts.Token).ConfigureAwait(false);
+        }
+
+        /// <summary>서버가 닫을 때까지 읽는다.</summary>
+        public async Task<byte[]> ReadToEndAsync()
+        {
+            var all = new List<byte>();
+            var buffer = new byte[256];
+            using var cts = new CancellationTokenSource(5000);
+            int read;
+            while ((read = await _stream.ReadAsync(buffer, 0, buffer.Length, cts.Token).ConfigureAwait(false)) > 0) all.AddRange(buffer.Take(read));
+            return all.ToArray();
+        }
+
         public void Dispose() => _client.Dispose();
 
         private static byte[] Spec(byte device, int start, int count) => new[]

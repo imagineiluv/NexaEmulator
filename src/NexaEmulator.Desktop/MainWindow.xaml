@@ -1226,7 +1226,7 @@
               </WrapPanel>
             </DockPanel>
 
-            <!-- 통신 이상 넣기(도구 줄의 "통신 이상"으로 펼친다): 중계가 고른 요청에 지연·오류 응답·응답 안 함을 넣고, 주기마다 연결을 끊는다. -->
+            <!-- 통신 이상 넣기(도구 줄의 "통신 이상"으로 펼친다): 중계가 고른 요청에 지연·오류 응답·응답 안 함·깨진 응답·부분 응답을 넣고, 주기마다 연결을 끊는다. -->
             <Border Grid.Row="1" x:Name="FaultCard" Style="{StaticResource Nx.Card}" Padding="16,12" Margin="0,0,0,12" Visibility="Collapsed">
               <StackPanel>
                 <DockPanel Margin="0,0,0,8">
@@ -1259,6 +1259,8 @@
                       <ComboBoxItem Content="정상" ToolTip="시뮬레이터 응답 그대로(지연만 넣을 때)" />
                       <ComboBoxItem Content="오류 코드" ToolTip="요청을 처리하지 않고 이상 종료 코드로 응답한다(쓰기는 메모리에 들어가지 않는다)" />
                       <ComboBoxItem Content="응답 안 함" ToolTip="요청을 버린다. 클라이언트는 시간 초과를 겪는다" />
+                      <ComboBoxItem Content="깨진 응답" ToolTip="시뮬레이터 응답의 데이터 바이트를 뒤집어 보낸다(데이터가 없는 쓰기 응답은 서브헤더를 깨뜨린다). 쓰기는 메모리에 들어간다" />
+                      <ComboBoxItem Content="절반 뒤 끊기" ToolTip="시뮬레이터 응답의 앞 절반만 보내고 그 연결을 끊는다(프레임이 끊긴 채 오는 것)" />
                     </ComboBox>
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
@@ -1270,6 +1272,26 @@
                     <TextBlock Text="횟수" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultCountBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 횟수"
                              ToolTip="고른 요청 중 앞의 몇 번에만 넣는다. 0이면 끌 때까지 계속(재시도 확인은 1)." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="명령" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultCommandsBox" Width="110" FontFamily="{StaticResource Nx.MonoFont}" AutomationProperties.Name="통신 이상 명령"
+                             ToolTip="이 MC 명령만 고른다. 16진 4자리를 쉼표로(예: 0401, 1406). 비우면 명령으로 고르지 않는다." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="확률(%)" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultProbabilityBox" Width="48" Text="100" AutomationProperties.Name="통신 이상 확률(%)"
+                             ToolTip="고른 요청마다 이 확률로만 넣는다(1~100). 횟수는 실제로 넣은 것만 센다." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="시작(초)" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultStartBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 시작(초 뒤)"
+                             ToolTip="적용하고 이만큼 지난 뒤부터 넣는다. 0이면 바로." />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                    <TextBlock Text="동안(초)" Style="{StaticResource Nx.FormLabel}" />
+                    <TextBox x:Name="FaultDurationBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 동안(초)"
+                             ToolTip="넣기 시작해 이만큼만 넣고 멈춘다(주기 끊기도 같다). 0이면 끌 때까지." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="끊기(초)" Style="{StaticResource Nx.FormLabel}" />

@@ -55,6 +55,10 @@ namespace NexaEmulator.Desktop
             FaultEndCodeBox.Text = faults.EndCode.ToString("X4", CultureInfo.InvariantCulture);
             FaultCountBox.Text = faults.Count.ToString(CultureInfo.InvariantCulture);
             FaultDisconnectBox.Text = faults.DisconnectEverySeconds.ToString(CultureInfo.InvariantCulture);
+            FaultCommandsBox.Text = faults.Commands ?? string.Empty;
+            FaultProbabilityBox.Text = faults.Probability.ToString(CultureInfo.InvariantCulture);
+            FaultStartBox.Text = faults.StartAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            FaultDurationBox.Text = faults.DurationSeconds.ToString(CultureInfo.InvariantCulture);
             ShowFaultState(faults, null);
         }
 
@@ -85,6 +89,10 @@ namespace NexaEmulator.Desktop
                     Response = (FaultResponse)Math.Max(0, FaultResponseBox.SelectedIndex),
                     Count = ParseFaultNumber(FaultCountBox.Text, "횟수"),
                     DisconnectEverySeconds = ParseFaultNumber(FaultDisconnectBox.Text, "끊기"),
+                    Commands = string.IsNullOrWhiteSpace(FaultCommandsBox.Text) ? null : FaultCommandsBox.Text.Trim(),
+                    Probability = FaultProbabilityBox.Text.Trim().Length == 0 ? 100 : ParseFaultNumber(FaultProbabilityBox.Text, "확률"),
+                    StartAfterSeconds = ParseFaultNumber(FaultStartBox.Text, "시작"),
+                    DurationSeconds = ParseFaultNumber(FaultDurationBox.Text, "동안"),
                 };
                 if (faults.Response == FaultResponse.ErrorEndCode)
                 {

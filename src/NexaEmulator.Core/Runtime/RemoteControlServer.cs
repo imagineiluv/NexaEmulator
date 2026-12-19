@@ -66,7 +66,7 @@ namespace NexaEmulator.Runtime
             "POST   /api/devices/{장치}/workflows/{id}/pause",
             "POST   /api/devices/{장치}/workflows/{id}/resume",
             "GET    /api/devices/{장치}/faults",
-            "PUT    /api/devices/{장치}/faults                 {\"scope\": \"all|reads|writes\", \"tag\", \"delayMs\", \"response\": \"normal|errorEndCode|noResponse\", \"endCode\": \"C059\", \"count\", \"disconnectEverySeconds\"}",
+            "PUT    /api/devices/{장치}/faults                 {\"scope\": \"all|reads|writes\", \"tag\", \"commands\": \"0401,1406\", \"delayMs\", \"response\": \"normal|errorEndCode|noResponse|corrupt|partial\", \"endCode\": \"C059\", \"count\", \"probability\", \"startAfterSeconds\", \"durationSeconds\", \"disconnectEverySeconds\"}",
             "DELETE /api/devices/{장치}/faults",
             "POST   /api/devices/{장치}/disconnect",
             "POST   /api/devices/{장치}/suspend",
@@ -713,6 +713,10 @@ namespace NexaEmulator.Runtime
                 w.WriteString("endCode", now.EndCode.ToString("X4", CultureInfo.InvariantCulture));
                 w.WriteNumber("count", now.Count);
                 w.WriteNumber("disconnectEverySeconds", now.DisconnectEverySeconds);
+                if (now.Commands != null) w.WriteString("commands", now.Commands);
+                w.WriteNumber("probability", now.Probability);
+                w.WriteNumber("startAfterSeconds", now.StartAfterSeconds);
+                w.WriteNumber("durationSeconds", now.DurationSeconds);
             });
         }
 
@@ -734,7 +738,7 @@ namespace NexaEmulator.Runtime
                         faults.DelayMs = Number(property.Value, "delayMs");
                         break;
                     case "response":
-                        faults.Response = ParseEnum<FaultResponse>(Text(property.Value, "response"), "response", "normal, errorEndCode, noResponse");
+                        faults.Response = ParseEnum<FaultResponse>(Text(property.Value, "response"), "response", "normal, errorEndCode, noResponse, corrupt, partial");
                         break;
                     case "endCode":
                         if (!CommFaults.TryParseEndCode(Text(property.Value, "endCode"), out var code)) throw new RemoteException(400, "endCode는 C059 같은 16진수다.");
@@ -746,11 +750,23 @@ namespace NexaEmulator.Runtime
                     case "disconnectEverySeconds":
                         faults.DisconnectEverySeconds = Number(property.Value, "disconnectEverySeconds");
                         break;
+                    case "commands":
+                        faults.Commands = property.Value.ValueKind == JsonValueKind.Null ? null : Text(property.Value, "commands");
+                        break;
+                    case "probability":
+                        faults.Probability = Number(property.Value, "probability");
+                        break;
+                    case "startAfterSeconds":
+                        faults.StartAfterSeconds = Number(property.Value, "startAfterSeconds");
+                        break;
+                    case "durationSeconds":
+                        faults.DurationSeconds = Number(property.Value, "durationSeconds");
+                        break;
                     case "active":
                     case "text":
                         break; // GET으로 받은 것을 그대로 다시 보내도 되게
                     default:
-                        throw new RemoteException(400, "모르는 키 '" + property.Name + "'다. scope, tag, delayMs, response, endCode, count, disconnectEverySeconds를 쓴다.");
+                        throw new RemoteException(400, "모르는 키 '" + property.Name + "'다. scope, tag, commands, delayMs, response, endCode, count, probability, startAfterSeconds, durationSeconds, disconnectEverySeconds를 쓴다.");
                 }
             }
 

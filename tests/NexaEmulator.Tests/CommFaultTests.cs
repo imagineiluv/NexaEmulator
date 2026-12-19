@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
+using NexaLogic.Plc.Simulator;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -306,6 +307,124 @@ namespace NexaEmulator.Tests
             Assert.Equal(0xC05B, code);
             Assert.False(CommFaults.TryParseEndCode("0", out _));
             Assert.False(CommFaults.TryParseEndCode("XYZ", out _));
+        }
+
+        /// <summary>확률: 요청마다 0~99를 뽑아 확률보다 작을 때만 넣는다. 횟수는 넣은 것만 센다.</summary>
+        [Fact]
+        public async Task Probability_picks_requests_by_the_roll_and_count_only_counts_injected_ones()
+        {
+            await using var device = await StartAsync();
+            var rolls = new Queue<int>(new[] { 10, 90, 49, 50, 0, 0 });
+            device.Relay.Roll = () => rolls.Dequeue();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            device.SetFaults(new CommFaults { Response = FaultResponse.ErrorEndCode, Probability = 50, Count = 3 });
+
+            var codes = new List<int>();
+            for (var i = 0; i < 6; i++)
+                codes.Add((await client.ExchangeAsync(0x0401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2000, 1))).EndCode);
+            // 10 넣음, 90 안 넣음, 49 넣음, 50 안 넣음, 0 넣음(세 번째), 0은 횟수를 다 써서 안 넣음
+            Assert.Equal(new[] { 0xC059, 0, 0xC059, 0, 0xC059, 0 }, codes);
+            Assert.Equal("모든 요청: 오류 C059 응답 (50% 확률, 앞 3번)", device.Faults.Describe());
+        }
+
+        [Fact]
+        public async Task Commands_pick_only_the_listed_mc_commands()
+        {
+            await using var device = await StartAsync();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            device.SetFaults(new CommFaults { Response = FaultResponse.ErrorEndCode, EndCode = 0xC05B, Commands = "1401, 0x1406" });
+
+            Assert.Equal(new ushort[] { 0 }, await client.ReadWordsAsync(McTestClient.D, 2000, 1));
+            var (endCode, _) = await client.ExchangeAsync(0x1401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2000, 1).Concat(new byte[] { 5, 0 }).ToArray());
+            Assert.Equal(0xC05B, endCode);
+            Assert.Equal("모든 요청(명령 1401·1406): 오류 C05B 응답", device.Faults.Describe());
+
+            Assert.Contains("명령 '14O1'", Assert.Throws<ArgumentException>(() => device.SetFaults(new CommFaults { DelayMs = 1, Commands = "14O1" })).Message);
+            Assert.Equal(new ushort[] { 0x0401, 0x1406 }, CommFaults.ParseCommands("0401;1406 0401"));
+        }
+
+        /// <summary>시간 창: 적용하고 1초 뒤부터 1초 동안만 넣는다.</summary>
+        [Fact]
+        public async Task Time_window_starts_late_and_stops_by_itself()
+        {
+            await using var device = await StartAsync();
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            device.SetFaults(new CommFaults { Response = FaultResponse.ErrorEndCode, StartAfterSeconds = 1, DurationSeconds = 1 });
+            Assert.Equal("모든 요청: 오류 C059 응답 · 1초 뒤부터 1초 동안", device.Faults.Describe());
+
+            async Task<int> ReadCode() => (await client.ExchangeAsync(0x0401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2000, 1))).EndCode;
+            Assert.Equal(0, await ReadCode());
+            await Task.Delay(1400);
+            Assert.Equal(0xC059, await ReadCode());
+            await Task.Delay(1200);
+            Assert.Equal(0, await ReadCode());
+
+            var window = new CommFaults { StartAfterSeconds = 2, DurationSeconds = 3 };
+            Assert.False(window.InWindow(TimeSpan.FromSeconds(1.9)));
+            Assert.True(window.InWindow(TimeSpan.FromSeconds(2)));
+            Assert.True(window.InWindow(TimeSpan.FromSeconds(4.9)));
+            Assert.False(window.InWindow(TimeSpan.FromSeconds(5)));
+            Assert.True(new CommFaults { StartAfterSeconds = 2 }.InWindow(TimeSpan.FromDays(1)));
+        }
+
+        /// <summary>깨진 응답: 읽기는 데이터를 뒤집고, 데이터가 없는 쓰기 응답은 서브헤더를 깨뜨린다(쓰기는 들어간다).</summary>
+        [Fact]
+        public async Task Corrupt_flips_the_data_or_the_subheader()
+        {
+            await using var device = await StartAsync();
+            var notices = new List<string>();
+            device.FaultInjected += (s, e) => { lock (notices) notices.Add(e.Message); };
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            await client.WriteWordsAsync(McTestClient.D, 2000, 0x1234);
+            device.SetFaults(new CommFaults { Response = FaultResponse.Corrupt });
+
+            var (endCode, body) = await client.ExchangeAsync(0x0401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2000, 1));
+            Assert.Equal(0, endCode);
+            Assert.Equal(new byte[] { 0xCB, 0xED }, body); // 0x1234의 비트 반전 0xEDCB
+
+            await client.WriteRequestAsync(0x1401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2001, 1).Concat(new byte[] { 7, 0 }).ToArray());
+            var raw = await client.ReadRawAsync(11);
+            Assert.Equal(new byte[] { 0x2F, 0xFF }, raw.Take(2).ToArray());
+            Assert.Equal(new byte[] { 0x00, 0x00 }, raw.Skip(9).ToArray()); // 종료 코드는 그대로 0
+            Assert.Equal(7, device.Memory.ReadWords(McDevice.D, 2001, 1)[0]);
+            lock (notices) Assert.Equal(new[] { "깨진 응답: 0401 0000 D2000×1", "깨진 응답: 1401 0000 D2001×1" }, notices);
+
+            var ascii = Encoding.ASCII.GetBytes("D00000FF03FF00" + "0008" + "0000" + "12AB");
+            Assert.Equal("D00000FF03FF00" + "0008" + "0000" + "ED54", Encoding.ASCII.GetString(McRequest.Corrupt(ascii, true)));
+            var asciiWrite = Encoding.ASCII.GetBytes("D00000FF03FF00" + "0004" + "0000");
+            Assert.StartsWith("2FFF00FF", Encoding.ASCII.GetString(McRequest.Corrupt(asciiWrite, true)));
+        }
+
+        [Fact]
+        public async Task Partial_sends_half_the_response_and_closes()
+        {
+            await using var device = await StartAsync();
+            var notices = new List<string>();
+            device.FaultInjected += (s, e) => { lock (notices) notices.Add(e.Message); };
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Response = FaultResponse.Partial, Count = 1 });
+
+            await client.WriteRequestAsync(0x0401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2000, 2));
+            var got = await client.ReadToEndAsync(); // 머리 9 + 종료 코드 2 + 데이터 4 = 15바이트의 앞 7바이트
+            Assert.Equal(7, got.Length);
+            Assert.Equal(new byte[] { 0xD0, 0x00 }, got.Take(2).ToArray());
+            lock (notices) Assert.Equal("응답 7/15바이트만 보내고 끊었다: 0401 0000 D2000×2", Assert.Single(notices));
+
+            // 횟수 1을 썼다. 다시 붙으면 정상이다.
+            using var again = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            Assert.Equal(2, (await again.ReadWordsAsync(McTestClient.D, 2000, 2)).Length);
+        }
+
+        [Fact]
+        public void New_fault_settings_are_validated()
+        {
+            Assert.Contains("확률은 1~100%", Assert.Throws<ArgumentException>(() => new CommFaults { Probability = 0 }.Validate()).Message);
+            Assert.Contains("시작은 0~", Assert.Throws<ArgumentException>(() => new CommFaults { StartAfterSeconds = -1 }.Validate()).Message);
+            Assert.Contains("동안은 0~", Assert.Throws<ArgumentException>(() => new CommFaults { DurationSeconds = CommFaults.MaxWindowSeconds + 1 }.Validate()).Message);
+            Assert.Contains("없는 값", Assert.Throws<ArgumentException>(() => new CommFaults { Response = (FaultResponse)9 }.Validate()).Message);
+            Assert.Equal("쓰기: 깨진 응답 · 5초마다 끊기 · 10초 뒤부터 끌 때까지",
+                new CommFaults { Scope = FaultScope.Writes, Response = FaultResponse.Corrupt, DisconnectEverySeconds = 5, StartAfterSeconds = 10 }.Describe());
+            Assert.Equal("모든 요청: 응답 절반 뒤 끊기 · 30초 동안", new CommFaults { Response = FaultResponse.Partial, DurationSeconds = 30 }.Describe());
         }
     }
 }
