@@ -56,6 +56,7 @@
       <Link>Properties\SharedAssemblyInfo.cs</Link>
     </Compile>
     <Compile Include="DeviceTests.cs" />
+    <Compile Include="EdgeRouteTests.cs" />
     <Compile Include="ProjectFileTests.cs" />
     <Compile Include="TagTests.cs" />
     <Compile Include="TestSupport.cs" />

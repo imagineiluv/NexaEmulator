@@ -397,15 +397,33 @@ namespace NexaEmulator.Desktop.Controls
             var index = Math.Max(0, outputs.ToList().IndexOf(edge.FromPort));
             var start = new Point(from.X + NodeWidth, from.Y + HeightOf(from) * (index + 1) / (outputs.Count + 1));
             var end = new Point(to.X - 2, to.Y + HeightOf(to) / 2);
-            var bend = Math.Max(40, Math.Abs(end.X - start.X) / 2);
-            var c1 = new Point(start.X + bend, start.Y);
-            var c2 = new Point(end.X - bend, end.Y);
 
             var taken = _ports.TryGetValue(from.Id, out var port) && port == edge.FromPort;
             var stroke = taken ? Brush("Nx.Success") : Brush("Nx.Edge");
 
+            // 다음 노드가 오른쪽에 있으면 곡선, 왼쪽이나 바로 위·아래면 두 카드를 피해 돌아가는 꺾은선.
             var figure = new PathFigure { StartPoint = start };
-            figure.Segments.Add(new BezierSegment(c1, c2, end, true));
+            Point labelAt;
+            var startAt = new RoutePoint(start.X, start.Y);
+            var endAt = new RoutePoint(end.X, end.Y);
+            if (EdgeRoute.IsForward(BoxOf(from), BoxOf(to), startAt, endAt))
+            {
+                var bend = EdgeRoute.CurveBend(startAt, endAt);
+                var c1 = new Point(start.X + bend, start.Y);
+                var c2 = new Point(end.X - bend, end.Y);
+                figure.Segments.Add(new BezierSegment(c1, c2, end, true));
+                labelAt = Bezier(start, c1, c2, end, 0.35);
+            }
+            else
+            {
+                var route = EdgeRoute.Detour(BoxOf(from), BoxOf(to), startAt, endAt, _model.Nodes.Select(BoxOf), index)
+                    .Select(p => new Point(p.X, p.Y))
+                    .ToList();
+                AddRounded(figure, route, 8);
+                // 이름표는 앞 노드 옆의 첫 세로 마디 가운데에 둔다.
+                labelAt = new Point(route[1].X, (route[1].Y + route[2].Y) / 2);
+            }
+
             var geometry = new PathGeometry();
             geometry.Figures.Add(figure);
             Children.Add(new Path { Data = geometry, Stroke = stroke, StrokeThickness = taken ? 2 : 1.5 });
@@ -428,11 +446,35 @@ namespace NexaEmulator.Desktop.Controls
                     Child = new TextBlock { Text = edge.FromPort, FontSize = 10.5, Foreground = taken ? stroke : Brush("Nx.TextMuted") },
                 };
                 label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                var at = Bezier(start, c1, c2, end, 0.35);
-                SetLeft(label, at.X - label.DesiredSize.Width / 2);
-                SetTop(label, at.Y - label.DesiredSize.Height / 2);
+                SetLeft(label, labelAt.X - label.DesiredSize.Width / 2);
+                SetTop(label, labelAt.Y - label.DesiredSize.Height / 2);
                 Children.Add(label);
             }
+        }
+
+        private static NodeBox BoxOf(NodeModel node) => new NodeBox(node.X, node.Y, NodeWidth, HeightOf(node));
+
+        /// <summary>꺾은선을 그리되, 꺾이는 곳은 반지름 <paramref name="radius"/>로 둥글린다.</summary>
+        private static void AddRounded(PathFigure figure, IReadOnlyList<Point> points, double radius)
+        {
+            for (var i = 1; i < points.Count - 1; i++)
+            {
+                var into = points[i] - points[i - 1];
+                var outOf = points[i + 1] - points[i];
+                var r = Math.Min(radius, Math.Min(into.Length, outOf.Length) / 2);
+                if (r < 0.5)
+                {
+                    figure.Segments.Add(new LineSegment(points[i], true));
+                    continue;
+                }
+
+                into.Normalize();
+                outOf.Normalize();
+                figure.Segments.Add(new LineSegment(points[i] - into * r, true));
+                figure.Segments.Add(new QuadraticBezierSegment(points[i], points[i] + outOf * r, true));
+            }
+
+            figure.Segments.Add(new LineSegment(points[points.Count - 1], true));
         }
 
         private static Point Bezier(Point p0, Point p1, Point p2, Point p3, double t)
