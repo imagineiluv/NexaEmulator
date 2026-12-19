@@ -166,8 +166,11 @@ namespace NexaEmulator.Runtime
             if (Volatile.Read(ref _disposed) != 0) return;
             var wordCopy = unit == McAccessUnit.Word ? (words ?? Enumerable.Empty<ushort>()).ToArray() : null;
             var bitCopy = unit == McAccessUnit.Word ? null : (bits ?? Enumerable.Empty<bool>()).ToArray();
-            Add(new Line(CommPrefix, at, null, () => AccessFields(catalog, device, kind, target, start, count, unit, wordCopy, bitCopy)));
+            Defer(CommPrefix, at, () => AccessFields(catalog, device, kind, target, start, count, unit, wordCopy, bitCopy));
         }
+
+        /// <summary>칸을 기록 스레드에서 만들 줄을 넣는다. <paramref name="build"/>는 넣는 쪽이 복사해 둔 값만 써야 한다.</summary>
+        internal void Defer(string prefix, DateTimeOffset at, Func<string?[]> build) => Add(new Line(prefix, at, null, build));
 
         /// <summary>기록 스레드에서: 주소, 크기, 겹치는 블록, HEX(또는 비트) 칸.</summary>
         private static string?[] AccessFields(TagCatalog catalog, string device, string kind, McDevice target, int start, int count,
@@ -344,15 +347,42 @@ namespace NexaEmulator.Runtime
             return false;
         }
 
-        /// <summary>남은 줄을 다 쓰고 닫는다(최대 5초 기다린다).</summary>
+        /// <summary>닫을 때 남은 줄을 쓰도록 기다리는 시간.</summary>
+        internal TimeSpan DisposeWait { get; set; } = TimeSpan.FromSeconds(5);
+
+        /// <summary>
+        /// 남은 줄을 다 쓰고 닫는다(<see cref="DisposeWait"/>만큼 기다린다). 그 안에 못 끝내면 큐를 닫지 않고
+        /// 남은 줄 수만 Trace에 남긴다. 기록 스레드는 배경 스레드라 이어 쓰다가 프로그램과 함께 끝난다.
+        /// 큐를 그때 닫으면 기록 스레드가 <see cref="ObjectDisposedException"/>으로 끝나 프로그램 종료를 막을 수 있다.
+        /// </summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             EmulatorLog.Logged -= OnEmulatorLog;
             _queue.CompleteAdding();
-            _thread.Join(TimeSpan.FromSeconds(5));
-            _queue.Dispose();
+            if (_thread.Join(DisposeWait))
+            {
+                _queue.Dispose();
+                return;
+            }
+
+            int left;
+            try
+            {
+                left = _queue.Count;
+            }
+            catch (ObjectDisposedException)
+            {
+                left = 0;
+            }
+
+            Unwritten = left;
+            System.Diagnostics.Trace.TraceWarning("NexaEmulator 기록 파일을 {0}초 안에 다 쓰지 못했다. 남은 줄 {1}개는 쓰지 못할 수 있다.",
+                DisposeWait.TotalSeconds.ToString(CultureInfo.InvariantCulture), left);
         }
+
+        /// <summary>닫을 때 제한 시간 안에 쓰지 못하고 남은 줄 수(잘 닫았으면 0).</summary>
+        public int Unwritten { get; private set; }
 
         /// <summary>큐의 한 줄: 다 만든 칸(<see cref="Fields"/>), 또는 기록 스레드에서 칸을 만들 함수(<see cref="Build"/>).</summary>
         private sealed class Line

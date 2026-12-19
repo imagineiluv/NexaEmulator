@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
@@ -150,6 +151,56 @@ namespace NexaEmulator.Tests
             finally
             {
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task Dispose_that_times_out_leaves_the_queue_to_the_writer_and_counts_what_is_left()
+        {
+            var folder = NewFolder();
+            using var gate = new ManualResetEventSlim();
+            try
+            {
+                var logs = new EmulatorLogFiles(folder) { DisposeWait = TimeSpan.FromMilliseconds(100) };
+                // 기록 스레드가 첫 줄을 만들다 멈춘 사이에 닫는다.
+                logs.Defer(EmulatorLogFiles.CommPrefix, DateTimeOffset.Now, () =>
+                {
+                    gate.Wait(TimeSpan.FromSeconds(10));
+                    return new[] { "EQ01_PLC", "알림", null, null, null, "막힌 줄" };
+                });
+                logs.Note("EQ01_PLC", "뒤에 남은 줄");
+                logs.Dispose();
+                Assert.Equal(1, logs.Unwritten);
+                logs.Note("EQ01_PLC", "닫은 뒤 줄");
+
+                // 큐를 닫지 않았으니 기록 스레드는 예외 없이 남은 줄을 쓰고 끝난다.
+                gate.Set();
+                var comm = logs.PathFor(EmulatorLogFiles.CommPrefix, DateTime.Now.Date);
+                var text = string.Empty;
+                for (var i = 0; i < 100 && !text.Contains("뒤에 남은 줄"); i++)
+                {
+                    await Task.Delay(50);
+                    text = ReadShared(comm);
+                }
+
+                Assert.Contains("막힌 줄", text);
+                Assert.Contains("뒤에 남은 줄", text);
+                Assert.DoesNotContain("닫은 뒤 줄", text);
+            }
+            finally
+            {
+                gate.Set();
+                for (var i = 0; i < 50 && Directory.Exists(folder); i++)
+                {
+                    try
+                    {
+                        Directory.Delete(folder, true);
+                    }
+                    catch (IOException)
+                    {
+                        await Task.Delay(50);
+                    }
+                }
             }
         }
 
