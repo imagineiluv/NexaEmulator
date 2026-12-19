@@ -700,17 +700,23 @@ namespace NexaEmulator.Desktop
 
         // ── 캔버스 확대·축소
 
-        private void OnZoomIn(object sender, RoutedEventArgs e) => FlowCanvas.Zoom += 0.1;
+        private void OnZoomIn(object sender, RoutedEventArgs e) => FlowCanvas.ZoomAround(FlowCanvas.Zoom + 0.1);
 
-        private void OnZoomOut(object sender, RoutedEventArgs e) => FlowCanvas.Zoom -= 0.1;
+        private void OnZoomOut(object sender, RoutedEventArgs e) => FlowCanvas.ZoomAround(FlowCanvas.Zoom - 0.1);
 
         private void OnFitCanvas(object sender, RoutedEventArgs e) => FlowCanvas.FitToViewport(1.25);
 
+        /// <summary>휠은 마우스 자리를 중심으로 확대·축소한다. Shift+휠은 옆으로 스크롤한다. 화면 이동은 빈 곳을 끈다.</summary>
         private void OnCanvasWheel(object sender, MouseWheelEventArgs e)
         {
-            if (Keyboard.Modifiers != ModifierKeys.Control) return;
-            FlowCanvas.Zoom += e.Delta > 0 ? 0.1 : -0.1;
             e.Handled = true;
+            if (Keyboard.Modifiers == ModifierKeys.Shift)
+            {
+                CanvasScroll.ScrollToHorizontalOffset(CanvasScroll.HorizontalOffset - e.Delta);
+                return;
+            }
+
+            FlowCanvas.ZoomAround(FlowCanvas.Zoom + (e.Delta > 0 ? 0.1 : -0.1), e.GetPosition(CanvasScroll));
         }
 
         private void OnCanvasScrollChanged(object sender, ScrollChangedEventArgs e)

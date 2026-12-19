@@ -62,12 +62,13 @@ namespace NexaEmulator.Desktop.Controls
             FocusVisualStyle = null;
             LayoutTransform = _scale;
             _tick.Tick += (s, e) => UpdateProgress();
+            // 노드 카드는 누름을 스스로 처리하므로, 여기 오는 것은 빈 곳·연결선이다. 끌면 화면을 옮기고, 끌지 않고 떼면 고른 것을 푼다.
             MouseLeftButtonDown += (s, e) =>
             {
-                if (e.OriginalSource != this) return;
                 // 먼저 포커스를 옮겨 오른쪽 칸 글 상자의 입력을 지금 고른 노드에 넣게 한다.
                 Focus();
-                Select(null);
+                BeginPan(e, MouseButton.Left, e.OriginalSource == this);
+                e.Handled = true;
             };
         }
 
@@ -165,6 +166,28 @@ namespace NexaEmulator.Desktop.Controls
             Redraw();
         }
 
+        /// <summary>
+        /// 배율을 바꾸되, 둘러싼 스크롤 영역의 <paramref name="anchor"/>(영역 기준 좌표, 없으면 가운데) 아래에 있던 점을 그 자리에 둔다.
+        /// </summary>
+        public void ZoomAround(double zoom, Point? anchor = null)
+        {
+            var scroller = Scroller;
+            if (scroller is null)
+            {
+                Zoom = zoom;
+                return;
+            }
+
+            var at = anchor ?? new Point(scroller.ViewportWidth / 2, scroller.ViewportHeight / 2);
+            var old = Zoom;
+            var point = new Point((scroller.HorizontalOffset + at.X) / old, (scroller.VerticalOffset + at.Y) / old);
+            Zoom = zoom;
+            if (Math.Abs(Zoom - old) < 0.001) return;
+            scroller.UpdateLayout();
+            scroller.ScrollToHorizontalOffset(Math.Max(0, point.X * Zoom - at.X));
+            scroller.ScrollToVerticalOffset(Math.Max(0, point.Y * Zoom - at.Y));
+        }
+
         /// <summary>노드가 모두 보이게 배율을 맞춘다. 배율은 <paramref name="minZoom"/>~<paramref name="maxZoom"/> 안에서 고른다(작으면 스크롤한다).</summary>
         public void FitToViewport(double maxZoom, double minZoom = MinZoom)
         {
@@ -172,6 +195,11 @@ namespace NexaEmulator.Desktop.Controls
             var width = _model.Nodes.Max(n => n.X) + NodeWidth + 80;
             var height = _model.Nodes.Max(n => n.Y) + NodeHeight + 80;
             Zoom = Math.Max(minZoom, Math.Min(maxZoom, Math.Min(_viewport.Width / width, _viewport.Height / height)));
+            // 옮겨 둔 화면도 처음 자리로 돌린다(맞춘 배율은 왼쪽 위부터 노드가 다 보이게 잡았다).
+            var scroller = Scroller;
+            if (scroller is null) return;
+            scroller.UpdateLayout();
+            scroller.ScrollToHome();
         }
 
         public void Redraw()
@@ -199,8 +227,11 @@ namespace NexaEmulator.Desktop.Controls
             var zoom = _scale.ScaleX;
             var contentWidth = _model?.Nodes.Select(n => n.X + NodeWidth + 60).DefaultIfEmpty(0).Max() ?? 0;
             var contentHeight = _model?.Nodes.Select(n => n.Y + NodeHeight + 90).DefaultIfEmpty(0).Max() ?? 0;
-            Width = Math.Max(contentWidth, Math.Max(0, _viewport.Width - 2) / zoom);
-            Height = Math.Max(contentHeight, Math.Max(0, _viewport.Height - 2) / zoom);
+            // 오른쪽·아래로 보이는 영역의 반만큼 빈 곳을 더 둔다. 끌어서 옮기거나 마우스 자리에서 확대할 때 끝에 막히지 않게.
+            var viewWidth = Math.Max(0, _viewport.Width - 2) / zoom;
+            var viewHeight = Math.Max(0, _viewport.Height - 2) / zoom;
+            Width = Math.Max(contentWidth > 0 ? contentWidth + viewWidth / 2 : 0, viewWidth);
+            Height = Math.Max(contentHeight > 0 ? contentHeight + viewHeight / 2 : 0, viewHeight);
         }
 
         // ───────── 노드 ─────────
@@ -525,6 +556,100 @@ namespace NexaEmulator.Desktop.Controls
             ((UIElement)sender).ReleaseMouseCapture();
             Mouse.Captured?.ReleaseMouseCapture();
             NodeMoved?.Invoke(this, EventArgs.Empty);
+        }
+
+        // ───────── 화면 옮기기 ─────────
+
+        private Point? _panFrom;
+        private Vector _panOffset;
+        private MouseButton _panButton;
+        private bool _panMoved;
+        private bool _panOnBackground;
+
+        /// <summary>캔버스를 담은 스크롤 영역.</summary>
+        private ScrollViewer? Scroller
+        {
+            get
+            {
+                var at = VisualTreeHelper.GetParent(this);
+                while (at != null && !(at is ScrollViewer)) at = VisualTreeHelper.GetParent(at);
+                return at as ScrollViewer;
+            }
+        }
+
+        /// <summary>가운데 단추는 노드 카드 위에서도 화면을 옮긴다.</summary>
+        protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+        {
+            base.OnPreviewMouseDown(e);
+            if (e.ChangedButton != MouseButton.Middle || _dragging != null) return;
+            Focus();
+            BeginPan(e, MouseButton.Middle, false);
+            e.Handled = true;
+        }
+
+        private void BeginPan(MouseButtonEventArgs e, MouseButton button, bool onBackground)
+        {
+            var scroller = Scroller;
+            if (scroller is null)
+            {
+                if (onBackground) Select(null);
+                return;
+            }
+
+            _panFrom = e.GetPosition(scroller);
+            _panOffset = new Vector(scroller.HorizontalOffset, scroller.VerticalOffset);
+            _panButton = button;
+            _panMoved = false;
+            _panOnBackground = onBackground;
+            CaptureMouse();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_panFrom is null) return;
+            var scroller = Scroller;
+            var pressed = _panButton == MouseButton.Middle ? e.MiddleButton : e.LeftButton;
+            if (scroller is null || pressed != MouseButtonState.Pressed)
+            {
+                EndPan();
+                return;
+            }
+
+            var moved = e.GetPosition(scroller) - _panFrom.Value;
+            if (!_panMoved && Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            _panMoved = true;
+            Cursor = Cursors.SizeAll;
+            scroller.ScrollToHorizontalOffset(_panOffset.X - moved.X);
+            scroller.ScrollToVerticalOffset(_panOffset.Y - moved.Y);
+            e.Handled = true;
+        }
+
+        protected override void OnMouseUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_panFrom is null || e.ChangedButton != _panButton) return;
+            var click = !_panMoved && _panOnBackground;
+            EndPan();
+            if (click) Select(null);
+            e.Handled = true;
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            // 노드 카드가 잡았다 놓은 것도 여기로 올라온다. 캔버스 자신이 놓쳤을 때만 끝낸다.
+            if (ReferenceEquals(e.OriginalSource, this)) EndPan();
+        }
+
+        private void EndPan()
+        {
+            if (_panFrom is null) return;
+            _panFrom = null;
+            ClearValue(CursorProperty);
+            if (IsMouseCaptured) ReleaseMouseCapture();
         }
 
         // ───────── 테마 ─────────

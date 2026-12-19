@@ -505,7 +505,7 @@
                   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="20,18,20,20">
                       <TextBlock x:Name="NodeEmptyText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap"
-                                 Text="캔버스에서 노드를 누르면 여기서 고친다. 카드는 끌어서 옮기고, Delete 키로 지운다." />
+                                 Text="캔버스에서 노드를 누르면 여기서 고친다. 카드는 끌어서 옮기고, Delete 키로 지운다. 빈 곳을 끌면 화면이 움직이고, 휠로 확대·축소한다." />
                       <StackPanel x:Name="NodeDetails">
                         <DockPanel>
                           <TextBlock DockPanel.Dock="Left" x:Name="NodeIconText" Style="{StaticResource Nx.Icon}" FontSize="16"
