@@ -59,6 +59,7 @@
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
     <Compile Include="LifecycleTests.cs" />
+    <Compile Include="LogFileTests.cs" />
     <Compile Include="ProjectFileTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="SettingsTests.cs" />

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -63,6 +64,7 @@ namespace NexaEmulator.Desktop
 
         private string? _settingsPath;
         private EmulatorHost? _host;
+        private EmulatorLogFiles? _logFiles;
         private DeviceRuntime? _device;
         private WorkflowModel? _editing;
         private string? _editingPath;
@@ -251,8 +253,12 @@ namespace NexaEmulator.Desktop
             }
 
             RememberSettings(settingsPath);
+            _logFiles = EmulatorLogFiles.Open(settings);
+            UpdateLogFolderButton();
+            var logFiles = _logFiles;
             _host = await EmulatorHost.StartAsync(settings, engine =>
             {
+                logFiles?.Watch(engine.Device, engine);
                 engine.Progress += OnProgress;
                 engine.WorkflowsChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -290,7 +296,17 @@ namespace NexaEmulator.Desktop
             _device = null;
             var host = _host;
             _host = null;
-            if (host != null) await host.DisposeAsync();
+            try
+            {
+                if (host != null) await host.DisposeAsync();
+            }
+            finally
+            {
+                // 장치를 다 닫은 뒤에 닫는다(닫히며 난 끊김까지 남게). 남은 줄을 쓰는 동안 화면이 멈추지 않게 다른 스레드에서.
+                var logFiles = _logFiles;
+                _logFiles = null;
+                if (logFiles != null) await Task.Run(logFiles.Dispose);
+            }
         }
 
         protected override async void OnClosing(CancelEventArgs e)
@@ -647,7 +663,7 @@ namespace NexaEmulator.Desktop
                 device.SetFaults(faults);
                 var applied = device.Faults;
                 ShowFaultState(applied, null);
-                AddComm(runtime, CommRow.ForNotice(runtime.Name, applied.IsActive ? "통신 이상을 켰다: " + applied.Describe() : "통신 이상을 모두 껐다."));
+                AddNotice(runtime, applied.IsActive ? "통신 이상을 켰다: " + applied.Describe() : "통신 이상을 모두 껐다.");
                 SetStatus(runtime.Name + " 통신 이상: " + applied.Describe());
             }
             catch (Exception ex) when (ex is FormatException || ex is ArgumentException || ex is KeyNotFoundException)
@@ -677,7 +693,7 @@ namespace NexaEmulator.Desktop
             var wasActive = device.Faults.IsActive;
             device.SetFaults(new CommFaults());
             ShowFaults();
-            if (wasActive) AddComm(runtime, CommRow.ForNotice(runtime.Name, "통신 이상을 모두 껐다."));
+            if (wasActive) AddNotice(runtime, "통신 이상을 모두 껐다.");
             SetStatus(runtime.Name + " 통신 이상을 모두 껐다.");
         }
 
@@ -697,7 +713,7 @@ namespace NexaEmulator.Desktop
             else device.Resume();
             row.Refresh();
             UpdateStatusBar();
-            AddComm(row.Runtime, CommRow.ForNotice(device.Name, device.IsListening ? "다시 받기 시작" : "연결을 끊고 새 접속을 막음"));
+            AddNotice(row.Runtime, device.IsListening ? "다시 받기 시작" : "연결을 끊고 새 접속을 막음");
         }
 
         private void RefreshLive()
@@ -1593,6 +1609,39 @@ namespace NexaEmulator.Desktop
             var device = runtime.Device!;
             var blocks = device.Catalog.Blocks.Where(b => b.Overlaps(e)).Select(b => b.Name).ToList();
             AddComm(runtime, CommRow.ForWrite(runtime.Name, e, blocks));
+        }
+
+        /// <summary>화면에서 한 일(통신 이상 켜기, 받기 멈춤 등)을 통신 기록과 기록 파일에 남긴다.</summary>
+        private void AddNotice(DeviceRuntime runtime, string message)
+        {
+            _logFiles?.Note(runtime.Name, message);
+            AddComm(runtime, CommRow.ForNotice(runtime.Name, message));
+        }
+
+        private void UpdateLogFolderButton()
+        {
+            var text = _logFiles is null ? "기록 파일 꺼짐(설정의 logs)" : "기록 파일 폴더 열기 — " + _logFiles.Folder;
+            LogFolderButton.ToolTip = text;
+            AutomationProperties.SetName(LogFolderButton, text);
+        }
+
+        private void OnOpenLogFolder(object sender, RoutedEventArgs e)
+        {
+            var folder = _logFiles?.Folder;
+            if (folder is null)
+            {
+                SetStatus("기록 파일을 쓰지 않는다. 장치를 띄우지 않았거나 설정에서 logs.enabled가 false다.");
+                return;
+            }
+
+            try
+            {
+                Process.Start("explorer.exe", "\"" + folder + "\"");
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+            {
+                SetStatus("기록 폴더를 열지 못했다: " + ex.Message);
+            }
         }
 
         private void AddComm(DeviceRuntime runtime, CommRow row)

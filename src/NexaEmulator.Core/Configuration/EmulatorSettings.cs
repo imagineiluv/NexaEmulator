@@ -24,6 +24,10 @@ namespace NexaEmulator.Configuration
     ///     ioConfigFile: C:\Client\IOConfig.json
     ///     ioDriverName: EQ01_PLC
     ///     workflowFolder: workflows/EQ01_PLC
+    /// logs:                 # 생략하면 %LOCALAPPDATA%\NexaEmulator\logs에 14일치
+    ///   folder: logs
+    ///   keepDays: 14
+    ///   intervalRuns: false   # 간격 트리거 워크플로우는 실패만
     /// </code>
     /// 경로는 따옴표 없이 적거나 작은따옴표로 감싼다. 큰따옴표 안에서는 \가 이스케이프 문자다.
     /// </remarks>
@@ -49,6 +53,9 @@ namespace NexaEmulator.Configuration
             .Build();
 
         public List<DeviceSettings> Devices { get; set; } = new List<DeviceSettings>();
+
+        /// <summary>진행·통신 기록 파일. 생략하면 기본값(<see cref="LogSettings"/>).</summary>
+        public LogSettings? Logs { get; set; }
 
         /// <summary>이 설정을 읽은 파일의 폴더. 상대 경로를 풀 때 쓴다.</summary>
         [YamlIgnore]
@@ -90,6 +97,7 @@ namespace NexaEmulator.Configuration
         {
             if (Devices.Any(d => d is null)) throw new InvalidDataException("devices에 빈 항목(- 만 있는 줄)이 있다.");
             foreach (var device in Devices) device.Validate();
+            Logs?.Validate();
             var twice = Devices.GroupBy(d => d.Name.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (twice != null) throw new InvalidDataException("장치 이름 '" + twice.Key + "'이 두 번 나온다.");
         }
@@ -110,6 +118,9 @@ namespace NexaEmulator.Configuration
             Validate();
             AtomicFile.WriteAllText(path, ToYaml(), new UTF8Encoding(false));
         }
+
+        /// <summary>기록 파일을 쓸 폴더. logs.folder가 없으면 %LOCALAPPDATA%\NexaEmulator\logs.</summary>
+        public string LogFolder() => Resolve(Logs?.Folder) ?? LogSettings.DefaultFolder;
 
         /// <summary>설정 파일 폴더 기준으로 경로를 푼다. 비어 있으면 null.</summary>
         public string? Resolve(string? path)
@@ -141,6 +152,39 @@ namespace NexaEmulator.Configuration
             var to = end.Line == start.Line ? (int)Math.Min(Math.Max(end.Column - 1, from), line.Length) : line.Length;
             return line.Substring(from, to - from).Trim();
         }
+    }
+
+    /// <summary>
+    /// 진행·통신 기록 파일(날짜마다 comm-yyyyMMdd.log, run-yyyyMMdd.log). 화면의 일시정지·거르기와 관계없이 모두 남는다.
+    /// </summary>
+    public sealed class LogSettings
+    {
+        public const int DefaultKeepDays = 14;
+
+        public const int MaxKeepDays = 3650;
+
+        public static string DefaultFolder =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexaEmulator", "logs");
+
+        /// <summary>false면 기록 파일을 쓰지 않는다.</summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>기록 파일 폴더(설정 파일 폴더 기준). 비우면 <see cref="DefaultFolder"/>.</summary>
+        public string? Folder { get; set; }
+
+        /// <summary>이보다 오래된 날짜의 기록 파일은 시작할 때와 날짜가 바뀔 때 지운다. 0이면 지우지 않는다.</summary>
+        public int KeepDays { get; set; } = DefaultKeepDays;
+
+        /// <summary>간격 트리거 워크플로우의 진행도 모두 남긴다. 기본은 실패·취소와 알림만(1초에 몇 줄씩 쌓이지 않게).</summary>
+        public bool IntervalRuns { get; set; }
+
+        public void Validate()
+        {
+            if (KeepDays < 0 || KeepDays > MaxKeepDays)
+                throw new InvalidDataException("logs.keepDays " + KeepDays + "는 0~" + MaxKeepDays + " 안이어야 한다(0이면 지우지 않는다).");
+        }
+
+        public LogSettings Clone() => (LogSettings)MemberwiseClone();
     }
 
     /// <summary>에뮬레이터가 흉내 내는 설비 PLC 하나. 클라이언트 PLC 드라이버 설정의 IP·포트로 이 장치가 받는다.</summary>

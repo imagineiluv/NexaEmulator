@@ -930,6 +930,8 @@
                     <TextBlock Text="내보내기" />
                   </StackPanel>
                 </Button>
+                <Button x:Name="LogFolderButton" Click="OnOpenLogFolder" Style="{StaticResource Nx.IconButton}" Margin="4,0,0,0"
+                        Content="&#xE838;" ToolTip="기록 파일 폴더 열기" />
                 <Button Click="OnClearComm" Margin="8,0,0,0">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74D;" />
