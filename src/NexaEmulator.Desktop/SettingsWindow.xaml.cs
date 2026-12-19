@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 
 namespace NexaEmulator.Desktop
@@ -240,6 +241,16 @@ namespace NexaEmulator.Desktop
                 else if (names.Count == 1) row.IoDriverName = names[0];
             }
         }
+
+        private void OnBrowseSnapshot(object sender, RoutedEventArgs e)
+        {
+            var row = Selected;
+            if (row is null) return;
+            var picked = PickFile("메모리 상태 파일 고르기", MemoryStateFilter, row.SnapshotFile);
+            if (picked != null) row.SnapshotFile = ForField(picked);
+        }
+
+        internal const string MemoryStateFilter = "메모리 상태 (*" + MemorySnapshot.Extension + ")|*" + MemorySnapshot.Extension + "|JSON (*.json)|*.json|모든 파일 (*.*)|*.*";
 
         private void OnBrowseWorkflowFolder(object sender, RoutedEventArgs e)
         {

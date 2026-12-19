@@ -25,6 +25,7 @@ namespace NexaEmulator.Configuration
     ///     ioDriverName: EQ01_PLC
     ///     workflowFolder: workflows/EQ01_PLC
     ///     writeInitValues: true   # 띄울 때 IOConfig의 initValue를 쓴다
+    ///     snapshotFile: states/alarm.memory.json   # 띄울 때 불러올 메모리 상태(선택)
     /// logs:                 # 생략하면 %LOCALAPPDATA%\NexaEmulator\logs에 14일치
     ///   folder: logs
     ///   keepDays: 14
@@ -227,6 +228,12 @@ namespace NexaEmulator.Configuration
         /// 틀린 값은 건너뛰고 태그 탭에 알린다.
         /// </summary>
         public bool WriteInitValues { get; set; }
+
+        /// <summary>
+        /// 띄울 때 불러올 메모리 상태 파일(*.memory.json, 선택). IOConfig 초기값 다음에, 클라이언트를 받기 전에 쓴다.
+        /// 파일이 없거나 맞지 않는 블록은 건너뛰고 태그 탭에 알린다.
+        /// </summary>
+        public string? SnapshotFile { get; set; }
 
         public void Validate()
         {

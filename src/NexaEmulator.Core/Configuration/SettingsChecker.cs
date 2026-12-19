@@ -136,6 +136,7 @@ namespace NexaEmulator.Configuration
                         Add(CheckLevel.Warning, "MAP·IOConfig 경고 " + catalog.Warnings.Count + "개: " + catalog.Warnings[0] +
                                                 (catalog.Warnings.Count > 1 ? " 외" : string.Empty));
                     CheckInitValues(catalog, device, Add);
+                    CheckSnapshot(settings, catalog, device, Add);
                 }
                 catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException ||
                                            ex is System.Xml.XmlException || ex is JsonException || ex is ArgumentException)
@@ -183,6 +184,29 @@ namespace NexaEmulator.Configuration
             var problems = InitValues.Check(catalog);
             if (problems.Count == 0) add(CheckLevel.Ok, "IOConfig 초기값 " + count + "개를 띄울 때 쓴다.");
             else add(CheckLevel.Warning, "IOConfig 초기값 " + problems.Count + "개는 쓰지 못한다: " + problems[0] + (problems.Count > 1 ? " 외" : string.Empty));
+        }
+
+        private static void CheckSnapshot(EmulatorSettings settings, TagCatalog catalog, DeviceSettings device, Action<CheckLevel, string> add)
+        {
+            var path = settings.Resolve(device.SnapshotFile);
+            if (path is null) return;
+            if (!File.Exists(path))
+            {
+                add(CheckLevel.Warning, "메모리 상태 파일이 없다: " + path + ". 불러오지 않고 띄운다.");
+                return;
+            }
+
+            try
+            {
+                var snapshot = MemorySnapshot.Load(path);
+                var problems = snapshot.Check(catalog);
+                if (problems.Count == 0) add(CheckLevel.Ok, "메모리 상태 파일: 블록 " + snapshot.Blocks.Count + "개를 띄울 때 쓴다.");
+                else add(CheckLevel.Warning, "메모리 상태 파일의 블록 " + problems.Count + "개는 쓰지 못한다: " + problems[0] + (problems.Count > 1 ? " 외" : string.Empty));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is JsonException)
+            {
+                add(CheckLevel.Warning, "메모리 상태 파일을 읽지 못했다: " + ex.Message);
+            }
         }
 
         /// <summary>같은 포트를 받을 수 없는 두 장치인지. 0.0.0.0은 모든 주소와 겹친다.</summary>

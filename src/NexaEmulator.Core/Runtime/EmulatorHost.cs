@@ -14,13 +14,14 @@ namespace NexaEmulator.Runtime
     /// <summary>설정의 장치 하나와, 그 장치를 띄운 결과.</summary>
     public sealed class DeviceRuntime
     {
-        internal DeviceRuntime(DeviceSettings settings, PlcDevice? device, WorkflowEngine? engine, string? error, InitValueReport? initValues = null)
+        internal DeviceRuntime(DeviceSettings settings, PlcDevice? device, WorkflowEngine? engine, string? error, WriteReport? initValues = null, WriteReport? snapshot = null)
         {
             Settings = settings;
             Device = device;
             Engine = engine;
             Error = error;
-            InitValues = initValues ?? InitValueReport.None;
+            InitValues = initValues ?? WriteReport.None;
+            Snapshot = snapshot ?? WriteReport.None;
         }
 
         public DeviceSettings Settings { get; }
@@ -33,7 +34,10 @@ namespace NexaEmulator.Runtime
         public string? Error { get; }
 
         /// <summary>띄울 때 쓴 IOConfig 초기값(<see cref="DeviceSettings.WriteInitValues"/>가 꺼져 있으면 비어 있다).</summary>
-        public InitValueReport InitValues { get; }
+        public WriteReport InitValues { get; }
+
+        /// <summary>띄울 때 불러온 메모리 상태 파일(<see cref="DeviceSettings.SnapshotFile"/>가 없으면 비어 있다).</summary>
+        public WriteReport Snapshot { get; }
 
         public string Name => Settings.Name;
 
@@ -151,10 +155,11 @@ namespace NexaEmulator.Runtime
                 engine.Reload();
                 beforeStart?.Invoke(engine);
                 // 기록 파일 등이 붙은 뒤, 클라이언트를 받기 전에 쓴다.
-                var initValues = settings.WriteInitValues ? Runtime.InitValues.Write(device) : InitValueReport.None;
+                var initValues = settings.WriteInitValues ? Runtime.InitValues.Write(device) : WriteReport.None;
+                var snapshot = LoadSnapshot(root, settings, device);
                 await device.StartAsync().ConfigureAwait(false);
                 engine.Start();
-                return new DeviceRuntime(settings, device, engine, null, initValues);
+                return new DeviceRuntime(settings, device, engine, null, initValues, snapshot);
             }
             catch (Exception ex)
             {
@@ -173,6 +178,21 @@ namespace NexaEmulator.Runtime
                 }
 
                 return new DeviceRuntime(settings, null, null, Describe(settings, ex));
+            }
+        }
+
+        /// <summary>설정의 메모리 상태 파일을 쓴다. 파일을 읽지 못해도 장치는 띄운다(이유는 <see cref="WriteReport.Problems"/>에).</summary>
+        private static WriteReport LoadSnapshot(EmulatorSettings root, DeviceSettings settings, PlcDevice device)
+        {
+            var path = root.Resolve(settings.SnapshotFile);
+            if (path is null) return WriteReport.None;
+            try
+            {
+                return MemorySnapshot.Load(path).Apply(device);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is System.Text.Json.JsonException)
+            {
+                return new WriteReport(Array.Empty<string>(), new[] { "메모리 상태 파일을 읽지 못했다(" + path + "): " + ex.Message });
             }
         }
 

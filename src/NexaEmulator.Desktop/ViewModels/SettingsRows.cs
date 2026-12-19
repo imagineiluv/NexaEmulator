@@ -21,6 +21,7 @@ namespace NexaEmulator.Desktop.ViewModels
         private string _workflowFolder;
         private bool _enabled;
         private bool _writeInitValues;
+        private string _snapshotFile;
         private CheckLevel _level = CheckLevel.Ok;
         private int _errors;
         private int _warnings;
@@ -36,6 +37,7 @@ namespace NexaEmulator.Desktop.ViewModels
             _workflowFolder = device.WorkflowFolder ?? string.Empty;
             _enabled = device.Enabled;
             _writeInitValues = device.WriteInitValues;
+            _snapshotFile = device.SnapshotFile ?? string.Empty;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -106,6 +108,12 @@ namespace NexaEmulator.Desktop.ViewModels
             set => Set(ref _writeInitValues, value);
         }
 
+        public string SnapshotFile
+        {
+            get => _snapshotFile;
+            set => Set(ref _snapshotFile, value);
+        }
+
         public string DisplayName => string.IsNullOrWhiteSpace(_name) ? "(이름 없음)" : _name.Trim();
 
         public string Endpoint => (_listenAddress ?? string.Empty).Trim() + ":" + (_portText ?? string.Empty).Trim();
@@ -160,6 +168,7 @@ namespace NexaEmulator.Desktop.ViewModels
             WorkflowFolder = string.IsNullOrWhiteSpace(_workflowFolder) ? "workflows" : _workflowFolder.Trim(),
             Enabled = _enabled,
             WriteInitValues = _writeInitValues,
+            SnapshotFile = Blank(_snapshotFile),
         };
 
         public static string DefaultFolder(string name) => "workflows/" + (string.IsNullOrWhiteSpace(name) ? "PLC" : name.Trim());

@@ -904,6 +904,20 @@
         <TabItem Header="태그">
           <DockPanel Margin="20,16,20,18">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                <Button x:Name="SaveMemoryButton" Click="OnSaveMemory" ToolTip="지금 블록 값을 모두 파일(*.memory.json)로 저장한다">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74E;" />
+                    <TextBlock Text="상태 저장…" />
+                  </StackPanel>
+                </Button>
+                <Button x:Name="LoadMemoryButton" Click="OnLoadMemory" Margin="8,0,0,0" ToolTip="저장한 블록 값을 장치 메모리에 쓴다(에뮬레이터 쪽 쓰기)">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+                    <TextBlock Text="상태 불러오기…" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
               <Grid DockPanel.Dock="Left" Width="300">
                 <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
                 <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="12" Margin="11,0,0,0" HorizontalAlignment="Left"

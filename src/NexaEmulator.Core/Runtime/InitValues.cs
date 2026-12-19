@@ -5,21 +5,21 @@ using NexaEmulator.Tags;
 
 namespace NexaEmulator.Runtime
 {
-    /// <summary>IOConfig 초기값을 쓴 결과.</summary>
-    public sealed class InitValueReport
+    /// <summary>IOConfig 초기값이나 메모리 상태 파일을 쓴 결과.</summary>
+    public sealed class WriteReport
     {
-        public static InitValueReport None { get; } = new InitValueReport(Array.Empty<string>(), Array.Empty<string>());
+        public static WriteReport None { get; } = new WriteReport(Array.Empty<string>(), Array.Empty<string>());
 
-        public InitValueReport(IReadOnlyList<string> written, IReadOnlyList<string> problems)
+        public WriteReport(IReadOnlyList<string> written, IReadOnlyList<string> problems)
         {
             Written = written ?? throw new ArgumentNullException(nameof(written));
             Problems = problems ?? throw new ArgumentNullException(nameof(problems));
         }
 
-        /// <summary>초기값을 쓴 IOName.</summary>
+        /// <summary>쓴 것(초기값은 IOName, 메모리 상태는 블록 이름).</summary>
         public IReadOnlyList<string> Written { get; }
 
-        /// <summary>쓰지 못한 초기값과 그 이유(한 줄씩).</summary>
+        /// <summary>쓰지 못한 것과 그 이유(한 줄씩).</summary>
         public IReadOnlyList<string> Problems { get; }
     }
 
@@ -60,10 +60,10 @@ namespace NexaEmulator.Runtime
         }
 
         /// <summary>
-        /// 초기값을 장치 메모리에 쓴다(쓴 쪽은 에뮬레이터). 틀린 초기값은 건너뛰고 <see cref="InitValueReport.Problems"/>에 남긴다.
+        /// 초기값을 장치 메모리에 쓴다(쓴 쪽은 에뮬레이터). 틀린 초기값은 건너뛰고 <see cref="WriteReport.Problems"/>에 남긴다.
         /// 클라이언트가 붙기 전에 쓰려면 장치를 시작하기 전에 부른다.
         /// </summary>
-        public static InitValueReport Write(PlcDevice device)
+        public static WriteReport Write(PlcDevice device)
         {
             if (device is null) throw new ArgumentNullException(nameof(device));
             var written = new List<string>();
@@ -88,7 +88,7 @@ namespace NexaEmulator.Runtime
                 problems.Add(Describe(tag, problem));
             }
 
-            return new InitValueReport(written, problems);
+            return new WriteReport(written, problems);
         }
 
         private static string? Plan(TagCatalog catalog, IoTag tag, out PlcBlock? block, out string[]? values)

@@ -1658,8 +1658,10 @@ namespace NexaEmulator.Desktop
 
             var summary = "MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그.";
             var initValues = _device!.InitValues;
+            var snapshot = _device.Snapshot;
             if (initValues.Written.Count > 0) summary += " 띄울 때 IOConfig 초기값 " + initValues.Written.Count + "개를 썼다.";
-            var warnings = device.Catalog.Warnings.Concat(initValues.Problems).ToList();
+            if (snapshot.Written.Count > 0) summary += " 띄울 때 메모리 상태 파일에서 블록 " + snapshot.Written.Count + "개를 썼다.";
+            var warnings = device.Catalog.Warnings.Concat(initValues.Problems).Concat(snapshot.Problems).ToList();
             if (warnings.Count == 0)
                 ShowTagWarnings(summary + " 경고 없음.", false);
             else
@@ -1708,6 +1710,71 @@ namespace NexaEmulator.Desktop
             }
 
             Dispatcher.BeginInvoke(new Action(RefreshTagValues));
+        }
+
+        private void OnSaveMemory(object sender, RoutedEventArgs e)
+        {
+            var device = _device?.Device;
+            if (device is null)
+            {
+                SetStatus("떠 있는 장치가 없어 상태를 저장하지 못한다.");
+                return;
+            }
+
+            var dialog = new SaveFileDialog
+            {
+                Filter = SettingsWindow.MemoryStateFilter,
+                FileName = device.Name + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + MemorySnapshot.Extension,
+                Title = device.Name + " 메모리 상태 저장",
+            };
+            if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                var snapshot = MemorySnapshot.Capture(device);
+                snapshot.Save(dialog.FileName);
+                SetStatus(device.Name + " 블록 " + snapshot.Blocks.Count + "개 저장: " + dialog.FileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "상태를 저장하지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void OnLoadMemory(object sender, RoutedEventArgs e)
+        {
+            var device = _device?.Device;
+            if (device is null)
+            {
+                SetStatus("떠 있는 장치가 없어 상태를 불러오지 못한다.");
+                return;
+            }
+
+            var dialog = new OpenFileDialog { Filter = SettingsWindow.MemoryStateFilter, Title = device.Name + "에 메모리 상태 불러오기" };
+            if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
+            if (dialog.ShowDialog(this) != true) return;
+            WriteReport report;
+            try
+            {
+                report = MemorySnapshot.Load(dialog.FileName).Apply(device);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is System.Text.Json.JsonException)
+            {
+                MessageBox.Show(this, ex.Message, "상태를 불러오지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            RefreshTagValues();
+            var text = device.Name + "에 블록 " + report.Written.Count + "개를 썼다: " + Path.GetFileName(dialog.FileName);
+            if (report.Problems.Count == 0)
+            {
+                SetStatus(text);
+                return;
+            }
+
+            SetStatus(text + ", " + report.Problems.Count + "개는 건너뜀");
+            MessageBox.Show(this, text + Environment.NewLine + Environment.NewLine + "쓰지 못한 블록" + Environment.NewLine + string.Join(Environment.NewLine, report.Problems),
+                "일부만 불러왔다", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private bool TagFilter(object item)

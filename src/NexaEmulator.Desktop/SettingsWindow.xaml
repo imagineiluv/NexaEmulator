@@ -304,6 +304,21 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <TextBlock Text="메모리 상태 (선택)" Style="{StaticResource Nx.FormLabel}" />
+            <TextBox Grid.Column="1" x:Name="SnapshotBox" AutomationProperties.Name="띄울 때 불러올 메모리 상태 파일"
+                     Text="{Binding SnapshotFile, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="태그 탭의 &quot;상태 저장…&quot;으로 만든 *.memory.json. 띄울 때 IOConfig 초기값 다음에 쓴다." />
+            <Button Grid.Column="2" x:Name="BrowseSnapshotButton" Margin="8,0,0,0" Content="찾아보기…" AutomationProperties.Name="메모리 상태 파일 찾아보기"
+                    Click="OnBrowseSnapshot" />
+          </Grid>
+          <TextBlock Style="{StaticResource Hint}"
+                     Text="태그 탭의 &quot;상태 저장…&quot;으로 저장한 블록 값을 띄울 때 되살린다(알람 중, 가동 중 같은 상태). 비우면 불러오지 않는다." />
+          <Grid Style="{StaticResource Nx.FormRow}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="140" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock Text="워크플로우 폴더" Style="{StaticResource Nx.FormLabel}" />
             <TextBox Grid.Column="1" x:Name="WorkflowFolderBox" AutomationProperties.Name="워크플로우 폴더"
                      Text="{Binding WorkflowFolder, UpdateSourceTrigger=PropertyChanged}"
