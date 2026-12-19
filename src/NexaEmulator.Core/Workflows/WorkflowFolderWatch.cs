@@ -41,6 +41,7 @@ namespace NexaEmulator.Workflows
     /// 워크플로우 폴더 보기. 다른 편집기로 고치거나 파일을 넣고 빼면 <see cref="WatchDelay"/>만큼 조용해지기를 기다렸다가
     /// 파일 크기·고친 시각을 마지막으로 읽었을 때와 견주어, 다르면 다시 읽는다(<see cref="Reload"/>).
     /// 이 프로그램이 저장한 뒤 바로 다시 읽은 것은 견줄 때 같으므로 두 번 읽지 않는다.
+    /// 밖에서 지운 파일은 <see cref="Delete"/>처럼 트리거를 풀고 돌던 실행과 이어서 실행하려던 트리거를 취소한다.
     /// </summary>
     public sealed partial class WorkflowEngine
     {
@@ -160,7 +161,25 @@ namespace NexaEmulator.Workflows
                 var removed = before.Keys.Where(k => !now.ContainsKey(k)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
                 if (added.Count + changed.Count + removed.Count == 0) return;
 
+                // 밖에서 지운 워크플로우: Delete처럼 트리거를 풀고 돌던 실행(앞 판으로 도는 것 포함)을 취소한 뒤 다시 읽는다.
+                List<IGrouping<string, WorkflowEntry>> gone;
+                lock (_gate)
+                {
+                    gone = removed.SelectMany(Matching).GroupBy(e => FullPath(e.FilePath), StringComparer.OrdinalIgnoreCase).ToList();
+                    StopTimers(gone.SelectMany(g => g).ToList());
+                    foreach (var path in removed) _paused.Remove(path);
+                }
+
+                var canceled = gone.Where(g => g.Any(e => e.IsRunning || e.HasPendingRun)).Select(g => g.Key).ToList();
+                foreach (var entry in gone.SelectMany(g => g)) entry.MarkRemoved();
+
                 Reload();
+                foreach (var group in gone)
+                {
+                    var running = canceled.Contains(group.Key, StringComparer.OrdinalIgnoreCase);
+                    Notice(group.First(), "지움", "폴더에서 파일이 없어져 목록에서 뺐다" + (running ? "(돌던 실행은 취소했다)" : string.Empty) + ".");
+                }
+
                 var touched = new HashSet<string>(added.Concat(changed), StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in Workflows.Where(e => touched.Contains(FullPath(e.FilePath))))
                 {

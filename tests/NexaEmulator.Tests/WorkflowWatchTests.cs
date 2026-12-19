@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaFramework.Workflow.Runtime;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -74,6 +75,59 @@ namespace NexaEmulator.Tests
                 await Task.Delay(WorkflowEngine.WatchDelay + WorkflowEngine.WatchDelay + TimeSpan.FromMilliseconds(300));
                 lock (changes) Assert.Empty(changes);
                 Assert.Equal(before, engine.Workflows.Count);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task A_workflow_deleted_outside_has_its_run_canceled_like_delete()
+        {
+            await using var device = await StartDeviceAsync();
+            var folder = NewFolder();
+            try
+            {
+                foreach (var id in new[] { "gone", "keep" })
+                {
+                    var model = new WorkflowModel(id, id) { Trigger = new TriggerSpec { Kind = TriggerKind.Manual, QueueWhileRunning = true } };
+                    var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
+                    delay.SetText(delay.Type!.Properties[0], "5000");
+                    model.Save(Path.Combine(folder, id + ".workflow"));
+                }
+
+                using var engine = new WorkflowEngine(device, folder) { WatchFolder = true };
+                var notices = new List<RunEvent>();
+                engine.Progress += (s, e) => { if (e.Kind == RunEventKind.Notice) lock (notices) notices.Add(e); };
+                engine.Reload();
+                engine.Start();
+                var gone = engine.Workflows.Single(w => w.Id == "gone");
+                var keep = engine.Workflows.Single(w => w.Id == "keep");
+
+                var first = engine.RunAsync(gone, "수동 실행");
+                var other = engine.RunAsync(keep, "수동 실행");
+                await TestSupport.EventuallyAsync(() => gone.IsRunning && keep.IsRunning, "실행 중");
+                Assert.Null(await engine.RunAsync(gone, "수동 실행"));
+                Assert.True(gone.HasPendingRun);
+
+                File.Delete(Path.Combine(folder, "gone.workflow"));
+                var finished = await Task.WhenAny(first, Task.Delay(3000));
+                Assert.Same(first, finished);
+                var summary = await first;
+                Assert.Equal(WorkflowRunStatus.Canceled, summary!.Status);
+                Assert.Equal("워크플로우를 지웠다.", summary.Fault);
+                Assert.True(gone.IsRemoved);
+                Assert.False(gone.HasPendingRun);
+                // 실행은 다시 읽기 전에 취소하므로, 목록과 기록은 조금 뒤에 바뀐다.
+                await TestSupport.EventuallyAsync(() => engine.Workflows.Select(w => w.Id).SequenceEqual(new[] { "keep" }), "지운 파일을 뺀다");
+                await TestSupport.EventuallyAsync(() => { lock (notices) return notices.Any(n => n.WorkflowId == "gone" && n.Status == "지움" && n.Message!.Contains("돌던 실행은 취소했다")); }, "진행 기록에 남긴다");
+
+                // 다른 워크플로우의 실행은 그대로다.
+                Assert.True(keep.IsRunning);
+                Assert.False(other.IsCompleted);
+                engine.Stop();
+                await other;
             }
             finally
             {
