@@ -4,21 +4,20 @@
 
 | 파일 | 원본 | 버전·커밋 | SHA-256 |
 | --- | --- | --- | --- |
-| `NexaLogic/NexaLogic.Plc.Simulator.dll` | NexaLogic `src/NexaLogic.Plc.Simulator` (netstandard2.0) | 0.2.0, 브랜치 `fix/issue-77` 커밋 `7e14f87562b541bfecb58da273cfc2ffb8a76c7e` | `1acb0b4ae4ccf054bce8346521fab83f84828feb68317cc37f09bb7410788eb7` |
+| `NexaLogic/NexaLogic.Plc.Simulator.dll` | NexaLogic `src/NexaLogic.Plc.Simulator` (netstandard2.0) | 0.2.0, `main` 커밋 `01c1ec8b62c170cf17030b73b2f6789e7b935248`(PR #78 병합) | `86b09a7ed5e9bbc4854be130d27766387736cc4bc8b7145e9e01a301a100755b` |
 | `NexaFramework/NexaFramework.Workflow.dll` | NexaFramework `NexaFramework.Workflow` (net48) | 2.0.0-preview.1, 커밋 `48ad2df9bdaf1ff26f48d68352a0e13b617e2802` | `806b2ed869aba0fe1ee67f6c8cdda9d55ce98f2f34cba915d768899b834ea9d0` |
 
 `ProjectFileTests.Lib_dlls_match_the_hashes_in_their_readme`가 이 표의 해시와 파일을 비교한다. DLL을 바꾸면 이 표도 같이 고친다.
 
 ## NexaLogic.Plc.Simulator
 
-- MC 3E 서버. 에뮬레이터가 쓰는 기능은 NexaLogic 이슈 #77(PR #78)에서 넣었다:
+- MC 3E 서버. 에뮬레이터가 쓰는 기능은 NexaLogic 이슈 #77(PR #78, main에 병합됨)에서 넣었다:
   - 0406/1406 다중 블록
   - 장치별 메모리(X Y M L F B SB D W R ZR SW)
   - 오류 응답(C059 등)
   - 쓰기·접속 알림
   - 바인드 주소
   - 비트 단위 니블 순서(앞 점이 위쪽 4비트)
-- **PR #78은 아직 병합 전이다.** 병합되면 NexaLogic `main`에서 다시 빌드해 바꾼다.
 - 다시 만들기(.NET SDK 8.0.4xx, NexaLogic 작업 폴더에서):
 
   ```
