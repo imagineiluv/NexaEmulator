@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
         Title="NexaEmulator — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
-        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
+        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
   <Window.Resources>
@@ -42,7 +42,7 @@
     <!-- 상태 표시: 색만으로 구분하지 않도록 모양(✓ ⏸ ✕ ! ▶)을 같이 쓰고, 읽어 주는 이름과 풍선 도움말을 단다. -->
     <Style x:Key="StatusGlyph" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="Width" Value="14" />
       <Setter Property="TextAlignment" Value="Center" />
@@ -196,7 +196,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <Border Background="Transparent" Padding="6,2">
-              <TextBlock x:Name="Glyph" FontFamily="{StaticResource Nx.IconFont}" FontSize="13" Text="&#xE718;"
+              <TextBlock x:Name="Glyph" FontFamily="{StaticResource Nx.IconFont}" FontSize="{StaticResource Nx.FontBody}" Text="&#xE718;"
                          Foreground="{DynamicResource Nx.TextSubtle}" />
             </Border>
             <ControlTemplate.Triggers>
@@ -243,7 +243,7 @@
     </Style>
 
     <Style x:Key="StatNumber" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontSize" Value="{StaticResource Nx.FontDisplay}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Margin" Value="0,2,0,0" />
       <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
@@ -322,11 +322,11 @@
               <Path Data="M29,9 L16,16 L16,30 L29,23 Z" Fill="{DynamicResource Nx.Accent}" Opacity="0.8" />
             </Canvas>
           </Viewbox>
-          <TextBlock Text="NexaEmulator" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock Text="NexaEmulator" FontSize="{StaticResource Nx.FontTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
           <Border x:Name="SettingsChip" Style="{StaticResource Nx.Pill}" Margin="16,0,0,0" Padding="10,3">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="12" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
-              <TextBlock x:Name="SettingsPathText" FontSize="12" Foreground="{DynamicResource Nx.TextMuted}" MaxWidth="420"
+              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="{StaticResource Nx.FontSmall}" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
+              <TextBlock x:Name="SettingsPathText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" MaxWidth="420"
                          TextTrimming="CharacterEllipsis" />
             </StackPanel>
           </Border>
@@ -372,10 +372,10 @@
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource Nx.TextSubtle}" Margin="0,0,8,0" />
-          <TextBlock x:Name="DeviceSummaryText" FontSize="12" />
+          <TextBlock x:Name="DeviceSummaryText" FontSize="{StaticResource Nx.FontSmall}" />
         </StackPanel>
-        <TextBlock DockPanel.Dock="Right" x:Name="LastEventText" FontSize="12" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" />
-        <TextBlock x:Name="StatusText" FontSize="12" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" Margin="24,0"
+        <TextBlock DockPanel.Dock="Right" x:Name="LastEventText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" Margin="24,0"
                    TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Border>
@@ -402,14 +402,14 @@
                   <StackPanel>
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Style="{StaticResource DeviceStatus}" Margin="0,0,6,0" />
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" />
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="{StaticResource Nx.FontSubtitle}" />
                     </StackPanel>
-                    <TextBlock Text="{Binding Endpoint}" FontFamily="{StaticResource Nx.MonoFont}" FontSize="12"
+                    <TextBlock Text="{Binding Endpoint}" FontFamily="{StaticResource Nx.MonoFont}" FontSize="{StaticResource Nx.FontSmall}"
                                Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,6" />
                     <Border Style="{StaticResource Nx.Pill}" Margin="20,0,0,0">
-                      <TextBlock Text="{Binding ConnectionText}" FontSize="11" Foreground="{DynamicResource Nx.TextMuted}" />
+                      <TextBlock Text="{Binding ConnectionText}" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" />
                     </Border>
-                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}" TextWrapping="Wrap" FontSize="12" Margin="20,6,0,0"
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}" TextWrapping="Wrap" FontSize="{StaticResource Nx.FontSmall}" Margin="20,6,0,0"
                                Visibility="{Binding HasError, Converter={StaticResource Nx.BoolToVisibility}}" />
                   </StackPanel>
                   <Button Grid.Column="1" Style="{StaticResource Nx.IconButton}" VerticalAlignment="Top" Content="{Binding SuspendGlyph}"
@@ -442,14 +442,14 @@
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource WorkflowStatus}" Margin="0,0,6,0" />
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                       </DockPanel>
-                      <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
+                      <TextBlock Text="{Binding Subtitle}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
-                      <TextBlock Text="{Binding Problem}" FontSize="12" Foreground="{DynamicResource Nx.Danger}" Margin="20,4,0,0" TextWrapping="Wrap"
+                      <TextBlock Text="{Binding Problem}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.Danger}" Margin="20,4,0,0" TextWrapping="Wrap"
                                  MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding Problem}"
                                  Visibility="{Binding HasProblem, Converter={StaticResource Nx.BoolToVisibility}}" />
                       <Border Style="{StaticResource Nx.Pill}" Margin="20,6,0,0" Background="{DynamicResource Nx.Accent}" BorderThickness="0"
                               Visibility="{Binding HasBadge, Converter={StaticResource Nx.BoolToVisibility}}">
-                        <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Nx.AccentText}" />
+                        <TextBlock Text="{Binding Badge}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource Nx.AccentText}" />
                       </Border>
                     </StackPanel>
                   </DataTemplate>
@@ -462,7 +462,7 @@
               <Border Style="{StaticResource Nx.Card}" Padding="14,12">
                 <StackPanel>
                   <DockPanel Margin="0,0,0,12">
-                    <TextBlock DockPanel.Dock="Right" Text="&#xE946;" Style="{StaticResource Nx.Icon}" FontSize="12"
+                    <TextBlock DockPanel.Dock="Right" Text="&#xE946;" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontSmall}"
                                Foreground="{DynamicResource Nx.TextSubtle}"
                                ToolTip="시뮬레이터는 프레임 단위 수신·송신 수를 세지 않는다. 읽기 요청은 장치 메모리가 센 읽기 횟수(워드+비트)이고, 나머지는 이 화면이 연 뒤에 센다." />
                     <TextBlock Text="실시간 통신 요약" FontWeight="SemiBold" />
@@ -470,13 +470,13 @@
                   <UniformGrid Columns="2" Margin="-4">
                     <Border Style="{StaticResource StatTile}">
                       <StackPanel>
-                        <TextBlock Text="읽기 요청" Style="{StaticResource Nx.Muted}" />
+                        <TextBlock Text="읽기 요청" Style="{StaticResource Nx.Muted}" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="ReadRequestsText" Text="0" Style="{StaticResource StatNumber}" Foreground="{DynamicResource Nx.Accent}" />
                       </StackPanel>
                     </Border>
                     <Border Style="{StaticResource StatTile}">
                       <StackPanel>
-                        <TextBlock Text="클라이언트 쓰기" Style="{StaticResource Nx.Muted}" />
+                        <TextBlock Text="받은 쓰기" Style="{StaticResource Nx.Muted}" TextTrimming="CharacterEllipsis" ToolTip="클라이언트가 쓴 횟수(이 화면을 연 뒤)" />
                         <TextBlock x:Name="ClientWritesText" Text="0" Style="{StaticResource StatNumber}" />
                       </StackPanel>
                     </Border>
@@ -602,7 +602,7 @@
                       <Button x:Name="RedoButton" Style="{StaticResource Nx.IconButton}" Content="&#xE7A6;" ToolTip="다시 하기 (Ctrl+Y)" Click="OnRedo" IsEnabled="False" />
                       <Border Style="{StaticResource ToolbarSeparator}" />
                       <Button Style="{StaticResource Nx.IconButton}" Content="&#xE71F;" ToolTip="작게 (Ctrl+휠)" Click="OnZoomOut" />
-                      <TextBlock x:Name="ZoomText" Text="100%" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" />
+                      <TextBlock x:Name="ZoomText" Text="100%" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="{StaticResource Nx.FontSmall}" />
                       <Button Style="{StaticResource Nx.IconButton}" Content="&#xE8A3;" ToolTip="크게 (Ctrl+휠)" Click="OnZoomIn" />
                       <Border Style="{StaticResource ToolbarSeparator}" />
                       <Button Style="{StaticResource Nx.GhostButton}" Click="OnFitCanvas" ToolTip="노드가 모두 보이게 맞춘다">
@@ -646,7 +646,7 @@
                                   </Border>
                                   <StackPanel>
                                     <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource Nx.TextMuted}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Description}" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" TextWrapping="Wrap" />
                                   </StackPanel>
                                 </DockPanel>
                               </Button>
@@ -672,11 +672,11 @@
                                  Text="캔버스에서 노드를 누르면 여기서 고친다. 카드는 끌어서 옮기고, Delete 키로 지운다. 빈 곳을 끌면 화면이 움직이고, 휠로 확대·축소한다." />
                       <StackPanel x:Name="NodeDetails">
                         <DockPanel>
-                          <TextBlock DockPanel.Dock="Left" x:Name="NodeIconText" Style="{StaticResource Nx.Icon}" FontSize="16"
+                          <TextBlock DockPanel.Dock="Left" x:Name="NodeIconText" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontTitle}"
                                      Foreground="{DynamicResource Nx.Accent}" Margin="0,0,10,0" />
-                          <TextBlock DockPanel.Dock="Right" x:Name="NodeIdText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="11"
+                          <TextBlock DockPanel.Dock="Right" x:Name="NodeIdText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="{StaticResource Nx.FontCaption}"
                                      Foreground="{DynamicResource Nx.TextSubtle}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                          <TextBlock x:Name="NodeTitleText" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <TextBlock x:Name="NodeTitleText" FontSize="{StaticResource Nx.FontTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         </DockPanel>
                         <TextBlock x:Name="NodeDescriptionText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Margin="0,8,0,0" />
 
@@ -828,7 +828,7 @@
                             <DockPanel>
                               <Button DockPanel.Dock="Right" Style="{StaticResource Nx.IconButton}" Content="&#xE74D;" ToolTip="이 연결 삭제"
                                       Click="OnDeleteEdge" />
-                              <TextBlock Text="{Binding}" FontFamily="{StaticResource Nx.MonoFont}" FontSize="12" VerticalAlignment="Center"
+                              <TextBlock Text="{Binding}" FontFamily="{StaticResource Nx.MonoFont}" FontSize="{StaticResource Nx.FontSmall}" VerticalAlignment="Center"
                                          TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                           </Border>
@@ -896,7 +896,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <Border Style="{StaticResource TonePill}">
-                          <TextBlock Text="{Binding Kind}" FontSize="11" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Kind}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" />
                         </Border>
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
@@ -948,7 +948,7 @@
               </StackPanel>
               <Grid DockPanel.Dock="Left" Width="300">
                 <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
-                <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="12" Margin="11,0,0,0" HorizontalAlignment="Left"
+                <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
                 <TextBlock x:Name="TagSearchHint" Text="IOName, 블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
@@ -1079,7 +1079,7 @@
               <WrapPanel Orientation="Horizontal">
                 <Grid Width="180" Margin="0,0,12,0">
                   <TextBox x:Name="CommSearchBox" AutomationProperties.Name="통신 기록 검색" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
-                  <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="12" Margin="11,0,0,0" HorizontalAlignment="Left"
+                  <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
                              Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
                   <TextBlock x:Name="CommSearchHint" Text="주소, 태그, HEX 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
                              Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
@@ -1198,7 +1198,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <Border Style="{StaticResource CommPill}">
-                          <TextBlock Text="{Binding KindText}" FontSize="11" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding KindText}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" />
                         </Border>
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
@@ -1242,7 +1242,7 @@
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                   <TextBlock Text="패킷 상세 · 디코딩" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <Border x:Name="PacketChip" Style="{StaticResource Nx.Pill}" Margin="12,0,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="PacketChipText" FontSize="11" FontFamily="{StaticResource Nx.MonoFont}" />
+                    <TextBlock x:Name="PacketChipText" FontSize="{StaticResource Nx.FontCaption}" FontFamily="{StaticResource Nx.MonoFont}" />
                   </Border>
                   <Grid />
                 </DockPanel>
@@ -1256,7 +1256,7 @@
                     <TextBlock DockPanel.Dock="Top" Text="원본 HEX / ASCII" Style="{StaticResource Nx.Muted}" Margin="0,0,0,6" />
                     <Border CornerRadius="6" Background="{DynamicResource Nx.SurfaceAlt}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1">
                       <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="10,8">
-                        <TextBlock x:Name="HexText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="12.5" LineHeight="21" />
+                        <TextBlock x:Name="HexText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="{StaticResource Nx.FontSmall}" LineHeight="21" />
                       </ScrollViewer>
                     </Border>
                   </DockPanel>

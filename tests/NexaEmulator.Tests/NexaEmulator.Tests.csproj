@@ -61,6 +61,7 @@
     <Compile Include="InitValueTests.cs" />
     <Compile Include="MemorySnapshotTests.cs" />
     <Compile Include="TagWatchTests.cs" />
+    <Compile Include="TypeScaleTests.cs" />
     <Compile Include="LifecycleTests.cs" />
     <Compile Include="LogFileTests.cs" />
     <Compile Include="ProjectFileTests.cs" />

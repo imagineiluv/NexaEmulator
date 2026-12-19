@@ -248,7 +248,7 @@ namespace NexaEmulator.Desktop.Controls
             {
                 Text = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label,
                 FontWeight = FontWeights.SemiBold,
-                FontSize = 13.5,
+                FontSize = FontOf("Nx.FontBody"),
                 Foreground = Brush("Nx.Text"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -256,7 +256,7 @@ namespace NexaEmulator.Desktop.Controls
             var icon = new TextBlock
             {
                 FontFamily = IconFont,
-                FontSize = 15,
+                FontSize = FontOf("Nx.FontSubtitle"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 0, 0),
             };
@@ -297,7 +297,7 @@ namespace NexaEmulator.Desktop.Controls
                 Child = new TextBlock
                 {
                     Text = (node.Type?.DisplayName ?? node.TypeId) + (port is null ? string.Empty : " → " + port),
-                    FontSize = 11,
+                    FontSize = FontOf("Nx.FontCaption"),
                     FontWeight = FontWeights.SemiBold,
                     Foreground = Brush(badgeText),
                 },
@@ -308,7 +308,7 @@ namespace NexaEmulator.Desktop.Controls
             var summary = new TextBlock
             {
                 Text = node.Summary(),
-                FontSize = 10.5,
+                FontSize = FontOf("Nx.FontCaption"),
                 LineHeight = 14,
                 LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                 Foreground = Brush("Nx.TextMuted"),
@@ -374,7 +374,7 @@ namespace NexaEmulator.Desktop.Controls
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = fill,
             };
-            var text = new TextBlock { FontSize = 10, Foreground = Brush("Nx.TextMuted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var text = new TextBlock { FontSize = FontOf("Nx.FontCaption"), Foreground = Brush("Nx.TextMuted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
             DockPanel.SetDock(text, Dock.Right);
             row.Children.Add(text);
@@ -481,7 +481,7 @@ namespace NexaEmulator.Desktop.Controls
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(9),
                     Padding = new Thickness(7, 1, 7, 2),
-                    Child = new TextBlock { Text = edge.FromPort, FontSize = 10.5, Foreground = taken ? stroke : Brush("Nx.TextMuted") },
+                    Child = new TextBlock { Text = edge.FromPort, FontSize = FontOf("Nx.FontCaption"), Foreground = taken ? stroke : Brush("Nx.TextMuted") },
                 };
                 label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 SetLeft(label, labelAt.X - label.DesiredSize.Width / 2);
@@ -664,6 +664,8 @@ namespace NexaEmulator.Desktop.Controls
         private static readonly FontFamily IconFont = new FontFamily("Segoe MDL2 Assets");
 
         private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
+
+        private double FontOf(string key) => TryFindResource(key) is double size ? size : 13;
 
         private Color ColorOf(string key) => (TryFindResource(key) as SolidColorBrush)?.Color ?? Colors.Gray;
 
