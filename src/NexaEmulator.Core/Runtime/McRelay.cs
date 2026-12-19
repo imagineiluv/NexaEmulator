@@ -18,6 +18,7 @@ namespace NexaEmulator.Runtime
     /// 시뮬레이터에는 통신 이상을 넣을 곳이 없어 여기서 넣는다: 응답 지연, 이상 종료 코드 응답, 응답 안 함, 주기 끊기.
     /// 시뮬레이터는 127.0.0.1의 빈 포트에서 받고, 클라이언트는 설정한 주소·포트의 이 중계에 붙는다.
     /// 3E 바이너리(50 00)와 ASCII("5000")가 아닌 프레임이 오면 그 연결은 바이트를 그대로 넘긴다.
+    /// 시뮬레이터 연결과 응답 읽기는 <see cref="UpstreamTimeout"/> 안에 끝나야 한다. 넘으면 그 클라이언트 연결을 닫고 기록에 남긴다.
     /// </summary>
     internal sealed class McRelay : IAsyncDisposable
     {
@@ -42,6 +43,9 @@ namespace NexaEmulator.Runtime
         }
 
         public IPEndPoint LocalEndPoint => (IPEndPoint)_listener.LocalEndpoint;
+
+        /// <summary>시뮬레이터에 붙거나 응답 하나를 받기까지 기다리는 시간. 통신 이상의 응답 지연은 받은 뒤에 넣으므로 여기에 들지 않는다.</summary>
+        internal TimeSpan UpstreamTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
         public int ConnectedClientCount
         {
@@ -248,7 +252,7 @@ namespace NexaEmulator.Runtime
                     _client.NoDelay = true;
                     _upstream.NoDelay = true;
                     var target = _relay._target();
-                    await _upstream.ConnectAsync(target.Address, target.Port).ConfigureAwait(false);
+                    await WithinAsync(_upstream.ConnectAsync(target.Address, target.Port), "시뮬레이터(" + target + ")에 붙지 못했다").ConfigureAwait(false);
                     var client = _client.GetStream();
                     var upstream = _upstream.GetStream();
                     while (true)
@@ -277,7 +281,9 @@ namespace NexaEmulator.Runtime
                         else
                         {
                             await upstream.WriteAsync(request.Raw, 0, request.Raw.Length).ConfigureAwait(false);
-                            var read = await McRequest.ReadResponseAsync(upstream, request.IsAscii).ConfigureAwait(false);
+                            var reading = McRequest.ReadResponseAsync(upstream, request.IsAscii);
+                            await WithinAsync(reading, "시뮬레이터 응답이 오지 않았다: " + request.Describe()).ConfigureAwait(false);
+                            var read = await reading.ConfigureAwait(false);
                             if (read is null) break;
                             response = read;
                         }
@@ -294,6 +300,10 @@ namespace NexaEmulator.Runtime
                         await client.WriteAsync(response, 0, response.Length).ConfigureAwait(false);
                     }
                 }
+                catch (UpstreamTimeoutException)
+                {
+                    // 닫고 기록에 남겼다.
+                }
                 catch (Exception ex) when (ex is IOException || ex is SocketException || ex is ObjectDisposedException || ex is InvalidOperationException)
                 {
                     // 한쪽이 끊었거나 끊었다.
@@ -308,6 +318,30 @@ namespace NexaEmulator.Runtime
                     _relay.Remove(this);
                     _relay.Raise(_relay.ClientDisconnected, new ClientConnectionEventArgs(ConnectionId, RemoteEndPoint));
                 }
+            }
+
+            /// <summary>
+            /// 시뮬레이터 쪽 작업을 <see cref="UpstreamTimeout"/>만큼 기다린다. 넘으면 이 연결을 닫고(작업도 함께 끝난다) 기록에 남긴 뒤
+            /// <see cref="UpstreamTimeoutException"/>을 던진다. 끝난 작업의 결과·예외는 부르는 쪽이 그 작업을 기다려 받는다.
+            /// </summary>
+            private async Task WithinAsync(Task work, string what)
+            {
+                var timeout = _relay.UpstreamTimeout;
+                using (var wait = new CancellationTokenSource())
+                {
+                    if (await Task.WhenAny(work, Task.Delay(timeout, wait.Token)).ConfigureAwait(false) == work)
+                    {
+                        wait.Cancel();
+                        await work.ConfigureAwait(false);
+                        return;
+                    }
+                }
+
+                EmulatorLog.Warning("중계 연결 #" + ConnectionId.ToString(CultureInfo.InvariantCulture),
+                    ((int)timeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + "ms 안에 " + what + ". 클라이언트 연결(" + (RemoteEndPoint?.ToString() ?? "주소 모름") + ")을 닫는다.");
+                _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                Close();
+                throw new UpstreamTimeoutException();
             }
 
             /// <summary>프레임으로 읽을 수 없는 연결: 끊길 때까지 양쪽 바이트를 그대로 넘긴다.</summary>
@@ -327,6 +361,11 @@ namespace NexaEmulator.Runtime
                 }
             }
         }
+    }
+
+    /// <summary>시뮬레이터가 제한 시간 안에 붙거나 답하지 않아 연결을 닫았다(기록은 이미 남겼다).</summary>
+    internal sealed class UpstreamTimeoutException : Exception
+    {
     }
 
     /// <summary>요청이 읽거나 쓰는 장치 구간 하나. <see cref="Count"/>는 워드 장치면 워드, 비트 장치면 점이다(<see cref="PlcBlock.Overlaps(McDevice, int, int)"/>와 같다).</summary>

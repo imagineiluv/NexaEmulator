@@ -241,6 +241,50 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Relay_closes_the_client_when_the_simulator_does_not_answer_in_time()
+        {
+            // 받기만 하고 답하지 않는 시뮬레이터 자리.
+            var mute = new TcpListener(IPAddress.Loopback, 0);
+            mute.Start();
+            var held = new List<TcpClient>();
+            var accepting = Task.Run(async () =>
+            {
+                while (true) held.Add(await mute.AcceptTcpClientAsync());
+            });
+            var warnings = new List<string>();
+            EventHandler<EmulatorLogEventArgs> onLog = (s, e) =>
+            {
+                if (e.Source.StartsWith("중계 연결 #", StringComparison.Ordinal)) lock (warnings) warnings.Add(e.Message);
+            };
+            EmulatorLog.Logged += onLog;
+            var relay = new McRelay(IPAddress.Loopback, 0, () => (IPEndPoint)mute.LocalEndpoint) { UpstreamTimeout = TimeSpan.FromMilliseconds(300) };
+            try
+            {
+                relay.Start();
+                using var client = await McTestClient.ConnectAsync(relay.LocalEndPoint.Port);
+                var clock = Stopwatch.StartNew();
+                await client.WriteRequestAsync(0x0401, 0x0000, McTestClient.DeviceSpec(McTestClient.D, 2000, 1));
+                var reading = client.ReadResponseAsync();
+                Assert.Same(reading, await Task.WhenAny(reading, Task.Delay(5000)));
+                await Assert.ThrowsAnyAsync<Exception>(() => reading);
+                Assert.True(clock.ElapsedMilliseconds >= 250, "제한 시간 전에 닫았다: " + clock.ElapsedMilliseconds + "ms");
+                lock (warnings)
+                {
+                    var warning = Assert.Single(warnings);
+                    Assert.StartsWith("300ms 안에 시뮬레이터 응답이 오지 않았다: 0401 0000 D2000×1. 클라이언트 연결(", warning);
+                }
+            }
+            finally
+            {
+                EmulatorLog.Logged -= onLog;
+                await relay.DisposeAsync();
+                mute.Stop();
+                foreach (var tcp in held.ToArray()) tcp.Dispose();
+                _ = accepting.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            }
+        }
+
+        [Fact]
         public async Task Settings_are_checked_and_described()
         {
             await using var device = await StartAsync();
