@@ -28,6 +28,7 @@ namespace NexaEmulator.Configuration
     ///   folder: logs
     ///   keepDays: 14
     ///   intervalRuns: false   # 간격 트리거 워크플로우는 실패만
+    ///   reads: false          # 클라이언트 읽기는 남기지 않는다
     /// </code>
     /// 경로는 따옴표 없이 적거나 작은따옴표로 감싼다. 큰따옴표 안에서는 \가 이스케이프 문자다.
     /// </remarks>
@@ -177,6 +178,12 @@ namespace NexaEmulator.Configuration
 
         /// <summary>간격 트리거 워크플로우의 진행도 모두 남긴다. 기본은 실패·취소와 알림만(1초에 몇 줄씩 쌓이지 않게).</summary>
         public bool IntervalRuns { get; set; }
+
+        /// <summary>
+        /// 클라이언트 읽기 요청도 통신 기록 파일에 남긴다(요청 블록마다 한 줄, 돌려준 값 포함).
+        /// 클라이언트는 주기적으로 읽어서 1초에 여러 줄씩 쌓이므로 기본은 남기지 않는다.
+        /// </summary>
+        public bool Reads { get; set; }
 
         public void Validate()
         {

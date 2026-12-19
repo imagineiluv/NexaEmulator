@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -210,6 +211,27 @@ namespace NexaEmulator.Tests
                 stop.Cancel();
                 await host;
             }
+        }
+
+        [Fact]
+        public async Task Client_reads_are_reported_per_request_only_while_someone_listens()
+        {
+            await using var device = await StartAsync();
+            device.Memory.WriteWords(McDevice.W, 0x1000, new ushort[] { 0x0003, 0x0005 });
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            var reads = new List<McDeviceReadEventArgs>();
+            EventHandler<McDeviceReadEventArgs> handler = (s, e) => { lock (reads) reads.Add(e); };
+
+            device.Read += handler;
+            await client.ReadWordsAsync(McTestClient.W, 0x1000, 2);
+            device.Read -= handler;
+            await client.ReadWordsAsync(McTestClient.W, 0x1000, 2);
+
+            var read = Assert.Single(reads);
+            var block = Assert.Single(read.Blocks);
+            Assert.Equal((McDevice.W, 0x1000), (block.Device, block.StartNumber));
+            Assert.Equal(new ushort[] { 0x0003, 0x0005 }, block.Words);
+            Assert.Equal(new[] { "EQ_STATUS" }, device.Catalog.Blocks.Where(b => b.Overlaps(block)).Select(b => b.Name));
         }
 
         [Fact]

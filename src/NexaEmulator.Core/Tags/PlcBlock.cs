@@ -156,12 +156,23 @@ namespace NexaEmulator.Tags
             return Overlaps(write.Device, write.StartNumber, WrittenPoints(write));
         }
 
+        /// <summary>클라이언트 읽기 요청의 블록 하나가 이 블록과 겹치는지.</summary>
+        public bool Overlaps(McReadBlock read)
+        {
+            if (read is null) throw new ArgumentNullException(nameof(read));
+            return Overlaps(read.Device, read.StartNumber, PointsOf(read.Device, read.Unit, read.Count));
+        }
+
         /// <summary>쓰기가 덮은 점수. 비트 장치에 워드 단위로 쓰면 워드 하나가 16점이다.</summary>
         public static int WrittenPoints(McDeviceWrittenEventArgs write)
         {
             if (write is null) throw new ArgumentNullException(nameof(write));
-            return write.Unit == McAccessUnit.Word && McDeviceInfo.IsBitDevice(write.Device) ? write.Count * 16 : write.Count;
+            return PointsOf(write.Device, write.Unit, write.Count);
         }
+
+        /// <summary>읽거나 쓴 점수. 비트 장치를 워드 단위로 읽고 쓰면 워드 하나가 16점이다.</summary>
+        public static int PointsOf(McDevice device, McAccessUnit unit, int count) =>
+            unit == McAccessUnit.Word && McDeviceInfo.IsBitDevice(device) ? count * 16 : count;
 
         public override string ToString() => Name + " (" + Address + ")";
     }

@@ -41,6 +41,11 @@ namespace NexaEmulator.Tests
             var back = EmulatorSettings.Parse(settings.ToYaml());
             Assert.Equal("out/logs", back.Logs!.Folder);
             Assert.Equal(3, back.Logs.KeepDays);
+            Assert.False(back.Logs.Reads);
+
+            var reads = EmulatorSettings.Parse("logs:\n  reads: true\ndevices: []\n");
+            Assert.True(reads.Logs!.Reads);
+            Assert.True(EmulatorSettings.Parse(reads.ToYaml()).Logs!.Reads);
 
             var ex = Assert.Throws<InvalidDataException>(() => EmulatorSettings.Parse("logs:\n  keepDays: -1\n"));
             Assert.Contains("keepDays", ex.Message);
@@ -61,6 +66,7 @@ namespace NexaEmulator.Tests
                         logs.Watch(device, null);
                         await device.StartAsync();
                         using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+                        await client.ReadWordsAsync(McTestClient.W, 0x1000, 1); // 읽기는 기본으로 남기지 않는다
                         await client.WriteWordsAsync(McTestClient.D, 2000, 0x1234, 0xABCD);
 
                         var comm = logs.PathFor(EmulatorLogFiles.CommPrefix, DateTime.Now.Date);
@@ -71,6 +77,7 @@ namespace NexaEmulator.Tests
                         Assert.Contains("\tEQ01_PLC\t쓰기\tD2000\t×2\t", text);
                         Assert.Contains("\t1234 ABCD", text);
                         Assert.Contains("\tLOT_START_REQ\t", text);
+                        Assert.DoesNotContain("\t읽기\t", text);
                     }
 
                     logs.Note("EQ01_PLC", "통신 이상을 켰다:\t탭\n줄바꿈");
@@ -85,6 +92,31 @@ namespace NexaEmulator.Tests
                 // 다른 테스트가 동시에 남긴 경고가 섞일 수 있어 줄 수는 보지 않는다.
                 Assert.StartsWith("시각\t장치\t워크플로우", runLines[0]);
                 Assert.Contains(runLines, l => l.EndsWith("\tEQ01_PLC\tLOT 시작\t#7\t실행 끝\t-\tSucceeded\t끝", StringComparison.Ordinal));
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task Client_reads_go_to_the_comm_file_when_asked()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+                using var logs = new EmulatorLogFiles(folder, reads: true);
+                await using var device = new PlcDevice("EQ01_PLC", IPAddress.Loopback, 0, catalog);
+                logs.Watch(device, null);
+                await device.StartAsync();
+                device.Memory.WriteWords(NexaLogic.Plc.Simulator.McDevice.W, 0x1000, new ushort[] { 0x0003, 0x0005 });
+                using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+                await client.ReadWordsAsync(McTestClient.W, 0x1000, 2);
+
+                var comm = logs.PathFor(EmulatorLogFiles.CommPrefix, DateTime.Now.Date);
+                await TestSupport.EventuallyAsync(() => ReadShared(comm).Contains("\t읽기\t"), "읽기 줄이 파일에 남는다");
+                Assert.Contains("\tEQ01_PLC\t읽기\tW1000\t×2\tEQ_STATUS\t0003 0005", ReadShared(comm));
             }
             finally
             {

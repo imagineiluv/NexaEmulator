@@ -422,6 +422,7 @@ namespace NexaEmulator.Desktop.ViewModels
     {
         Write,
         HostWrite,
+        Read,
         Connect,
         Disconnect,
         Notice,
@@ -449,6 +450,7 @@ namespace NexaEmulator.Desktop.ViewModels
         {
             CommKind.Write => "쓰기",
             CommKind.HostWrite => "내부 쓰기",
+            CommKind.Read => "읽기",
             CommKind.Connect => "연결",
             CommKind.Disconnect => "끊김",
             _ => "알림",
@@ -462,26 +464,52 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Preview { get; private set; } = "-";
 
-        /// <summary>쓰기 기록이면 시뮬레이터가 알린 쓰기 원본.</summary>
-        public McDeviceWrittenEventArgs? Write { get; private set; }
+        /// <summary>쓰기·읽기 기록이면 그 값의 첫 장치. <see cref="HasData"/>가 거짓이면 뜻이 없다.</summary>
+        public McDevice DataDevice { get; private set; }
+
+        /// <summary>쓰기·읽기 기록이면 그 값의 첫 장치 번호.</summary>
+        public int DataStart { get; private set; }
+
+        /// <summary>워드 단위로 쓰거나 읽은 값. 비트 단위면 null.</summary>
+        public IReadOnlyList<ushort>? Words { get; private set; }
+
+        /// <summary>비트 단위로 쓰거나 읽은 값. 워드 단위면 null.</summary>
+        public IReadOnlyList<bool>? Bits { get; private set; }
+
+        /// <summary>쓰거나 읽은 값이 있는 줄(쓰기, 내부 쓰기, 읽기).</summary>
+        public bool HasData => Words != null || Bits != null;
 
         public string SearchText { get; private set; } = string.Empty;
 
         public static CommRow ForWrite(string deviceName, McDeviceWrittenEventArgs e, IEnumerable<string> blocks)
         {
-            var row = new CommRow(deviceName, e.Source == McWriteSource.Client ? CommKind.Write : CommKind.HostWrite, e.Timestamp)
-            {
-                Write = e,
-                Address = DeviceAddress.Format(e.Device, e.StartNumber),
-                Size = "×" + e.Count.ToString(CultureInfo.InvariantCulture) + (e.Unit == McAccessUnit.Bit ? "점" : string.Empty),
-            };
-            var names = blocks.ToList();
-            row.Tags = names.Count == 0 ? "-" : string.Join(", ", names);
-            row.Preview = e.Unit == McAccessUnit.Word
-                ? string.Join(" ", e.Words.Take(16).Select(w => w.ToString("X4", CultureInfo.InvariantCulture))) + (e.Words.Count > 16 ? " …" : string.Empty)
-                : string.Concat(e.Bits.Take(64).Select(b => b ? '1' : '0')) + (e.Bits.Count > 64 ? " …" : string.Empty);
-            row.Index();
+            var row = new CommRow(deviceName, e.Source == McWriteSource.Client ? CommKind.Write : CommKind.HostWrite, e.Timestamp);
+            row.SetData(e.Device, e.StartNumber, e.Unit, e.Words, e.Bits, blocks);
             return row;
+        }
+
+        /// <summary>클라이언트 읽기 요청의 블록 하나와 돌려준 값.</summary>
+        public static CommRow ForRead(string deviceName, McDeviceReadEventArgs e, McReadBlock block, IEnumerable<string> blocks)
+        {
+            var row = new CommRow(deviceName, CommKind.Read, e.Timestamp);
+            row.SetData(block.Device, block.StartNumber, block.Unit, block.Words, block.Bits, blocks);
+            return row;
+        }
+
+        private void SetData(McDevice device, int start, McAccessUnit unit, IReadOnlyList<ushort> words, IReadOnlyList<bool> bits, IEnumerable<string> blocks)
+        {
+            DataDevice = device;
+            DataStart = start;
+            Words = unit == McAccessUnit.Word ? words : null;
+            Bits = unit == McAccessUnit.Bit ? bits : null;
+            Address = DeviceAddress.Format(device, start);
+            Size = "×" + (unit == McAccessUnit.Word ? words.Count : bits.Count).ToString(CultureInfo.InvariantCulture) + (unit == McAccessUnit.Bit ? "점" : string.Empty);
+            var names = blocks.ToList();
+            Tags = names.Count == 0 ? "-" : string.Join(", ", names);
+            Preview = unit == McAccessUnit.Word
+                ? string.Join(" ", words.Take(16).Select(w => w.ToString("X4", CultureInfo.InvariantCulture))) + (words.Count > 16 ? " …" : string.Empty)
+                : string.Concat(bits.Take(64).Select(b => b ? '1' : '0')) + (bits.Count > 64 ? " …" : string.Empty);
+            Index();
         }
 
         public static CommRow ForConnection(string deviceName, bool connected, ClientConnectionEventArgs e)

@@ -170,6 +170,10 @@
           <Setter Property="Background" Value="{DynamicResource Nx.PurpleSoft}" />
           <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Purple}" />
         </DataTrigger>
+        <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.Read}">
+          <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.TextMuted}" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.Connect}">
           <Setter Property="Background" Value="{DynamicResource Nx.SuccessSoft}" />
           <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Success}" />
@@ -464,7 +468,7 @@
                 </StackPanel>
               </Border>
               <TextBlock Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Margin="2,12,0,0"
-                         Text="표의 줄을 누르면 아래에서 쓴 값을 MAP 항목별로 푼다." />
+                         Text="표의 줄을 누르면 아래에서 쓰거나 읽은 값을 MAP 항목별로 푼다." />
             </StackPanel>
           </Grid>
         </DockPanel>
@@ -946,8 +950,9 @@
               <RowDefinition Height="270" MinHeight="140" />
             </Grid.RowDefinitions>
 
+            <!-- 좁으면 거르기 칸이 다음 줄로 넘어간다. 오른쪽 단추는 위에 붙는다. -->
             <DockPanel Margin="0,0,0,12">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                 <Button x:Name="FaultToggleButton" Click="OnToggleFaultPanel" Margin="0,0,8,0"
                         ToolTip="응답 지연, 오류 응답, 응답 안 함, 연결 끊기를 넣는다">
                   <StackPanel Orientation="Horizontal">
@@ -977,8 +982,8 @@
                 </Button>
               </StackPanel>
 
-              <StackPanel Orientation="Horizontal">
-                <Grid Width="260" Margin="0,0,12,0">
+              <WrapPanel Orientation="Horizontal">
+                <Grid Width="180" Margin="0,0,12,0">
                   <TextBox x:Name="CommSearchBox" AutomationProperties.Name="통신 기록 검색" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
                   <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="12" Margin="11,0,0,0" HorizontalAlignment="Left"
                              Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
@@ -1005,10 +1010,13 @@
                     <TextBlock Text="끊김" />
                   </StackPanel>
                 </RadioButton>
-                <CheckBox x:Name="ShowHostWritesBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" Content="내부 쓰기 포함"
+                <CheckBox x:Name="ShowHostWritesBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" Content="내부 쓰기"
                           Checked="OnCommFilterChanged" Unchecked="OnCommFilterChanged"
                           ToolTip="에뮬레이터 쪽 쓰기(워크플로우, 태그 탭 수정)도 보인다" />
-              </StackPanel>
+                <CheckBox x:Name="ShowReadsBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" Content="읽기"
+                          Checked="OnShowReadsChanged" Unchecked="OnShowReadsChanged"
+                          ToolTip="클라이언트가 읽은 주소와 돌려준 값도 요청 블록마다 한 줄씩 보인다. 켜 둔 동안만 모은다" />
+              </WrapPanel>
             </DockPanel>
 
             <!-- 통신 이상 넣기(도구 줄의 "통신 이상"으로 펼친다): 중계가 고른 요청에 지연·오류 응답·응답 안 함을 넣고, 주기마다 연결을 끊는다. -->

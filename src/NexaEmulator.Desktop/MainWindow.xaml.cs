@@ -55,6 +55,7 @@ namespace NexaEmulator.Desktop
         private readonly ObservableCollection<CommRow> _comm = new ObservableCollection<CommRow>();
         private readonly List<CommRow> _commPending = new List<CommRow>();
         private readonly Dictionary<DeviceRuntime, CommStats> _commStats = new Dictionary<DeviceRuntime, CommStats>();
+        private readonly Dictionary<PlcDevice, EventHandler<McDeviceReadEventArgs>> _readWatches = new Dictionary<PlcDevice, EventHandler<McDeviceReadEventArgs>>();
         private readonly ObservableCollection<PropertyRow> _properties = new ObservableCollection<PropertyRow>();
         private readonly DispatcherTimer _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         private readonly ConcurrentQueue<Action> _posted = new ConcurrentQueue<Action>();
@@ -336,6 +337,8 @@ namespace NexaEmulator.Desktop
                 _devices.Add(new DeviceRow(runtime));
             }
 
+            WatchReads();
+
             var failed = _host.Devices.Count(d => d.Error != null);
             SetStatus(_host.Devices.Count + "개 장치 시작" + (failed > 0 ? ", " + failed + "개 실패(장치 카드에 이유)" : string.Empty));
             if (_devices.Count > 0) DeviceList.SelectedIndex = 0;
@@ -349,6 +352,7 @@ namespace NexaEmulator.Desktop
             _tags.Clear();
             _devices.Clear();
             _commStats.Clear();
+            UnwatchReads();
             _device = null;
             var host = _host;
             _host = null;
@@ -1726,6 +1730,41 @@ namespace NexaEmulator.Desktop
             AddComm(runtime, CommRow.ForWrite(runtime.Name, e, blocks));
         }
 
+        /// <summary>"읽기" 스위치가 켜져 있으면 띄운 장치마다 읽기 알림을 받는다. 꺼져 있으면 받지 않아 시뮬레이터도 알림을 만들지 않는다.</summary>
+        private void WatchReads()
+        {
+            if (ShowReadsBox.IsChecked != true || _host is null) return;
+            foreach (var runtime in _host.Devices)
+            {
+                if (!(runtime.Device is PlcDevice device) || _readWatches.ContainsKey(device)) continue;
+                EventHandler<McDeviceReadEventArgs> handler = (s, e) => OnRead(runtime, device, e);
+                _readWatches[device] = handler;
+                device.Read += handler;
+            }
+        }
+
+        private void UnwatchReads()
+        {
+            foreach (var watch in _readWatches) watch.Key.Read -= watch.Value;
+            _readWatches.Clear();
+        }
+
+        private void OnShowReadsChanged(object sender, RoutedEventArgs e)
+        {
+            if (ShowReadsBox.IsChecked == true) WatchReads();
+            else UnwatchReads();
+            OnCommFilterChanged(sender, e);
+        }
+
+        private void OnRead(DeviceRuntime runtime, PlcDevice device, McDeviceReadEventArgs e)
+        {
+            foreach (var block in e.Blocks)
+            {
+                var names = device.Catalog.Blocks.Where(b => b.Overlaps(block)).Select(b => b.Name).ToList();
+                AddComm(runtime, CommRow.ForRead(runtime.Name, e, block, names));
+            }
+        }
+
         /// <summary>화면에서 한 일(통신 이상 켜기, 받기 멈춤 등)을 통신 기록과 기록 파일에 남긴다.</summary>
         private void AddNotice(DeviceRuntime runtime, string message)
         {
@@ -1792,6 +1831,7 @@ namespace NexaEmulator.Desktop
         {
             if (!(item is CommRow row)) return false;
             if (row.Kind == CommKind.HostWrite && ShowHostWritesBox.IsChecked != true) return false;
+            if (row.Kind == CommKind.Read && ShowReadsBox.IsChecked != true) return false;
             if (CommWriteChip.IsChecked == true && row.Kind != CommKind.Write && row.Kind != CommKind.HostWrite) return false;
             if (CommConnectChip.IsChecked == true && row.Kind != CommKind.Connect) return false;
             if (CommDisconnectChip.IsChecked == true && row.Kind != CommKind.Disconnect) return false;
@@ -1871,7 +1911,7 @@ namespace NexaEmulator.Desktop
 
         private void OnCommSelected(object sender, SelectionChangedEventArgs e) => ShowPacket(CommGrid.SelectedItem as CommRow);
 
-        /// <summary>패킷 상세: 쓴 값의 원본 HEX/ASCII와 MAP 항목별 값을 보인다. 항목마다 같은 색을 칠한다.</summary>
+        /// <summary>패킷 상세: 쓰거나 읽은 값의 원본 HEX/ASCII와 MAP 항목별 값을 보인다. 항목마다 같은 색을 칠한다.</summary>
         private void ShowPacket(CommRow? row)
         {
             HexText.Inlines.Clear();
@@ -1880,12 +1920,11 @@ namespace NexaEmulator.Desktop
             var muted = Res("Nx.TextMuted");
             if (row is null)
             {
-                HexText.Inlines.Add(new Run("위 표에서 줄을 고르면 쓴 값을 보인다.") { Foreground = muted, FontFamily = FontFamily });
+                HexText.Inlines.Add(new Run("위 표에서 줄을 고르면 쓰거나 읽은 값을 보인다.") { Foreground = muted, FontFamily = FontFamily });
                 return;
             }
 
-            var write = row.Write;
-            if (write is null)
+            if (!row.HasData)
             {
                 HexText.Inlines.Add(new Run(row.Time + "  " + row.DeviceName + "  " + row.KindText) { Foreground = Res("Nx.Text") });
                 HexText.Inlines.Add(new LineBreak());
@@ -1894,9 +1933,9 @@ namespace NexaEmulator.Desktop
             }
 
             var catalog = _host?.Devices.FirstOrDefault(d => d.Name == row.DeviceName)?.Device?.Catalog;
-            var words = write.Unit == McAccessUnit.Word ? write.Words : null;
-            var bits = write.Unit == McAccessUnit.Bit ? write.Bits : null;
-            var decoded = catalog is null ? new List<DecodedItem>() : WriteDecoder.Decode(catalog, write.Device, write.StartNumber, words, bits).ToList();
+            var words = row.Words;
+            var bits = row.Bits;
+            var decoded = catalog is null ? new List<DecodedItem>() : WriteDecoder.Decode(catalog, row.DataDevice, row.DataStart, words, bits).ToList();
             ParseGrid.ItemsSource = decoded.Select((d, i) => new ParseRow(d, i % ToneKeys.Length)).ToList();
 
             var count = words?.Count ?? bits?.Count ?? 0;
@@ -1908,16 +1947,16 @@ namespace NexaEmulator.Desktop
             }
 
             var blockNames = decoded.Select(d => d.Block.Name).Distinct().ToList();
-            PacketChipText.Text = DeviceAddress.Format(write.Device, write.StartNumber) + " | " +
+            PacketChipText.Text = DeviceAddress.Format(row.DataDevice, row.DataStart) + " | " +
                                   (blockNames.Count == 0 ? "MAP에 없는 주소" : string.Join(", ", blockNames)) +
                                   " (" + count + (words != null ? " 워드" : " 점") + ")";
             PacketChip.Visibility = Visibility.Visible;
 
-            if (words != null) RenderWords(write, words, tones);
-            else if (bits != null) RenderBits(write, bits, tones);
+            if (words != null) RenderWords(row.DataDevice, row.DataStart, words, tones);
+            else if (bits != null) RenderBits(row.DataDevice, row.DataStart, bits, tones);
         }
 
-        private void RenderWords(McDeviceWrittenEventArgs write, IReadOnlyList<ushort> words, int[] tones)
+        private void RenderWords(McDevice device, int start, IReadOnlyList<ushort> words, int[] tones)
         {
             const int perLine = 8;
             var muted = Res("Nx.TextSubtle");
@@ -1926,7 +1965,7 @@ namespace NexaEmulator.Desktop
             {
                 if (line > 0) HexText.Inlines.Add(new LineBreak());
                 var first = line * perLine;
-                HexText.Inlines.Add(new Run(DeviceAddress.Format(write.Device, write.StartNumber + first).PadRight(9)) { Foreground = muted });
+                HexText.Inlines.Add(new Run(DeviceAddress.Format(device, start + first).PadRight(9)) { Foreground = muted });
                 for (var j = 0; j < perLine; j++)
                 {
                     var index = first + j;
@@ -1949,7 +1988,7 @@ namespace NexaEmulator.Desktop
             }
         }
 
-        private void RenderBits(McDeviceWrittenEventArgs write, IReadOnlyList<bool> bits, int[] tones)
+        private void RenderBits(McDevice device, int start, IReadOnlyList<bool> bits, int[] tones)
         {
             const int perLine = 16;
             var muted = Res("Nx.TextSubtle");
@@ -1958,7 +1997,7 @@ namespace NexaEmulator.Desktop
             {
                 if (line > 0) HexText.Inlines.Add(new LineBreak());
                 var first = line * perLine;
-                HexText.Inlines.Add(new Run(DeviceAddress.Format(write.Device, write.StartNumber + first).PadRight(9)) { Foreground = muted });
+                HexText.Inlines.Add(new Run(DeviceAddress.Format(device, start + first).PadRight(9)) { Foreground = muted });
                 for (var j = 0; j < perLine && first + j < bits.Count; j++)
                 {
                     HexText.Inlines.Add(new Run(j % 4 == 0 ? "  " : " "));

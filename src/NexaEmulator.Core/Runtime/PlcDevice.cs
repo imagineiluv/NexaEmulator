@@ -37,6 +37,8 @@ namespace NexaEmulator.Runtime
         private readonly McRelay _relay;
         private CommFaults _faults = new CommFaults();
         private readonly object _faultsGate = new object();
+        private readonly object _readGate = new object();
+        private EventHandler<McDeviceReadEventArgs>? _read;
         private bool _started;
         private bool _suspended;
 
@@ -86,6 +88,31 @@ namespace NexaEmulator.Runtime
 
         /// <summary>장치 메모리에 값이 쓰였다(블록에 들지 않은 주소 포함).</summary>
         public event EventHandler<McDeviceWrittenEventArgs>? Written;
+
+        /// <summary>
+        /// 클라이언트 읽기 요청 하나를 처리했다(요청마다 한 번, 돌려준 값 포함). 처리기가 하나라도 있을 때만 시뮬레이터에 알림을 청한다.
+        /// 처리기는 통신 스레드에서 응답을 보내기 전에 불리므로 빨리 끝내야 한다. 예외는 무시된다.
+        /// </summary>
+        public event EventHandler<McDeviceReadEventArgs>? Read
+        {
+            add
+            {
+                lock (_readGate)
+                {
+                    var had = _read != null;
+                    _read += value;
+                    if (!had && _read != null) Memory.Read += OnMemoryRead;
+                }
+            }
+            remove
+            {
+                lock (_readGate)
+                {
+                    _read -= value;
+                    if (_read == null) Memory.Read -= OnMemoryRead;
+                }
+            }
+        }
 
         public event EventHandler<ClientConnectionEventArgs>? ClientConnected;
 
@@ -379,6 +406,7 @@ namespace NexaEmulator.Runtime
         public async ValueTask DisposeAsync()
         {
             Memory.Written -= OnMemoryWritten;
+            Memory.Read -= OnMemoryRead;
             try
             {
                 await _relay.DisposeAsync().ConfigureAwait(false);
@@ -401,6 +429,8 @@ namespace NexaEmulator.Runtime
                 if (block.Overlaps(e)) Raise(BlockWritten, new BlockWrittenEventArgs(block, e), "블록 쓰기 알림");
             }
         }
+
+        private void OnMemoryRead(object? sender, McDeviceReadEventArgs e) => Raise(_read, e, "읽기 알림");
 
         private void Raise<T>(EventHandler<T>? handler, T args, string what)
         {

@@ -39,6 +39,7 @@ namespace NexaEmulator.Runtime
         private readonly Dictionary<string, (DateTime Day, StreamWriter Writer)> _writers = new Dictionary<string, (DateTime, StreamWriter)>(StringComparer.Ordinal);
         private readonly Thread _thread;
         private readonly bool _intervalRuns;
+        private readonly bool _reads;
         private DateTime _cleanedDay;
         private int _dropped;
         private int _disposed;
@@ -46,13 +47,15 @@ namespace NexaEmulator.Runtime
         /// <param name="folder">기록 파일 폴더. 없으면 만든다.</param>
         /// <param name="keepDays">이보다 오래된 날짜 파일을 지운다. 0이면 지우지 않는다.</param>
         /// <param name="intervalRuns">간격 트리거 워크플로우의 진행도 모두 남긴다. false면 실패·취소와 알림만.</param>
-        public EmulatorLogFiles(string folder, int keepDays = LogSettings.DefaultKeepDays, bool intervalRuns = false)
+        /// <param name="reads">클라이언트 읽기 요청도 통신 기록에 남긴다.</param>
+        public EmulatorLogFiles(string folder, int keepDays = LogSettings.DefaultKeepDays, bool intervalRuns = false, bool reads = false)
         {
             if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("기록 폴더가 비어 있다.", nameof(folder));
             if (keepDays < 0) throw new ArgumentOutOfRangeException(nameof(keepDays));
             Folder = Path.GetFullPath(folder);
             KeepDays = keepDays;
             _intervalRuns = intervalRuns;
+            _reads = reads;
             Directory.CreateDirectory(Folder);
             DeleteOld(DateTime.Now.Date);
             EmulatorLog.Logged += OnEmulatorLog;
@@ -78,7 +81,7 @@ namespace NexaEmulator.Runtime
             var folder = settings.LogFolder();
             try
             {
-                return new EmulatorLogFiles(folder, options.KeepDays, options.IntervalRuns);
+                return new EmulatorLogFiles(folder, options.KeepDays, options.IntervalRuns, options.Reads);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
@@ -91,7 +94,9 @@ namespace NexaEmulator.Runtime
         public string PathFor(string prefix, DateTime day) =>
             Path.Combine(Folder, prefix + "-" + day.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
 
-        /// <summary>장치의 쓰기·접속·끊김·통신 이상과 엔진의 진행 기록을 받아 남긴다. 장치를 띄우기 전에 부른다.</summary>
+        /// <summary>
+        /// 장치의 쓰기·접속·끊김·통신 이상(읽기를 남기게 했으면 읽기도)과 엔진의 진행 기록을 받아 남긴다. 장치를 띄우기 전에 부른다.
+        /// </summary>
         public void Watch(PlcDevice device, WorkflowEngine? engine)
         {
             if (device is null) throw new ArgumentNullException(nameof(device));
@@ -106,6 +111,22 @@ namespace NexaEmulator.Runtime
             device.ClientConnected += (s, e) => Comm(e.Timestamp, name, "연결", e.RemoteEndPoint?.ToString(), null, "#" + e.ConnectionId, null);
             device.ClientDisconnected += (s, e) => Comm(e.Timestamp, name, "끊김", e.RemoteEndPoint?.ToString(), null, "#" + e.ConnectionId, null);
             device.FaultInjected += (s, e) => Comm(e.Timestamp, name, "통신 이상", e.RemoteEndPoint?.ToString(), null, "#" + e.ConnectionId, e.Message);
+            if (_reads)
+            {
+                device.Read += (s, e) =>
+                {
+                    foreach (var block in e.Blocks)
+                    {
+                        Comm(e.Timestamp, name, "읽기", DeviceAddress.Format(block.Device, block.StartNumber),
+                            "×" + block.Count.ToString(CultureInfo.InvariantCulture) + (block.Unit == McAccessUnit.Bit ? "점" : string.Empty),
+                            string.Join(", ", device.Catalog.Blocks.Where(b => b.Overlaps(block)).Select(b => b.Name)),
+                            block.Unit == McAccessUnit.Word
+                                ? string.Join(" ", block.Words.Select(w => w.ToString("X4", CultureInfo.InvariantCulture)))
+                                : string.Concat(block.Bits.Select(b => b ? '1' : '0')));
+                    }
+                };
+            }
+
             if (engine is null) return;
             engine.Progress += (s, e) =>
             {
