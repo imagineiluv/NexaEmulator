@@ -301,6 +301,96 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Deleting_a_workflow_cancels_its_run_drops_the_queued_one_and_keeps_the_others()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var id in new[] { "gone", "keep" })
+                {
+                    var model = new WorkflowModel(id, id) { Trigger = new TriggerSpec { Kind = TriggerKind.Manual, QueueWhileRunning = true } };
+                    var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
+                    delay.SetText(delay.Type!.Properties[0], "5000");
+                    model.Save(Path.Combine(folder, id + ".workflow"));
+                }
+
+                using var engine = new WorkflowEngine(device, folder);
+                var events = new List<RunEvent>();
+                engine.Progress += (s, e) => { lock (events) events.Add(e); };
+                engine.Reload();
+                engine.Start();
+                var gone = engine.Workflows.Single(w => w.Id == "gone");
+
+                var first = engine.RunAsync(gone, "수동 실행");
+                await TestSupport.EventuallyAsync(() => gone.IsRunning, "실행 중");
+                Assert.Null(await engine.RunAsync(gone, "수동 실행"));
+                Assert.True(gone.HasPendingRun);
+
+                // 저장하면 목록을 다시 읽는다. 앞 판(gone)으로 도는 실행도 지울 때 멈춰야 한다.
+                engine.Reload();
+                Assert.NotSame(gone, engine.Workflows.Single(w => w.Id == "gone"));
+
+                var deleted = new List<string>();
+                engine.Delete(Path.Combine(folder, ".", "gone.workflow"), path =>
+                {
+                    deleted.Add(path);
+                    File.Delete(path);
+                });
+
+                var summary = await first;
+                Assert.Equal(WorkflowRunStatus.Canceled, summary!.Status);
+                Assert.Equal("워크플로우를 지웠다.", summary.Fault);
+                Assert.Equal(new[] { Path.Combine(folder, "gone.workflow") }, deleted);
+                Assert.False(File.Exists(deleted[0]));
+                Assert.Equal(new[] { "keep" }, engine.Workflows.Select(w => w.Id).ToArray());
+                Assert.True(gone.IsRemoved);
+                Assert.Null(await engine.RunAsync(gone, "수동 실행"));
+
+                await Task.Delay(300);
+                Assert.False(gone.IsRunning);
+                Assert.False(gone.HasPendingRun);
+                lock (events) Assert.Equal(1, events.Count(e => e.Kind == RunEventKind.RunStarted));
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task Deleting_fails_without_changing_anything_when_the_file_cannot_be_removed()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var model = new WorkflowModel("locked", "잠김") { Trigger = new TriggerSpec { Kind = TriggerKind.Manual } };
+                model.AddNode(EmulatorNodeTypes.Find("log")!, 0, 0).Properties["message"] = JsonValues.String("x");
+                var path = Path.Combine(folder, "locked.workflow");
+                model.Save(path);
+
+                using var engine = new WorkflowEngine(device, folder);
+                engine.Reload();
+                var entry = engine.Workflows.Single();
+
+                Assert.Throws<IOException>(() => engine.Delete(path, _ => throw new IOException("다른 프로그램이 쓰고 있다")));
+
+                Assert.True(File.Exists(path));
+                Assert.Same(entry, engine.Workflows.Single());
+                Assert.False(entry.IsRemoved);
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
         public void Queue_option_is_saved_only_where_it_applies()
         {
             var write = new TriggerSpec { Kind = TriggerKind.Write, Tag = "T", Item = "I", Value = "1", QueueWhileRunning = true };

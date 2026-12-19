@@ -15,6 +15,7 @@ namespace NexaEmulator.Workflows
     public sealed class WorkflowEntry
     {
         private readonly object _runGate = new object();
+        private readonly CancellationTokenSource _removed = new CancellationTokenSource();
         private bool _running;
         private string? _pendingReason;
 
@@ -57,6 +58,17 @@ namespace NexaEmulator.Workflows
         public bool HasPendingRun
         {
             get { lock (_runGate) return _pendingReason != null; }
+        }
+
+        /// <summary>워크플로우를 지웠다. 돌고 있던 실행은 취소되고, 다시 실행하지 않는다.</summary>
+        public bool IsRemoved => _removed.IsCancellationRequested;
+
+        internal CancellationToken RemovedToken => _removed.Token;
+
+        internal void MarkRemoved()
+        {
+            ClearPending();
+            _removed.Cancel();
         }
 
         /// <summary>Write 트리거 조건이 마지막으로 참이었는지(거짓→참일 때만 실행한다).</summary>
@@ -143,6 +155,9 @@ namespace NexaEmulator.Workflows
         private static int _lastRunId;
         private readonly object _gate = new object();
         private List<WorkflowEntry> _entries = new List<WorkflowEntry>();
+
+        // 실행 중인 항목. 다시 읽은 뒤에도 앞 판으로 돌고 있는 실행을 지울 때 찾는다.
+        private readonly HashSet<WorkflowEntry> _active = new HashSet<WorkflowEntry>();
         private CancellationTokenSource _stopping = new CancellationTokenSource();
         private bool _started;
 
@@ -192,6 +207,32 @@ namespace NexaEmulator.Workflows
             WorkflowsChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        /// <summary>
+        /// 워크플로우 파일을 지운다. 지운 뒤에 그 워크플로우의 트리거를 풀고, 돌고 있는 실행(저장 전 판으로 돌고 있는 것 포함)을
+        /// 취소하고, 이어서 실행하려고 기억해 둔 트리거도 버린 다음 목록을 다시 읽는다.
+        /// 파일 지우기는 <paramref name="deleteFile"/>에 맡긴다(화면은 휴지통으로 옮긴다). 없으면 영구히 지운다.
+        /// 파일을 지우지 못하면 예외가 그대로 나가고 아무것도 바뀌지 않는다.
+        /// </summary>
+        public void Delete(string filePath, Action<string>? deleteFile = null)
+        {
+            if (filePath is null) throw new ArgumentNullException(nameof(filePath));
+            var full = Path.GetFullPath(filePath);
+            (deleteFile ?? File.Delete)(full);
+
+            List<WorkflowEntry> removed;
+            lock (_gate)
+            {
+                removed = _entries.Concat(_active)
+                    .Where(e => string.Equals(Path.GetFullPath(e.FilePath), full, StringComparison.OrdinalIgnoreCase))
+                    .Distinct()
+                    .ToList();
+                StopTimers(removed);
+            }
+
+            foreach (var entry in removed) entry.MarkRemoved();
+            Reload();
+        }
+
         /// <summary>트리거를 건다. 시작 트리거 워크플로우는 바로 실행한다.</summary>
         public void Start()
         {
@@ -232,6 +273,7 @@ namespace NexaEmulator.Workflows
         public async Task<RunSummary?> RunAsync(WorkflowEntry entry, string reason)
         {
             if (entry is null) throw new ArgumentNullException(nameof(entry));
+            if (entry.IsRemoved) return null;
             if (entry.Compiled is null)
             {
                 Notice(entry, "건너뜀", reason + ": 컴파일 오류가 있어 실행하지 않는다. " + string.Join(" / ", entry.Errors));
@@ -264,6 +306,9 @@ namespace NexaEmulator.Workflows
             finally
             {
                 var next = entry.EndRunOrTakePending();
+
+                // 지운 워크플로우는 이어서 실행하지 않는다. 기억한 트리거는 지울 때 버렸으니 다시 부르면 실행 중 상태가 풀린다.
+                if (next != null && entry.IsRemoved) next = entry.EndRunOrTakePending();
                 if (next != null) _ = Task.Run(() => RunAdmittedAsync(entry, next + " (앞 실행 중에 와서 이어서 실행)"));
             }
         }
@@ -272,26 +317,42 @@ namespace NexaEmulator.Workflows
         {
             var runId = Interlocked.Increment(ref _lastRunId);
             var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit);
-            CancellationToken token;
-            lock (_gate) token = _stopping.Token;
+            CancellationToken stopping;
+            lock (_gate)
+            {
+                stopping = _stopping.Token;
+                _active.Add(entry);
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, entry.RemovedToken);
+            var token = linked.Token;
             try
             {
                 run.Emit(RunEventKind.RunStarted, null, null, reason);
                 var runner = new WorkflowRunner(new EmulatorScopeFactory(run));
                 var result = await runner.RunAsync(entry.Compiled!, new WorkflowRunnerOptions(), token).ConfigureAwait(false);
                 var fault = result.Fault is null ? null : result.Fault.Message + (result.Fault.NodeId is null ? string.Empty : " (" + result.Fault.NodeId + ")");
+
+                // 실행기는 취소를 예외 대신 Canceled 결과로 돌려주기도 한다. 그때도 왜 멈췄는지 남긴다.
+                if (fault is null && result.Status == WorkflowRunStatus.Canceled)
+                    fault = entry.IsRemoved ? "워크플로우를 지웠다." : stopping.IsCancellationRequested ? "엔진이 멈췄다." : null;
                 run.Emit(RunEventKind.RunFinished, null, result.Status.ToString(), fault ?? string.Empty);
                 return new RunSummary(runId, result.Status, fault);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Canceled.ToString(), "엔진이 멈췄다.");
-                return new RunSummary(runId, WorkflowRunStatus.Canceled, "엔진이 멈췄다.");
+                var why = entry.IsRemoved ? "워크플로우를 지웠다." : "엔진이 멈췄다.";
+                run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Canceled.ToString(), why);
+                return new RunSummary(runId, WorkflowRunStatus.Canceled, why);
             }
             catch (Exception ex)
             {
                 run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Faulted.ToString(), ex.Message);
                 return new RunSummary(runId, WorkflowRunStatus.Faulted, ex.Message);
+            }
+            finally
+            {
+                lock (_gate) _active.Remove(entry);
             }
         }
 

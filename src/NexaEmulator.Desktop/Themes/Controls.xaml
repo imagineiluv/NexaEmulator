@@ -488,6 +488,8 @@
   </Style>
 
   <Style x:Key="Nx.Tabs" TargetType="TabControl">
+    <!-- 탭 영역 전체에 점선 포커스 테두리가 생기지 않게 한다(포커스는 탭 머리나 안쪽 컨트롤이 보인다). -->
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="0" />
@@ -525,7 +527,19 @@
 
   <!-- ───────── 카드 목록(장치, 워크플로우) ───────── -->
 
+  <!-- 카드 포커스: 목록이 바깥을 자르므로 카드 테두리 위에 그린다. -->
+  <Style x:Key="Nx.CardFocusVisual">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Border CornerRadius="8" BorderThickness="2" BorderBrush="{DynamicResource Nx.Accent}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="Nx.CardItem" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.CardFocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="Margin" Value="0,0,0,8" />
@@ -556,11 +570,75 @@
   </Style>
 
   <Style x:Key="Nx.CardList" TargetType="ListBox">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
     <Setter Property="ItemContainerStyle" Value="{StaticResource Nx.CardItem}" />
+  </Style>
+
+  <!-- ───────── 오른쪽 단추 메뉴 ───────── -->
+
+  <Style x:Key="Nx.MenuItem" TargetType="MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="10,7,12,7" SnapsToDevicePixels="True">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <ContentPresenter ContentSource="Icon" Width="16" Margin="0,0,10,0" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}" />
+              <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}" />
+              <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="24,0,0,0" VerticalAlignment="Center"
+                         FontSize="12" Foreground="{DynamicResource Nx.TextSubtle}" />
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.Hover}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Nx.ContextMenu" TargetType="ContextMenu">
+    <Setter Property="HasDropShadow" Value="False" />
+    <Setter Property="ItemContainerStyle" Value="{StaticResource Nx.MenuItem}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1"
+                  CornerRadius="8" Padding="4" Margin="0,0,8,8" MinWidth="150">
+            <Border.Effect>
+              <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.15" Direction="270" />
+            </Border.Effect>
+            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 지우기처럼 되돌리기 어려운 일의 아이콘 단추: 올리면 빨갛다. -->
+  <Style x:Key="Nx.DangerIconButton" TargetType="Button" BasedOn="{StaticResource Nx.IconButton}">
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Nx.Danger}" />
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <!-- ───────── 표 ───────── -->

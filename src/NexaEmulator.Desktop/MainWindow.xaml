@@ -167,6 +167,24 @@
       <Setter Property="Margin" Value="6,0" />
       <Setter Property="Background" Value="{DynamicResource Nx.Border}" />
     </Style>
+
+    <!-- 워크플로우 카드의 오른쪽 단추 메뉴. 카드마다 따로 만든다(x:Shared). -->
+    <ContextMenu x:Key="WorkflowMenu" x:Shared="False" Style="{StaticResource Nx.ContextMenu}">
+      <MenuItem Header="열기" Click="OnOpenWorkflowMenu">
+        <MenuItem.Icon>
+          <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" />
+        </MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="삭제…" Click="OnDeleteWorkflowMenu" Foreground="{DynamicResource Nx.Danger}" InputGestureText="Del">
+        <MenuItem.Icon>
+          <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" />
+        </MenuItem.Icon>
+      </MenuItem>
+    </ContextMenu>
+
+    <Style x:Key="WorkflowCardItem" TargetType="ListBoxItem" BasedOn="{StaticResource Nx.CardItem}">
+      <Setter Property="ContextMenu" Value="{StaticResource WorkflowMenu}" />
+    </Style>
   </Window.Resources>
 
   <DockPanel>
@@ -286,7 +304,9 @@
               </DockPanel>
               <TextBlock DockPanel.Dock="Top" x:Name="WorkflowEmptyText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Visibility="Collapsed"
                          Text="워크플로우가 없다. + 로 새로 만든다." Margin="2,0,0,8" />
-              <ListBox x:Name="WorkflowList" Style="{StaticResource Nx.CardList}" SelectionChanged="OnWorkflowSelected">
+              <ListBox x:Name="WorkflowList" Style="{StaticResource Nx.CardList}" ItemContainerStyle="{StaticResource WorkflowCardItem}"
+                       SelectionChanged="OnWorkflowSelected" KeyDown="OnWorkflowListKeyDown"
+                       PreviewMouseRightButtonDown="OnWorkflowListRightButtonDown">
                 <ListBox.ItemTemplate>
                   <DataTemplate>
                     <StackPanel>
@@ -368,6 +388,8 @@
             <DockPanel>
               <DockPanel DockPanel.Dock="Top" Margin="20,12,16,12">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button x:Name="DeleteWorkflowButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteWorkflow"
+                          Margin="0,0,8,0" ToolTip="이 워크플로우를 지운다(파일은 휴지통으로)" AutomationProperties.Name="워크플로우 삭제" />
                   <Button x:Name="CheckButton" Click="OnCheckWorkflow" ToolTip="컴파일 오류와 태그 경고를 본다">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE73E;" />
