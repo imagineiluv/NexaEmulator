@@ -246,6 +246,10 @@ namespace NexaEmulator.Tags
                 throw new FormatException(representation + " 값의 소수 쪽은 " + (wide ? "4" : "2") + "자리까지다: '" + original + "'");
             }
 
+            // 부호는 정수 쪽에만 있어 -0.5는 0.5로 들어간다. 조용히 바꾸지 않고 막는다.
+            if (integer == 0 && fraction != 0 && head.TrimStart().StartsWith("-", StringComparison.Ordinal))
+                throw new FormatException(representation + "는 정수 쪽에만 부호가 있어 -0.x를 나타낼 수 없다(0.x가 된다): '" + original + "'");
+
             var words = new ushort[wordCount];
             if (wide)
             {

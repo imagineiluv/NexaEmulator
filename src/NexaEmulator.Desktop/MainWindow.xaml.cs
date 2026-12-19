@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -6,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -34,6 +36,10 @@ namespace NexaEmulator.Desktop
     {
         private const int MaxRunRows = 3000;
         private const int MaxCommRows = 2000;
+
+        /// <summary>한 번의 디스패처 작업에서 처리할 화면 갱신 수. 넘으면 다음 차례로 넘겨 입력·그리기가 끼어들 수 있게 한다.</summary>
+        private const int MaxPostedPerFlush = 2000;
+
         private const int TagTab = 2;
         private const int CommTab = 3;
 
@@ -49,6 +55,8 @@ namespace NexaEmulator.Desktop
         private readonly Dictionary<DeviceRuntime, CommStats> _commStats = new Dictionary<DeviceRuntime, CommStats>();
         private readonly ObservableCollection<PropertyRow> _properties = new ObservableCollection<PropertyRow>();
         private readonly DispatcherTimer _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        private readonly ConcurrentQueue<Action> _posted = new ConcurrentQueue<Action>();
+        private int _flushScheduled;
         private readonly ICollectionView _commView;
         private readonly ICollectionView _tagView;
 
@@ -371,12 +379,45 @@ namespace NexaEmulator.Desktop
         /// <summary>에뮬레이터가 삼킨 예외(처리기 오류 등)를 통신 기록에 알림으로 남긴다.</summary>
         private void OnEmulatorLog(object? sender, EmulatorLogEventArgs e)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            Post(() =>
             {
-                if (_closed) return;
                 InsertComm(CommRow.ForNotice("에뮬레이터", "오류 — " + e.Source + ": " + e.Message));
                 SetStatus("오류를 통신 기록에 남겼다: " + e.Source);
-            }));
+            });
+        }
+
+        /// <summary>
+        /// 다른 스레드(통신·워크플로우)에서 온 화면 갱신을 모아 한 번의 디스패처 작업으로 처리한다.
+        /// 이벤트마다 디스패처에 올리면 간격 트리거나 클라이언트 쓰기가 몰릴 때 대기열이 쌓여 화면이 멈춘다.
+        /// 몰리는 동안에는 입력·그리기가 먼저 돌고(Background 우선순위) 그동안 온 것을 한 번에 처리한다. 창을 닫은 뒤 온 것은 버린다.
+        /// </summary>
+        private void Post(Action update)
+        {
+            _posted.Enqueue(update);
+            ScheduleFlush();
+        }
+
+        private void ScheduleFlush()
+        {
+            if (Interlocked.Exchange(ref _flushScheduled, 1) == 0) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(FlushPosted));
+        }
+
+        private void FlushPosted()
+        {
+            Interlocked.Exchange(ref _flushScheduled, 0);
+            var budget = MaxPostedPerFlush;
+            try
+            {
+                while (budget-- > 0 && _posted.TryDequeue(out var update))
+                {
+                    if (!_closed) update();
+                }
+            }
+            finally
+            {
+                // 다 못 했거나(한 번에 너무 많다) 갱신 하나가 예외를 냈으면 남은 것은 다음 차례에 한다.
+                if (!_posted.IsEmpty) ScheduleFlush();
+            }
         }
 
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
@@ -1169,7 +1210,7 @@ namespace NexaEmulator.Desktop
 
         private void OnProgress(object? sender, RunEvent e)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            Post(() =>
             {
                 _lastEvent = e.Timestamp;
                 var engine = sender as WorkflowEngine;
@@ -1184,7 +1225,7 @@ namespace NexaEmulator.Desktop
                 if (engine == null || engine != _device?.Engine) return;
                 UpdateWorkflowRow(e);
                 if (_editing?.Id == e.WorkflowId) UpdateCanvas(e);
-            }));
+            });
         }
 
         private void UpdateWorkflowRow(RunEvent e)
@@ -1328,9 +1369,8 @@ namespace NexaEmulator.Desktop
 
         private void AddComm(DeviceRuntime runtime, CommRow row)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
+            Post(() =>
             {
-                if (_closed) return;
                 if (_commStats.TryGetValue(runtime, out var stats))
                 {
                     if (row.Kind == CommKind.Write) stats.ClientWrites++;
@@ -1347,7 +1387,7 @@ namespace NexaEmulator.Desktop
                 }
 
                 InsertComm(row);
-            }));
+            });
         }
 
         private void InsertComm(CommRow row)

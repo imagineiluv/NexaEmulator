@@ -236,6 +236,7 @@ namespace NexaEmulator.Tests
         [InlineData(ItemRepresentation.DBL, "4464.0001", 2, new ushort[] { 0x1170, 0x0001 })]
         [InlineData(ItemRepresentation.DBL, "7", 2, new ushort[] { 0x0007, 0x0000 })]
         [InlineData(ItemRepresentation.SDBL, "-2.0001", 2, new ushort[] { 0xFFFE, 0x0001 })]
+        [InlineData(ItemRepresentation.SDBL, "-0", 2, new ushort[] { 0x0000, 0x0000 })] // 소수가 없으면 -0은 0이다
         [InlineData(ItemRepresentation.EXP, "1.25E3", 2, new ushort[] { 125, 1 })]
         [InlineData(ItemRepresentation.EXP, "25.5", 2, new ushort[] { 255, 0xFFFF })]
         [InlineData(ItemRepresentation.A, "AB", 2, new ushort[] { 0x4241, 0x0000 })] // 남는 자리는 NUL
@@ -266,6 +267,8 @@ namespace NexaEmulator.Tests
         [InlineData(ItemRepresentation.DBL, "256.1", 1)]
         [InlineData(ItemRepresentation.DBL, "-1.5", 2)]
         [InlineData(ItemRepresentation.SDBL, "-129", 1)]
+        [InlineData(ItemRepresentation.SDBL, "-0.5", 2)] // 부호가 정수 쪽에만 있어 0.5가 된다
+        [InlineData(ItemRepresentation.SDBL, "-0.05", 1)]
         [InlineData(ItemRepresentation.BIT, "2", 1)]
         [InlineData(ItemRepresentation.BIT, "10", 3)]
         public void Codec_rejects_values_that_do_not_fit(ItemRepresentation representation, string text, int words)
