@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
         Title="NexaEmulator — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
-        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
+        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
   <Window.Resources>
