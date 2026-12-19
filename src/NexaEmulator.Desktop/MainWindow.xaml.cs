@@ -136,7 +136,7 @@ namespace NexaEmulator.Desktop
                 if (File.Exists(LastSettingsFile))
                 {
                     var last = File.ReadAllText(LastSettingsFile).Trim();
-                    if (File.Exists(last)) return last;
+                    if (EmulatorSettings.IsSettingsFile(last) && File.Exists(last)) return last;
                 }
             }
             catch (IOException)
@@ -147,7 +147,7 @@ namespace NexaEmulator.Desktop
             }
 
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            foreach (var candidate in new[] { Path.Combine(baseDir, "emulator.json"), Path.Combine(baseDir, "samples", "emulator.json") })
+            foreach (var candidate in new[] { Path.Combine(baseDir, EmulatorSettings.DefaultFileName), Path.Combine(baseDir, "samples", EmulatorSettings.DefaultFileName) })
             {
                 if (File.Exists(candidate)) return candidate;
             }
@@ -174,7 +174,7 @@ namespace NexaEmulator.Desktop
         {
             await StopAsync();
             _settingsPath = settingsPath;
-            SettingsPathText.Text = settingsPath is null ? "설정 파일 없음 — 설정 열기로 emulator.json을 고른다" : Path.GetFileName(settingsPath);
+            SettingsPathText.Text = settingsPath is null ? "설정 파일 없음 — 설정 열기로 emulator.yaml을 고른다" : Path.GetFileName(settingsPath);
             SettingsChip.ToolTip = settingsPath;
             if (settingsPath is null) return;
 
@@ -255,7 +255,7 @@ namespace NexaEmulator.Desktop
         {
             CommitPendingEdits();
             if (!ConfirmDiscard()) return;
-            var dialog = new OpenFileDialog { Filter = "에뮬레이터 설정 (*.json)|*.json|모든 파일 (*.*)|*.*", Title = "emulator.json 고르기" };
+            var dialog = new OpenFileDialog { Filter = EmulatorSettings.DialogFilter, Title = "에뮬레이터 설정(.yaml) 고르기" };
             if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
             if (dialog.ShowDialog(this) != true) return;
             _dirty = false;

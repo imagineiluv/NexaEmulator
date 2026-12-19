@@ -97,4 +97,4 @@ Copy-Item "src\NexaEmulator.Desktop\bin\$Configuration\samples" (Join-Path $Outp
 Write-Host ''
 Write-Host "완료: $((Resolve-Path $Output).Path)\NexaEmulator.exe" -ForegroundColor Green
 Write-Host '  그 폴더를 대상 PC(Windows 10/11)에 복사해 실행한다. 설치할 것은 없다.'
-Write-Host '  설정 파일은 실행할 때 고르거나 명령줄 인자로 준다(예: NexaEmulator.exe samples\emulator.json).'
+Write-Host '  설정 파일은 실행할 때 고르거나 명령줄 인자로 준다(예: NexaEmulator.exe samples\emulator.yaml).'

@@ -6,7 +6,7 @@
   - `bin\IODRIVER\IOConfig.json`: 태그 이름(IOName)과 블록.
   - MAP XML(클라이언트 PLC 드라이버 설정): 블록의 장치 주소와 항목.
 - **설비 동작**은 NexaFramework.Workflow 워크플로우로 만든다. 예를 들어 클라이언트가 요청 비트를 올리면 응답을 쓰고, ALIVE 비트를 1초마다 뒤집는다.
-- **장치 목록**(어떤 PLC를 어느 포트에 띄울지)은 사람이 `emulator.json`에 적는다. EqInfo.txt는 읽지 않는다.
+- **장치 목록**(어떤 PLC를 어느 포트에 띄울지)은 사람이 `emulator.yaml`에 적는다. EqInfo.txt는 읽지 않는다.
 - **범위:** 설비 쪽 PLC만 흉내 낸다. MC 서버는 NexaLogic의 `NexaLogic.Plc.Simulator`를 그대로 쓴다(`lib\`).
 
 ## 빌드(Visual Studio 2019, 폐쇄망)
@@ -20,7 +20,7 @@
 
   | 프로젝트 | 패키지 |
   | --- | --- |
-  | Core | System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions(버전은 Core 프로젝트 파일) |
+  | Core | YamlDotNet 18.1.0, System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions(버전은 Core 프로젝트 파일) |
   | Tests | xunit 2.4.2, xunit.runner.visualstudio 2.4.5, Microsoft.NET.Test.Sdk 16.11.0 |
   | `-Vs2019Check`일 때만 | Microsoft.Net.Compilers.Toolset 3.11.0 |
 
@@ -39,31 +39,31 @@
 
 ## 실행
 
-`dist\NexaEmulator.exe`를 실행한다. 설정 파일은 다음 순서로 찾는다.
+`dist\NexaEmulator.exe`를 실행한다. 설정 파일(`.yaml`)은 다음 순서로 찾는다.
 
 1. 명령줄 인자.
 2. 마지막으로 연 파일.
-3. 실행 폴더의 `emulator.json`.
-4. 실행 폴더의 `samples\emulator.json`.
+3. 실행 폴더의 `emulator.yaml`.
+4. 실행 폴더의 `samples\emulator.yaml`.
 
-화면 위의 "설정 열기…"로 다른 파일을 고를 수도 있다.
+화면 위의 "설정 열기…"로 다른 파일을 고를 수도 있다. 열기 창에는 `.yaml`·`.yml` 파일만 보인다(IOConfig.json이나 워크플로우 파일과 섞이지 않게).
 
-```jsonc
-// emulator.json. 상대 경로는 이 파일이 있는 폴더 기준이다.
-{
-  "devices": [
-    {
-      "name": "EQ01_PLC",
-      "listenAddress": "0.0.0.0",     // 다른 PC(클라이언트)에서 붙으려면 0.0.0.0, 이 PC 안에서만 쓰면 127.0.0.1
-      "port": 5000,                   // 클라이언트 PLC 드라이버 설정의 포트와 같게
-      "mapFile": "EQ01_PLC_MAP.xml",  // 클라이언트가 쓰는 MAP 파일
-      "ioConfigFile": "IOConfig.json",  // 클라이언트의 bin\IODRIVER\IOConfig.json을 그대로 가리켜도 된다
-      "ioDriverName": "EQ01_PLC",     // IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
-      "workflowFolder": "workflows/EQ01_PLC"
-    }
-  ]
-}
+```yaml
+# emulator.yaml. 상대 경로는 이 파일이 있는 폴더 기준이다.
+devices:
+  - name: EQ01_PLC
+    listenAddress: 0.0.0.0          # 다른 PC(클라이언트)에서 붙으려면 0.0.0.0, 이 PC 안에서만 쓰면 127.0.0.1
+    port: 5000                      # 클라이언트 PLC 드라이버 설정의 포트와 같게
+    mapFile: EQ01_PLC_MAP.xml       # 클라이언트가 쓰는 MAP 파일
+    ioConfigFile: IOConfig.json     # 클라이언트의 bin\IODRIVER\IOConfig.json을 그대로 가리켜도 된다
+    ioDriverName: EQ01_PLC          # IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
+    workflowFolder: workflows/EQ01_PLC
+    enabled: true                   # false면 띄우지 않는다(적지 않으면 true)
 ```
+
+- 키는 위 이름 그대로(대소문자까지) 쓴다. 모르는 키나 틀린 값이 있으면 몇 행 몇 열인지 알려 주고 띄우지 않는다.
+- 경로는 따옴표 없이 적거나 작은따옴표로 감싼다. 큰따옴표 안에서는 `\`가 이스케이프 문자라 `"C:\Client\bin"`은 틀린다.
+- 예전 `emulator.json`은 읽지 않는다. 위 모양으로 옮겨 적는다.
 
 클라이언트 쪽에서는 PLC 드라이버 설정의 IP 주소와 포트를 에뮬레이터 PC로 바꾼다. 에뮬레이터는 네트워크 번호와 국번을 가리지 않고 받는다.
 
@@ -202,7 +202,7 @@
 | `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`) |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.json, MAP, IOConfig, 워크플로우 |
+| `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
 
 실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.

@@ -108,7 +108,7 @@ namespace NexaEmulator.Tests
         [Fact]
         public async Task Sample_handshake_answers_client_over_mc_frames()
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.json"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
             settings.Devices[0].Port = 0;
             var events = new List<RunEvent>();
             await using var host = await EmulatorHost.StartAsync(settings, engine => engine.Progress += (s, e) => { lock (events) events.Add(e); });

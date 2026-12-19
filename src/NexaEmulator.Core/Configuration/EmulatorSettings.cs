@@ -1,43 +1,115 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using YamlDotNet.Core;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
 
 namespace NexaEmulator.Configuration
 {
     /// <summary>
-    /// 에뮬레이터 설정(emulator.json). EqInfo.txt를 읽지 않고, 사람이 장치 목록을 적는다.
-    /// 상대 경로는 이 파일이 있는 폴더 기준이다.
+    /// 에뮬레이터 설정(emulator.yaml). EqInfo.txt를 읽지 않고, 사람이 장치 목록을 적는다.
+    /// 상대 경로는 이 파일이 있는 폴더 기준이다. 키는 camelCase이고, 모르는 키는 오류로 낸다(오타를 잡는다).
     /// </summary>
+    /// <remarks>
+    /// <code>
+    /// devices:
+    ///   - name: EQ01_PLC
+    ///     listenAddress: 0.0.0.0
+    ///     port: 5000
+    ///     mapFile: EQ01_PLC_MAP.xml
+    ///     ioConfigFile: C:\Client\IOConfig.json
+    ///     ioDriverName: EQ01_PLC
+    ///     workflowFolder: workflows/EQ01_PLC
+    /// </code>
+    /// 경로는 따옴표 없이 적거나 작은따옴표로 감싼다. 큰따옴표 안에서는 \가 이스케이프 문자다.
+    /// </remarks>
     public sealed class EmulatorSettings
     {
-        private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            ReadCommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true,
-            WriteIndented = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        };
+        /// <summary>새로 만들 때 쓰는 파일 이름.</summary>
+        public const string DefaultFileName = "emulator.yaml";
+
+        /// <summary>설정 파일 확장자. 열기 창은 이것만 보인다(IOConfig.json·워크플로우 파일과 섞이지 않게).</summary>
+        public static IReadOnlyList<string> Extensions { get; } = new[] { ".yaml", ".yml" };
+
+        /// <summary>열기·저장 창의 거르개.</summary>
+        public const string DialogFilter = "에뮬레이터 설정 (*.yaml;*.yml)|*.yaml;*.yml";
+
+        private static readonly IDeserializer Deserializer = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+
+        private static readonly ISerializer Serializer = new SerializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull)
+            .WithIndentedSequences()
+            .Build();
 
         public List<DeviceSettings> Devices { get; set; } = new List<DeviceSettings>();
 
         /// <summary>이 설정을 읽은 파일의 폴더. 상대 경로를 풀 때 쓴다.</summary>
-        [JsonIgnore]
+        [YamlIgnore]
         public string BaseDirectory { get; set; } = Environment.CurrentDirectory;
+
+        /// <summary>확장자가 설정 파일(.yaml, .yml)인지.</summary>
+        public static bool IsSettingsFile(string? path) =>
+            path != null && Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
         public static EmulatorSettings Load(string path)
         {
             var full = Path.GetFullPath(path);
-            var settings = JsonSerializer.Deserialize<EmulatorSettings>(File.ReadAllText(full), JsonOptions) ?? new EmulatorSettings();
+            var settings = Parse(File.ReadAllText(full), Path.GetFileName(full));
             settings.BaseDirectory = Path.GetDirectoryName(full) ?? Environment.CurrentDirectory;
-            settings.Devices ??= new List<DeviceSettings>();
-            foreach (var device in settings.Devices) device.Validate();
             return settings;
         }
 
-        public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
+        /// <summary>YAML 글을 읽고 검사한다. 틀리면 몇 행 몇 열인지 적은 <see cref="InvalidDataException"/>을 낸다.</summary>
+        public static EmulatorSettings Parse(string yaml, string source = "설정")
+        {
+            EmulatorSettings? settings;
+            try
+            {
+                settings = Deserializer.Deserialize<EmulatorSettings?>(yaml);
+            }
+            catch (YamlException ex)
+            {
+                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Describe(ex, yaml), ex);
+            }
+
+            settings ??= new EmulatorSettings();
+            settings.Devices ??= new List<DeviceSettings>();
+            settings.Validate();
+            return settings;
+        }
+
+        /// <summary>장치마다 검사하고, 이름이 겹치지 않는지 본다.</summary>
+        public void Validate()
+        {
+            if (Devices.Any(d => d is null)) throw new InvalidDataException("devices에 빈 항목(- 만 있는 줄)이 있다.");
+            foreach (var device in Devices) device.Validate();
+            var twice = Devices.GroupBy(d => d.Name.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (twice != null) throw new InvalidDataException("장치 이름 '" + twice.Key + "'이 두 번 나온다.");
+        }
+
+        /// <summary>YAML 글. 맨 위에 짧은 안내 주석을 붙인다.</summary>
+        public string ToYaml()
+        {
+            var text = new StringBuilder();
+            text.Append("# NexaEmulator 설정. 상대 경로는 이 파일이 있는 폴더 기준이다.\n");
+            text.Append("# listenAddress가 0.0.0.0이면 다른 PC(클라이언트)에서도 붙는다. 이 PC 안에서만 쓰면 127.0.0.1.\n");
+            text.Append(Serializer.Serialize(this));
+            return text.ToString();
+        }
+
+        /// <summary>검사한 뒤 UTF-8(BOM 없음)로 쓴다.</summary>
+        public void Save(string path)
+        {
+            Validate();
+            File.WriteAllText(path, ToYaml(), new UTF8Encoding(false));
+        }
 
         /// <summary>설정 파일 폴더 기준으로 경로를 푼다. 비어 있으면 null.</summary>
         public string? Resolve(string? path)
@@ -45,6 +117,29 @@ namespace NexaEmulator.Configuration
             if (string.IsNullOrWhiteSpace(path)) return null;
             var expanded = Environment.ExpandEnvironmentVariables(path!.Trim());
             return Path.GetFullPath(Path.IsPathRooted(expanded) ? expanded : Path.Combine(BaseDirectory, expanded));
+        }
+
+        private static string Describe(YamlException ex, string yaml)
+        {
+            var unknown = Regex.Match(ex.Message, "Property '([^']+)' not found on type");
+            if (unknown.Success) return "모르는 키 '" + unknown.Groups[1].Value + "'다(키는 대소문자까지 맞아야 한다).";
+            Exception inner = ex;
+            while (inner.InnerException != null) inner = inner.InnerException;
+            if (inner is FormatException || inner is OverflowException)
+                return "값 '" + TextAt(yaml, ex.Start, ex.End) + "'를 읽지 못했다(port는 숫자, enabled는 true/false).";
+            if (inner.Message.Contains("unknown escape character"))
+                return "큰따옴표 안의 \\를 이스케이프 문자로 읽었다. 경로는 따옴표 없이 적거나 작은따옴표로 감싼다.";
+            return "YAML 문법 오류 — " + inner.Message;
+        }
+
+        private static string TextAt(string yaml, Mark start, Mark end)
+        {
+            var lines = yaml.Replace("\r\n", "\n").Split('\n');
+            if (start.Line < 1 || start.Line > lines.Length) return string.Empty;
+            var line = lines[(int)start.Line - 1];
+            var from = (int)Math.Min(Math.Max(start.Column - 1, 0), line.Length);
+            var to = end.Line == start.Line ? (int)Math.Min(Math.Max(end.Column - 1, from), line.Length) : line.Length;
+            return line.Substring(from, to - from).Trim();
         }
     }
 
@@ -79,8 +174,13 @@ namespace NexaEmulator.Configuration
         {
             if (string.IsNullOrWhiteSpace(Name)) throw new InvalidDataException("장치 이름(name)이 비어 있다.");
             if (Port < 0 || Port > 65535) throw new InvalidDataException("장치 " + Name + "의 포트 " + Port + "가 0~65535 밖이다.");
+            if (string.IsNullOrWhiteSpace(ListenAddress) || !System.Net.IPAddress.TryParse(ListenAddress.Trim(), out _))
+                throw new InvalidDataException("장치 " + Name + "의 listenAddress '" + ListenAddress + "'는 IP 주소가 아니다(예: 0.0.0.0, 127.0.0.1).");
             if (string.IsNullOrWhiteSpace(MapFile)) throw new InvalidDataException("장치 " + Name + "의 mapFile이 비어 있다.");
             if (string.IsNullOrWhiteSpace(WorkflowFolder)) WorkflowFolder = "workflows";
         }
+
+        /// <summary>값을 그대로 옮긴 새 객체(설정 화면에서 고치다가 취소할 수 있게).</summary>
+        public DeviceSettings Clone() => (DeviceSettings)MemberwiseClone();
     }
 }

@@ -217,13 +217,13 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Click="OnOpenSettings" ToolTip="emulator.json을 골라 장치를 다시 띄운다">
+          <Button x:Name="OpenSettingsButton" AutomationProperties.Name="설정 열기" Click="OnOpenSettings" ToolTip="에뮬레이터 설정(emulator.yaml)을 골라 장치를 다시 띄운다">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8A5;" />
               <TextBlock Text="설정 열기" />
             </StackPanel>
           </Button>
-          <Button Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·IOConfig·워크플로우를 다시 읽고 장치를 다시 띄운다">
+          <Button x:Name="RestartButton" AutomationProperties.Name="다시 시작" Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·IOConfig·워크플로우를 다시 읽고 장치를 다시 띄운다">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE72C;" />
               <TextBlock Text="다시 시작" />
