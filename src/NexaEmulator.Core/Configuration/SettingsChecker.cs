@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 
 namespace NexaEmulator.Configuration
@@ -134,6 +135,7 @@ namespace NexaEmulator.Configuration
                     if (catalog.Warnings.Count > 0)
                         Add(CheckLevel.Warning, "MAP·IOConfig 경고 " + catalog.Warnings.Count + "개: " + catalog.Warnings[0] +
                                                 (catalog.Warnings.Count > 1 ? " 외" : string.Empty));
+                    CheckInitValues(catalog, device, Add);
                 }
                 catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException ||
                                            ex is System.Xml.XmlException || ex is JsonException || ex is ArgumentException)
@@ -161,6 +163,26 @@ namespace NexaEmulator.Configuration
             }
 
             return findings;
+        }
+
+        private static void CheckInitValues(TagCatalog catalog, DeviceSettings device, Action<CheckLevel, string> add)
+        {
+            var count = InitValues.Find(catalog).Count();
+            if (count == 0)
+            {
+                if (device.WriteInitValues) add(CheckLevel.Info, "IOConfig에 초기값(initValue)이 있는 태그가 없다. 쓸 것이 없다.");
+                return;
+            }
+
+            if (!device.WriteInitValues)
+            {
+                add(CheckLevel.Info, "IOConfig 초기값이 " + count + "개 있다. \"IOConfig 초기값 쓰기\"를 켜면 띄울 때 쓴다.");
+                return;
+            }
+
+            var problems = InitValues.Check(catalog);
+            if (problems.Count == 0) add(CheckLevel.Ok, "IOConfig 초기값 " + count + "개를 띄울 때 쓴다.");
+            else add(CheckLevel.Warning, "IOConfig 초기값 " + problems.Count + "개는 쓰지 못한다: " + problems[0] + (problems.Count > 1 ? " 외" : string.Empty));
         }
 
         /// <summary>같은 포트를 받을 수 없는 두 장치인지. 0.0.0.0은 모든 주소와 겹친다.</summary>

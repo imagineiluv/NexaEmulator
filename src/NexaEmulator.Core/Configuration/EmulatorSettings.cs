@@ -24,6 +24,7 @@ namespace NexaEmulator.Configuration
     ///     ioConfigFile: C:\Client\IOConfig.json
     ///     ioDriverName: EQ01_PLC
     ///     workflowFolder: workflows/EQ01_PLC
+    ///     writeInitValues: true   # 띄울 때 IOConfig의 initValue를 쓴다
     /// logs:                 # 생략하면 %LOCALAPPDATA%\NexaEmulator\logs에 14일치
     ///   folder: logs
     ///   keepDays: 14
@@ -220,6 +221,12 @@ namespace NexaEmulator.Configuration
 
         /// <summary>false면 시작하지 않는다.</summary>
         public bool Enabled { get; set; } = true;
+
+        /// <summary>
+        /// 장치를 띄울 때 IOConfig의 initValue를 장치 메모리에 쓴다(클라이언트가 붙기 전, startup 워크플로우보다 먼저).
+        /// 틀린 값은 건너뛰고 태그 탭에 알린다.
+        /// </summary>
+        public bool WriteInitValues { get; set; }
 
         public void Validate()
         {

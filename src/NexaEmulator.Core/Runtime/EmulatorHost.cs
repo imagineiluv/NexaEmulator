@@ -14,12 +14,13 @@ namespace NexaEmulator.Runtime
     /// <summary>설정의 장치 하나와, 그 장치를 띄운 결과.</summary>
     public sealed class DeviceRuntime
     {
-        internal DeviceRuntime(DeviceSettings settings, PlcDevice? device, WorkflowEngine? engine, string? error)
+        internal DeviceRuntime(DeviceSettings settings, PlcDevice? device, WorkflowEngine? engine, string? error, InitValueReport? initValues = null)
         {
             Settings = settings;
             Device = device;
             Engine = engine;
             Error = error;
+            InitValues = initValues ?? InitValueReport.None;
         }
 
         public DeviceSettings Settings { get; }
@@ -30,6 +31,9 @@ namespace NexaEmulator.Runtime
         public WorkflowEngine? Engine { get; }
 
         public string? Error { get; }
+
+        /// <summary>띄울 때 쓴 IOConfig 초기값(<see cref="DeviceSettings.WriteInitValues"/>가 꺼져 있으면 비어 있다).</summary>
+        public InitValueReport InitValues { get; }
 
         public string Name => Settings.Name;
 
@@ -146,9 +150,11 @@ namespace NexaEmulator.Runtime
                 engine = new WorkflowEngine(device, root.Resolve(settings.WorkflowFolder)!) { WatchFolder = true };
                 engine.Reload();
                 beforeStart?.Invoke(engine);
+                // 기록 파일 등이 붙은 뒤, 클라이언트를 받기 전에 쓴다.
+                var initValues = settings.WriteInitValues ? Runtime.InitValues.Write(device) : InitValueReport.None;
                 await device.StartAsync().ConfigureAwait(false);
                 engine.Start();
-                return new DeviceRuntime(settings, device, engine, null);
+                return new DeviceRuntime(settings, device, engine, null, initValues);
             }
             catch (Exception ex)
             {

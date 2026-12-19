@@ -321,6 +321,13 @@ namespace NexaEmulator.Runtime
         }
 
         /// <summary>비트 장치 항목, 또는 워드 장치 비트 항목에 쓸 비트들.</summary>
+        /// <summary>값을 메모리에 쓰지 않고 항목 형식으로 바꿔 본다. 틀리면 <see cref="FormatException"/> 등을 던진다.</summary>
+        internal static void CheckValue(PlcBlock block, PlcItem item, string value)
+        {
+            if (block.IsBitDevice || item.IsWordBit) EncodeBits(item, value);
+            else ItemCodec.Encode(item.Representation, value, item.Points, item.Multiplier);
+        }
+
         private static bool[] EncodeBits(PlcItem item, string value)
         {
             if (value is null) throw new ArgumentNullException(nameof(value));

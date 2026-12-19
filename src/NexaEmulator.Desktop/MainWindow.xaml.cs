@@ -1656,10 +1656,14 @@ namespace NexaEmulator.Desktop
                 foreach (var item in block.Items) _tags.Add(new TagRow(block, item, ioTags));
             }
 
-            if (device.Catalog.Warnings.Count == 0)
-                ShowTagWarnings("MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그. 경고 없음.", false);
+            var summary = "MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그.";
+            var initValues = _device!.InitValues;
+            if (initValues.Written.Count > 0) summary += " 띄울 때 IOConfig 초기값 " + initValues.Written.Count + "개를 썼다.";
+            var warnings = device.Catalog.Warnings.Concat(initValues.Problems).ToList();
+            if (warnings.Count == 0)
+                ShowTagWarnings(summary + " 경고 없음.", false);
             else
-                ShowTagWarnings("경고 " + device.Catalog.Warnings.Count + "개" + Environment.NewLine + string.Join(Environment.NewLine, device.Catalog.Warnings), true);
+                ShowTagWarnings(summary + " 경고 " + warnings.Count + "개" + Environment.NewLine + string.Join(Environment.NewLine, warnings), true);
             RefreshTagValues();
         }
 

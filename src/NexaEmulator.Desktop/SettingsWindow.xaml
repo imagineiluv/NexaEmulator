@@ -291,6 +291,17 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="140" />
               <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="IOConfig 초기값" Style="{StaticResource Nx.FormLabel}" />
+            <CheckBox Grid.Column="1" x:Name="InitValuesBox" Style="{StaticResource Nx.Switch}" HorizontalAlignment="Left"
+                      AutomationProperties.Name="IOConfig 초기값 쓰기" IsChecked="{Binding WriteInitValues}" Content="IOConfig 초기값 쓰기" />
+          </Grid>
+          <TextBlock Style="{StaticResource Hint}"
+                     Text="띄울 때 IOConfig의 initValue(예: 0,,0)를 블록에 쓴다. 클라이언트가 붙기 전, startup 워크플로우보다 먼저 쓴다." />
+          <Grid Style="{StaticResource Nx.FormRow}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="140" />
+              <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="워크플로우 폴더" Style="{StaticResource Nx.FormLabel}" />

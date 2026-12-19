@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NexaEmulator.Tags;
+
+namespace NexaEmulator.Runtime
+{
+    /// <summary>IOConfig 초기값을 쓴 결과.</summary>
+    public sealed class InitValueReport
+    {
+        public static InitValueReport None { get; } = new InitValueReport(Array.Empty<string>(), Array.Empty<string>());
+
+        public InitValueReport(IReadOnlyList<string> written, IReadOnlyList<string> problems)
+        {
+            Written = written ?? throw new ArgumentNullException(nameof(written));
+            Problems = problems ?? throw new ArgumentNullException(nameof(problems));
+        }
+
+        /// <summary>초기값을 쓴 IOName.</summary>
+        public IReadOnlyList<string> Written { get; }
+
+        /// <summary>쓰지 못한 초기값과 그 이유(한 줄씩).</summary>
+        public IReadOnlyList<string> Problems { get; }
+    }
+
+    /// <summary>
+    /// IOConfig.json의 initValue(IO 태그의 시작 값)를 장치 메모리에 쓴다. 값은 클라이언트처럼 블록의 항목 값을
+    /// 쉼표로 이은 것이다(예: <c>0,,0</c>). 값이 항목보다 적으면 남은 항목은 그대로 둔다. 비어 있으면 쓰지 않는다.
+    /// 같은 블록을 가리키는 IO 태그가 여럿이면 IOConfig 순서대로 쓴다(뒤의 것이 남는다).
+    /// </summary>
+    public static class InitValues
+    {
+        /// <summary>쓸 초기값이 있는 IO 태그.</summary>
+        public static IEnumerable<IoTag> Find(TagCatalog catalog) =>
+            (catalog ?? throw new ArgumentNullException(nameof(catalog))).IoTags.Where(t => !string.IsNullOrWhiteSpace(t.InitValue));
+
+        /// <summary>메모리에 쓰지 않고 형식만 본다. 틀린 초기값마다 한 줄.</summary>
+        public static IReadOnlyList<string> Check(TagCatalog catalog)
+        {
+            var problems = new List<string>();
+            foreach (var tag in Find(catalog))
+            {
+                var problem = Plan(catalog, tag, out var block, out var values);
+                if (problem is null)
+                {
+                    try
+                    {
+                        for (var i = 0; i < values!.Length; i++) PlcDevice.CheckValue(block!, block!.Items[i], values[i]);
+                    }
+                    catch (Exception ex) when (ex is FormatException || ex is OverflowException || ex is ArgumentException)
+                    {
+                        problem = ex.Message;
+                    }
+                }
+
+                if (problem != null) problems.Add(Describe(tag, problem));
+            }
+
+            return problems;
+        }
+
+        /// <summary>
+        /// 초기값을 장치 메모리에 쓴다(쓴 쪽은 에뮬레이터). 틀린 초기값은 건너뛰고 <see cref="InitValueReport.Problems"/>에 남긴다.
+        /// 클라이언트가 붙기 전에 쓰려면 장치를 시작하기 전에 부른다.
+        /// </summary>
+        public static InitValueReport Write(PlcDevice device)
+        {
+            if (device is null) throw new ArgumentNullException(nameof(device));
+            var written = new List<string>();
+            var problems = new List<string>();
+            foreach (var tag in Find(device.Catalog))
+            {
+                var problem = Plan(device.Catalog, tag, out var block, out _);
+                if (problem is null)
+                {
+                    try
+                    {
+                        device.WriteBlock(block!, tag.InitValue!);
+                        written.Add(tag.IoName);
+                        continue;
+                    }
+                    catch (Exception ex) when (ex is FormatException || ex is OverflowException || ex is ArgumentException)
+                    {
+                        problem = ex.Message;
+                    }
+                }
+
+                problems.Add(Describe(tag, problem));
+            }
+
+            return new InitValueReport(written, problems);
+        }
+
+        private static string? Plan(TagCatalog catalog, IoTag tag, out PlcBlock? block, out string[]? values)
+        {
+            values = null;
+            block = catalog.Blocks.FirstOrDefault(b => string.Equals(b.Name, tag.BlockName, StringComparison.OrdinalIgnoreCase));
+            if (block is null) return "MAP에 블록 " + tag.BlockName + "이 없다.";
+            values = tag.InitValue!.Split(',');
+            return values.Length > block.Items.Count
+                ? "블록 " + block.Name + "의 항목은 " + block.Items.Count + "개인데 값이 " + values.Length + "개다."
+                : null;
+        }
+
+        private static string Describe(IoTag tag, string problem) =>
+            "IOConfig 초기값 " + tag.IoName + " '" + tag.InitValue + "': " + problem;
+    }
+}

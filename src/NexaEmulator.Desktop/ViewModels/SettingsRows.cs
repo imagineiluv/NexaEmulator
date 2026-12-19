@@ -20,6 +20,7 @@ namespace NexaEmulator.Desktop.ViewModels
         private string _ioDriverName;
         private string _workflowFolder;
         private bool _enabled;
+        private bool _writeInitValues;
         private CheckLevel _level = CheckLevel.Ok;
         private int _errors;
         private int _warnings;
@@ -34,6 +35,7 @@ namespace NexaEmulator.Desktop.ViewModels
             _ioDriverName = device.IoDriverName ?? string.Empty;
             _workflowFolder = device.WorkflowFolder ?? string.Empty;
             _enabled = device.Enabled;
+            _writeInitValues = device.WriteInitValues;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -98,6 +100,12 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public bool IsDisabled => !_enabled;
 
+        public bool WriteInitValues
+        {
+            get => _writeInitValues;
+            set => Set(ref _writeInitValues, value);
+        }
+
         public string DisplayName => string.IsNullOrWhiteSpace(_name) ? "(이름 없음)" : _name.Trim();
 
         public string Endpoint => (_listenAddress ?? string.Empty).Trim() + ":" + (_portText ?? string.Empty).Trim();
@@ -151,6 +159,7 @@ namespace NexaEmulator.Desktop.ViewModels
             IoDriverName = Blank(_ioDriverName),
             WorkflowFolder = string.IsNullOrWhiteSpace(_workflowFolder) ? "workflows" : _workflowFolder.Trim(),
             Enabled = _enabled,
+            WriteInitValues = _writeInitValues,
         };
 
         public static string DefaultFolder(string name) => "workflows/" + (string.IsNullOrWhiteSpace(name) ? "PLC" : name.Trim());
