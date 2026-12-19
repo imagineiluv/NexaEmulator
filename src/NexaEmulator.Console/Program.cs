@@ -58,7 +58,15 @@ namespace NexaEmulator.ConsoleHost
 
             if (options.Help)
             {
+                Console.WriteLine(BuildInfo.ProductLine);
+                Console.WriteLine();
                 Console.WriteLine(HeadlessOptions.Usage);
+                return HeadlessExitCode.Ok;
+            }
+
+            if (options.ShowVersion)
+            {
+                Console.WriteLine(BuildInfo.ProductLine);
                 return HeadlessExitCode.Ok;
             }
 

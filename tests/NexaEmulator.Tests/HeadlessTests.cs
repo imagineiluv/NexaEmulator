@@ -24,12 +24,31 @@ namespace NexaEmulator.Tests
 
             Assert.True(HeadlessOptions.Parse(new[] { "--CHECK", "a.yaml" }).CheckOnly);
             Assert.True(HeadlessOptions.Parse(new[] { "/?" }).Help);
+            Assert.True(HeadlessOptions.Parse(new[] { "--version" }).ShowVersion);
 
             Assert.Contains("설정 파일을 준다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new string[0])).Message);
             Assert.Contains("'--port'", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--port" })).Message);
             Assert.Contains("하나만", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "b.yaml" })).Message);
             Assert.Contains("뒤에 초", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--seconds" })).Message);
             Assert.Contains("'0'", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--seconds", "0" })).Message);
+        }
+
+        [Fact]
+        public void Build_version_carries_the_commit_from_the_build()
+        {
+            Assert.Equal(("0.1.0", "abc1234", false), BuildInfo.Split("0.1.0+abc1234"));
+            Assert.Equal(("0.1.0", "abc1234", true), BuildInfo.Split("0.1.0+abc1234.dirty"));
+            Assert.Equal(("0.1.0", (string?)null, false), BuildInfo.Split("0.1.0"));
+            Assert.Equal("0.1.0 (abc1234, 커밋 안 한 변경 포함)", BuildInfo.Format("0.1.0", "abc1234", true));
+            Assert.Equal("0.1.0 (커밋 모름)", BuildInfo.Format("0.1.0", null, false));
+
+            // 이 빌드: 버전은 Directory.Build.props의 NexaVersion이고, 저장소에서 빌드했으니 커밋이 붙는다.
+            var props = File.ReadAllText(Path.Combine(TestSupport.RepoRoot(), "Directory.Build.props"));
+            var version = Regex.Match(props, "<NexaVersion>([^<]+)</NexaVersion>").Groups[1].Value;
+            Assert.Equal(version, BuildInfo.Version);
+            Assert.Equal(new Version(version + ".0"), typeof(BuildInfo).Assembly.GetName().Version);
+            Assert.Matches("^[0-9a-f]{7}$", BuildInfo.Commit);
+            Assert.StartsWith("NexaEmulator " + version + " (" + BuildInfo.Commit, BuildInfo.ProductLine);
         }
 
         [Fact]

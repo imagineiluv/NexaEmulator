@@ -72,6 +72,7 @@
     <Compile Include="Runtime\MemorySnapshot.cs" />
     <Compile Include="Runtime\TagValueList.cs" />
     <Compile Include="Runtime\TagWatch.cs" />
+    <Compile Include="Runtime\BuildInfo.cs" />
     <Compile Include="Runtime\EmulatorLog.cs" />
     <Compile Include="Runtime\EmulatorLogFiles.cs" />
     <Compile Include="Runtime\HeadlessRunner.cs" />

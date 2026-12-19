@@ -33,6 +33,7 @@ namespace NexaEmulator.Runtime
     {
         public const string Usage =
             "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check] [--verbose] [--seconds N]\n" +
+            "        NexaEmulator.Console.exe --version\n" +
             "\n" +
             "  창 없이 설정 파일의 장치를 띄운다. Ctrl+C(또는 창 닫기)로 끝낸다. 기록 파일은 화면과 같이 남는다.\n" +
             "\n" +
@@ -40,6 +41,7 @@ namespace NexaEmulator.Runtime
             "  --verbose, -v 받은 쓰기와 잘 끝난 워크플로우 진행도 모두 보인다.\n" +
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용).\n" +
+            "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
             "  종료 코드: 0 정상, 1 인자 오류, 2 설정 오류, 3 띄우지 못한 장치가 있다.";
@@ -59,6 +61,9 @@ namespace NexaEmulator.Runtime
         /// <summary>도움말을 달라고 했다.</summary>
         public bool Help { get; set; }
 
+        /// <summary>버전을 달라고 했다.</summary>
+        public bool ShowVersion { get; set; }
+
         /// <summary>명령줄 인자를 읽는다. 틀리면 이유를 담은 <see cref="ArgumentException"/>.</summary>
         public static HeadlessOptions Parse(IReadOnlyList<string> args)
         {
@@ -73,6 +78,9 @@ namespace NexaEmulator.Runtime
                     case "-h":
                     case "/?":
                         options.Help = true;
+                        break;
+                    case "--version":
+                        options.ShowVersion = true;
                         break;
                     case "--check":
                         options.CheckOnly = true;
@@ -95,7 +103,7 @@ namespace NexaEmulator.Runtime
                 }
             }
 
-            if (!options.Help && options.SettingsPath.Length == 0) throw new ArgumentException("설정 파일을 준다.");
+            if (!options.Help && !options.ShowVersion && options.SettingsPath.Length == 0) throw new ArgumentException("설정 파일을 준다.");
             return options;
         }
     }
@@ -126,7 +134,7 @@ namespace NexaEmulator.Runtime
 
             if (options.CheckOnly) return Check(settings, path, console);
 
-            console.Write(null, null, "설정 " + path);
+            console.Write(null, null, BuildInfo.ProductLine + " · 설정 " + path);
             EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
             EmulatorLog.Logged += onLog;
             var logFiles = EmulatorLogFiles.Open(settings);

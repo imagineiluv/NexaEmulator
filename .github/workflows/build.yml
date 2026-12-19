@@ -26,6 +26,14 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Locked
 
+      # 빌드가 커밋을 붙였는지, 깨끗한 체크아웃에서 빌드했는지 본다(예: NexaEmulator 0.1.0 (abc1234)).
+      - name: Show the build version
+        shell: pwsh
+        run: |
+          $line = & ./dist/NexaEmulator.Console.exe --version
+          Write-Host $line
+          if ($line -notmatch '^NexaEmulator \d+\.\d+\.\d+ \([0-9a-f]{7}\)$') { throw "빌드 버전에 커밋이 없거나 변경이 섞였다: $line" }
+
       - name: Upload dist
         uses: actions/upload-artifact@v4
         with:

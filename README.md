@@ -42,6 +42,10 @@
 
 **CI:** GitHub Actions(`.github/workflows/build.yml`)가 push와 PR마다 Windows에서 `.\build.ps1 -Locked`(빌드와 시험)와 `.\build.ps1 -Vs2019Check -SkipTests`를 돈다. null 경고(CS86xx)는 오류다.
 
+**버전:** 제품 버전은 `Directory.Build.props`의 `NexaVersion`(주.부.고침) 한 곳에 적는다. 빌드가 git 커밋 7자리를 붙여 어셈블리 정보에 넣는다(`0.1.0+abc1234`, 커밋 안 한 변경이 있으면 `+abc1234.dirty`). git이 PATH에 없으면 `.git\HEAD`와 가지 파일을 읽고, 그것도 없으면(압축 파일로 받은 소스) 버전만 넣는다. 화면은 제목 줄과 머리의 NexaEmulator 옆에, 콘솔 모드는 `--version`과 시작 줄에, 기록 파일은 열 때 run 파일에 `0.1.0 (abc1234)`처럼 보인다.
+
+**릴리스:** `NexaVersion`을 올려 커밋한 뒤 같은 이름의 태그(`v0.1.0`)를 올리면 `.github/workflows/release.yml`이 빌드·시험하고 `dist`를 압축해 GitHub 릴리스(`NexaEmulator-v0.1.0.zip`)를 만든다. 태그와 `NexaVersion`이 다르거나 빌드 버전이 태그·커밋과 맞지 않으면 멈춘다.
+
 **프로젝트 규칙:** 프로젝트는 classic csproj, .NET Framework 4.8, C# 9이다. SDK 형식으로 바꾸면 VS 2019가 프로젝트를 언로드한다. 새 `.cs` 파일은 `.csproj`에 적어야 컴파일된다. `ProjectFileTests`가 빠진 파일을 잡는다.
 
 ## 실행
@@ -150,6 +154,7 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 .\NexaEmulator.Console.exe samples\emulator.yaml            # Ctrl+C로 끝낸다
 .\NexaEmulator.Console.exe samples\emulator.yaml --check    # 띄우지 않고 설정만 검사한다
 .\NexaEmulator.Console.exe samples\emulator.yaml -v --seconds 60
+.\NexaEmulator.Console.exe --version                       # 버전과 커밋을 보이고 끝낸다
 ```
 
 - 장치마다 받는 주소·포트와 워크플로우 수, 쓴 초기값·메모리 상태를 먼저 적고, 그 뒤로 연결·끊김, 통신 이상, 끝난 실행(간격 트리거는 빼고), 워크플로우 실패·알림, 에뮬레이터 오류를 한 줄씩 적는다(`시각 [장치] 수준: 내용`).
@@ -413,6 +418,7 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
 | `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
+| `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
 
 실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.

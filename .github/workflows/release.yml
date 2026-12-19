@@ -1,0 +1,47 @@
+# 태그 v주.부.고침을 올리면 빌드·시험한 뒤 dist를 압축해 GitHub 릴리스로 만든다.
+# 태그는 Directory.Build.props의 NexaVersion과 같아야 한다(다르면 멈춘다).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches NexaVersion
+        shell: pwsh
+        run: |
+          $props = [xml](Get-Content Directory.Build.props -Raw)
+          $version = @($props.Project.PropertyGroup | ForEach-Object { $_.NexaVersion } | Where-Object { $_ })[0]
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "태그 $env:GITHUB_REF_NAME와 NexaVersion $version이 다르다." }
+
+      - name: Build and test (locked restore)
+        shell: pwsh
+        run: ./build.ps1 -Locked
+
+      - name: Check the build version
+        shell: pwsh
+        run: |
+          $line = & ./dist/NexaEmulator.Console.exe --version
+          Write-Host $line
+          $commit = (git rev-parse --short=7 HEAD).Trim()
+          $expected = 'NexaEmulator ' + $env:GITHUB_REF_NAME.Substring(1) + ' (' + $commit + ')'
+          if ($line -ne $expected) { throw "빌드 버전 '$line'이 '$expected'가 아니다." }
+
+      - name: Zip dist
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath "NexaEmulator-$env:GITHUB_REF_NAME.zip"
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME "NexaEmulator-$env:GITHUB_REF_NAME.zip" --title "NexaEmulator $env:GITHUB_REF_NAME" --generate-notes

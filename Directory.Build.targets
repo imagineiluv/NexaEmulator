@@ -1,5 +1,58 @@
 <Project>
   <!--
+    빌드 버전과 커밋을 어셈블리 정보에 넣는다: AssemblyVersion·AssemblyFileVersion은 NexaVersion.0,
+    AssemblyInformationalVersion은 NexaVersion+커밋7자리(커밋 안 한 변경이 있으면 끝에 .dirty).
+    커밋은 git으로 읽고, git이 없으면 .git\HEAD와 그 가지 파일을 읽는다. 둘 다 안 되면(압축 파일로 받은 소스) 버전만 넣는다.
+    -p:NexaCommit=abc1234로 직접 줄 수도 있다. 만든 파일은 obj 아래에 두고 커밋하지 않는다.
+  -->
+  <Target Name="NexaBuildInfo" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_NexaRoot>$(MSBuildThisFileDirectory)</_NexaRoot>
+      <_NexaBuildInfoFile>$(IntermediateOutputPath)NexaBuildInfo.cs</_NexaBuildInfoFile>
+    </PropertyGroup>
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(NexaVersion)', '^\d+\.\d+\.\d+$'))"
+           Text="Directory.Build.props의 NexaVersion '$(NexaVersion)'은 주.부.고침(예: 0.1.0)이어야 한다." />
+
+    <Exec Condition="'$(NexaCommit)' == '' and Exists('$(_NexaRoot).git')" Command="git rev-parse --short=7 HEAD" WorkingDirectory="$(_NexaRoot)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" EchoOff="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_NexaGitOut" />
+      <Output TaskParameter="ExitCode" PropertyName="_NexaGitExit" />
+    </Exec>
+    <Exec Condition="'$(NexaCommit)' == '' and '$(_NexaGitExit)' == '0'" Command="git status --porcelain --untracked-files=no" WorkingDirectory="$(_NexaRoot)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" EchoOff="true"
+          StandardOutputImportance="low" StandardErrorImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_NexaGitChanges" />
+    </Exec>
+
+    <PropertyGroup Condition="'$(NexaCommit)' == ''">
+      <_NexaHash Condition="'$(_NexaGitExit)' == '0'">$(_NexaGitOut.Trim())</_NexaHash>
+      <_NexaHead Condition="'$(_NexaHash)' == '' and Exists('$(_NexaRoot).git\HEAD')">$([System.IO.File]::ReadAllText('$(_NexaRoot).git\HEAD').Trim())</_NexaHead>
+      <_NexaRef Condition="$(_NexaHead.StartsWith('ref: '))">$(_NexaHead.Substring(5).Trim().Replace('/', '\'))</_NexaRef>
+      <_NexaHash Condition="'$(_NexaHash)' == '' and '$(_NexaRef)' != '' and Exists('$(_NexaRoot).git\$(_NexaRef)')">$([System.IO.File]::ReadAllText('$(_NexaRoot).git\$(_NexaRef)').Trim())</_NexaHash>
+      <_NexaHash Condition="'$(_NexaHash)' == '' and '$(_NexaRef)' == ''">$(_NexaHead)</_NexaHash>
+      <NexaCommit Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_NexaHash)', '^[0-9a-fA-F]{7,40}$'))">$(_NexaHash.Substring(0, 7).ToLowerInvariant())</NexaCommit>
+      <_NexaDirty Condition="'$(NexaCommit)' != '' and '$(_NexaGitChanges)' != ''">.dirty</_NexaDirty>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_NexaInformational>$(NexaVersion)</_NexaInformational>
+      <_NexaInformational Condition="'$(NexaCommit)' != ''">$(NexaVersion)+$(NexaCommit)$(_NexaDirty)</_NexaInformational>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NexaBuildInfoLine Include="// &lt;auto-generated/&gt; Directory.Build.targets (NexaBuildInfo)" />
+      <_NexaBuildInfoLine Include="[assembly: System.Reflection.AssemblyVersion(&quot;$(NexaVersion).0&quot;)]" />
+      <_NexaBuildInfoLine Include="[assembly: System.Reflection.AssemblyFileVersion(&quot;$(NexaVersion).0&quot;)]" />
+      <_NexaBuildInfoLine Include="[assembly: System.Reflection.AssemblyInformationalVersion(&quot;$(_NexaInformational)&quot;)]" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_NexaBuildInfoFile)" Lines="@(_NexaBuildInfoLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_NexaBuildInfoFile)" />
+      <FileWrites Include="$(_NexaBuildInfoFile)" />
+    </ItemGroup>
+    <Message Importance="normal" Text="$(MSBuildProjectName) 버전 $(_NexaInformational)" />
+  </Target>
+
+  <!--
     예전 형식 프로젝트에서는 SatelliteResourceLanguages가 듣지 않아 패키지의 언어별 리소스 폴더(cs, de, ..., ko, ...)가 복사된다.
     출력 폴더를 가볍게 하려고 뺀다.
   -->

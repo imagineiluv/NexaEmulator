@@ -60,6 +60,8 @@ namespace NexaEmulator.Runtime
             Directory.CreateDirectory(Folder);
             DeleteOld(DateTime.Now.Date);
             EmulatorLog.Logged += OnEmulatorLog;
+            // 어느 빌드가 남긴 기록인지 알 수 있게 연 때 한 줄 적는다.
+            Enqueue(RunPrefix, DateTimeOffset.Now, "에뮬레이터", "기록 파일", null, "알림", null, null, "열었다: " + BuildInfo.ProductLine);
             _thread = new Thread(Pump) { IsBackground = true, Name = "NexaEmulator 기록 파일" };
             _thread.Start();
         }

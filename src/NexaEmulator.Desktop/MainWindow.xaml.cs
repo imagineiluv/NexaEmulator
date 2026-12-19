@@ -88,6 +88,10 @@ namespace NexaEmulator.Desktop
         public MainWindow()
         {
             InitializeComponent();
+            Title = "NexaEmulator " + BuildInfo.Version + " — 설비 PLC";
+            VersionText.Text = BuildInfo.Display;
+            System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
+            VersionText.ToolTip = BuildInfo.ProductLine + "\n어셈블리 정보: " + BuildInfo.Informational;
             LoadLayout();
             Closed += (s, e) => SaveLayout();
 

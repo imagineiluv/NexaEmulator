@@ -324,6 +324,8 @@
             </Canvas>
           </Viewbox>
           <TextBlock Text="NexaEmulator" FontSize="{StaticResource Nx.FontTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock x:Name="VersionText" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" Margin="8,4,0,0"
+                     VerticalAlignment="Center" />
           <Border x:Name="SettingsChip" Style="{StaticResource Nx.Pill}" Margin="16,0,0,0" Padding="10,3">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="{StaticResource Nx.FontSmall}" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
