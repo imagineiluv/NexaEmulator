@@ -73,6 +73,7 @@
     <Compile Include="Runtime\TagWatch.cs" />
     <Compile Include="Runtime\EmulatorLog.cs" />
     <Compile Include="Runtime\EmulatorLogFiles.cs" />
+    <Compile Include="Runtime\HeadlessRunner.cs" />
     <Compile Include="Runtime\McRelay.cs" />
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Tags\ItemCodec.cs" />

@@ -89,15 +89,18 @@ if (-not $SkipTests) {
     }
 }
 
-# 프로그램(NexaEmulator.exe), 설정 파일, 함께 쓰는 DLL, 예제.
+# 프로그램(NexaEmulator.exe, 창 없는 NexaEmulator.Console.exe), 설정 파일, 함께 쓰는 DLL, 예제.
 if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 New-Item -ItemType Directory -Force $Output | Out-Null
 Get-ChildItem "src\NexaEmulator.Desktop\bin\$Configuration" -File | Where-Object {
     $_.Extension -in @('.exe', '.dll', '.config') -or ($_.Extension -eq '.pdb' -and $_.BaseName -match '^NexaLogic\.')
 } | Copy-Item -Destination $Output -Force
+# 콘솔 모드는 같은 DLL을 쓰므로 실행 파일과 그 설정 파일(바인딩 리디렉션)만 더한다.
+Copy-Item "src\NexaEmulator.Console\bin\$Configuration\NexaEmulator.Console.exe*" $Output -Force
 Copy-Item "src\NexaEmulator.Desktop\bin\$Configuration\samples" (Join-Path $Output 'samples') -Recurse -Force
 
 Write-Host ''
 Write-Host "완료: $((Resolve-Path $Output).Path)\NexaEmulator.exe" -ForegroundColor Green
 Write-Host '  그 폴더를 대상 PC(Windows 10/11)에 복사해 실행한다. 설치할 것은 없다.'
 Write-Host '  설정 파일은 실행할 때 고르거나 명령줄 인자로 준다(예: NexaEmulator.exe samples\emulator.yaml).'
+Write-Host '  창 없이 띄우려면: NexaEmulator.Console.exe samples\emulator.yaml (Ctrl+C로 끝낸다)'

@@ -135,6 +135,22 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 - **밝게/어둡게:** 오른쪽 위 해·달 단추로 바꾼다. 고른 것은 `%LOCALAPPDATA%\NexaEmulator\theme.txt`에 남는다. Windows 고대비를 켜면 그 색을 따른다(실행 중에 켜고 꺼도 따라간다).
 - **칸 너비:** 옆 칸과 워크플로우 속성 칸의 경계를 끌어 너비를 바꾼다(경계를 Tab으로 고르고 ←·→로도 된다). 경계를 두 번 누르면 처음 너비로 돌아간다. 바꾼 너비는 `%LOCALAPPDATA%\NexaEmulator\layout.txt`에 남는다.
 
+### 창 없이 띄우기(콘솔 모드)
+
+화면이 필요 없는 PC(시험 장비 옆, 원격 접속, 작업 스케줄러)에서는 `dist\NexaEmulator.Console.exe`로 띄운다. 같은 폴더의 DLL을 같이 쓰고, 설정 파일·워크플로우·기록 파일은 화면과 똑같다.
+
+```powershell
+.\NexaEmulator.Console.exe samples\emulator.yaml            # Ctrl+C로 끝낸다
+.\NexaEmulator.Console.exe samples\emulator.yaml --check    # 띄우지 않고 설정만 검사한다
+.\NexaEmulator.Console.exe samples\emulator.yaml -v --seconds 60
+```
+
+- 장치마다 받는 주소·포트와 워크플로우 수, 쓴 초기값·메모리 상태를 먼저 적고, 그 뒤로 연결·끊김, 통신 이상, 끝난 실행(간격 트리거는 빼고), 워크플로우 실패·알림, 에뮬레이터 오류를 한 줄씩 적는다(`시각 [장치] 수준: 내용`).
+- `--verbose`(`-v`)는 받은 쓰기와 노드 하나하나의 진행까지 적는다. `--seconds N`은 N초 돌고 끝낸다.
+- Ctrl+C·Ctrl+Break나 콘솔 창 닫기를 받으면 워크플로우를 멈추고 장치를 닫은 뒤 기록 파일을 비우고 끝낸다. 닫다가 멈추면 Ctrl+C를 한 번 더 누른다.
+- 종료 코드: 0 정상, 1 인자 오류, 2 설정을 읽지 못했거나 `--check`에서 오류, 3 띄우지 못한 장치가 있다(하나도 못 띄웠으면 바로 끝난다).
+- 설정은 명령줄로만 받는다(화면처럼 마지막으로 연 파일을 찾지 않는다).
+
 ## 워크플로우
 
 워크플로우는 장치의 `workflowFolder`에 있는 `*.workflow` 파일(NexaFramework.Workflow canonical v2 JSON) 하나에 하나씩 들어 있다. 화면에서 만들고 저장하면 된다.
@@ -333,6 +349,7 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 | 경로 | 내용 |
 | --- | --- |
 | `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
+| `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·32·48·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
 | `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |

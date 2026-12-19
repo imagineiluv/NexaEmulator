@@ -155,7 +155,7 @@ namespace NexaEmulator.Runtime
             _ => false,
         };
 
-        private static string KindText(RunEventKind kind) => kind switch
+        internal static string KindText(RunEventKind kind) => kind switch
         {
             RunEventKind.RunStarted => "실행 시작",
             RunEventKind.NodeStarted => "노드 시작",
