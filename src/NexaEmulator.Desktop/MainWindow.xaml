@@ -123,6 +123,7 @@
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
                       <RowDefinition Height="Auto" />
+                      <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Label Content="종류" />
                     <ComboBox Grid.Column="1" x:Name="TriggerKindBox" SelectionChanged="OnTriggerChanged" />
@@ -138,6 +139,9 @@
                     <TextBox Grid.Row="5" Grid.Column="1" x:Name="TriggerIntervalBox" LostFocus="OnTriggerChanged" />
                     <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="TriggerAnySourceBox" Margin="4" Content="에뮬레이터 쪽 쓰기에도 반응(태그 탭 수정 포함)"
                               Checked="OnTriggerChanged" Unchecked="OnTriggerChanged" />
+                    <CheckBox Grid.Row="7" Grid.ColumnSpan="2" x:Name="TriggerQueueBox" Margin="4" Content="실행 중에 오면 끝난 뒤 이어서 실행"
+                              Checked="OnTriggerChanged" Unchecked="OnTriggerChanged"
+                              ToolTip="끄면(기본) 실행 중에 온 트리거는 건너뛴다. 켜면 기억했다가 앞 실행이 끝난 뒤 한 번 더 실행한다. 그동안 여러 번 와도 한 번으로 합친다. 쓰기·수동 트리거에만 쓴다." />
                   </Grid>
                 </GroupBox>
 

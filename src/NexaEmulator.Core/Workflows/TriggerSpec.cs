@@ -21,7 +21,7 @@ namespace NexaEmulator.Workflows
 
     /// <summary>
     /// 워크플로우를 언제 실행할지. 워크플로우 파일의 metadata.extensions["nexa.plcemu"].trigger에 둔다.
-    /// 예: { "on": "write", "tag": "LOT_START_REQ", "item": "REQ", "op": "eq", "value": "1" }
+    /// 예: { "on": "write", "tag": "LOT_START_REQ", "item": "REQ", "op": "eq", "value": "1", "whileRunning": "queue" }
     /// </summary>
     public sealed class TriggerSpec
     {
@@ -45,16 +45,26 @@ namespace NexaEmulator.Workflows
         /// <summary>Interval: 간격(밀리초).</summary>
         public int IntervalMs { get; set; } = 1000;
 
+        /// <summary>
+        /// Write·Manual: 실행 중에 트리거가 오면 기억했다가 앞 실행이 끝난 뒤 한 번 더 실행한다(여러 번 와도 한 번).
+        /// false(기본)면 건너뛴다. 파일에는 "whileRunning": "queue"로 적는다.
+        /// </summary>
+        public bool QueueWhileRunning { get; set; }
+
+        /// <summary>엔진이 실제로 기억해 두는지. 간격·시작 트리거는 늘 건너뛴다.</summary>
+        public bool QueuesWhileRunning => QueueWhileRunning && (Kind == TriggerKind.Write || Kind == TriggerKind.Manual);
+
         public string Describe()
         {
+            var queue = QueuesWhileRunning ? ", 실행 중이면 이어서" : string.Empty;
             switch (Kind)
             {
                 case TriggerKind.Startup: return "시작할 때";
                 case TriggerKind.Interval: return IntervalMs.ToString(CultureInfo.InvariantCulture) + "ms마다";
                 case TriggerKind.Write:
                     return (Tag ?? "?") + "." + (Item ?? "?") + " " + Condition.Describe(Op) + " " + (Value ?? "?") +
-                           (AnySource ? " (모든 쓰기)" : " (클라이언트 쓰기)");
-                default: return "수동";
+                           (AnySource ? " (모든 쓰기" : " (클라이언트 쓰기") + queue + ")";
+                default: return QueuesWhileRunning ? "수동(실행 중이면 이어서)" : "수동";
             }
         }
 
@@ -99,6 +109,7 @@ namespace NexaEmulator.Workflows
             spec.AnySource = string.Equals(Text(trigger, "source"), "any", StringComparison.OrdinalIgnoreCase);
             if (int.TryParse(Text(trigger, "intervalMs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var interval))
                 spec.IntervalMs = interval;
+            spec.QueueWhileRunning = string.Equals(Text(trigger, "whileRunning")?.Trim(), "queue", StringComparison.OrdinalIgnoreCase);
             return spec;
         }
 
@@ -134,6 +145,9 @@ namespace NexaEmulator.Workflows
                         writer.WriteNumber("intervalMs", IntervalMs);
                         break;
                 }
+
+                // 기본(skip)은 적지 않는다.
+                if (QueuesWhileRunning) writer.WriteString("whileRunning", "queue");
 
                 writer.WriteEndObject();
                 writer.WriteEndObject();

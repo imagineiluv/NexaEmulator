@@ -501,6 +501,7 @@ namespace NexaEmulator.Desktop
             TriggerValueBox.Text = trigger.Value ?? string.Empty;
             TriggerIntervalBox.Text = trigger.IntervalMs.ToString(CultureInfo.InvariantCulture);
             TriggerAnySourceBox.IsChecked = trigger.AnySource;
+            TriggerQueueBox.IsChecked = trigger.QueueWhileRunning;
             EnableTriggerFields(trigger.Kind);
         }
 
@@ -513,6 +514,7 @@ namespace NexaEmulator.Desktop
             TriggerValueBox.IsEnabled = write;
             TriggerAnySourceBox.IsEnabled = write;
             TriggerIntervalBox.IsEnabled = kind == TriggerKind.Interval;
+            TriggerQueueBox.IsEnabled = write || kind == TriggerKind.Manual;
         }
 
         private void OnTriggerChanged(object sender, RoutedEventArgs e)
@@ -531,13 +533,15 @@ namespace NexaEmulator.Desktop
             trigger.Op = (TriggerOpBox.SelectedItem as Choice<string>)?.Value ?? "eq";
             trigger.Value = Blank(TriggerValueBox.Text);
             trigger.AnySource = TriggerAnySourceBox.IsChecked == true;
+            trigger.QueueWhileRunning = TriggerQueueBox.IsChecked == true;
             if (int.TryParse(TriggerIntervalBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var interval) && interval > 0)
                 trigger.IntervalMs = interval;
             else
                 TriggerIntervalBox.Text = trigger.IntervalMs.ToString(CultureInfo.InvariantCulture);
 
             EnableTriggerFields(trigger.Kind);
-            if (trigger.Describe() == _editing.Trigger.Describe() && trigger.AnySource == _editing.Trigger.AnySource && trigger.IntervalMs == _editing.Trigger.IntervalMs)
+            if (trigger.Describe() == _editing.Trigger.Describe() && trigger.AnySource == _editing.Trigger.AnySource && trigger.IntervalMs == _editing.Trigger.IntervalMs &&
+                trigger.QueueWhileRunning == _editing.Trigger.QueueWhileRunning)
                 return;
             _editing.Trigger = trigger;
             MarkDirty();

@@ -206,5 +206,116 @@ namespace NexaEmulator.Tests
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
             }
         }
+
+        [Fact]
+        public async Task Queue_while_running_runs_once_more_after_the_current_run()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var model = new WorkflowModel("slow", "느린 응답")
+                {
+                    Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = "EQ01_STATUS", Item = "MODE", Op = "eq", Value = "7", QueueWhileRunning = true },
+                };
+                var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
+                delay.SetText(delay.Type!.Properties[0], "300");
+                model.Save(Path.Combine(folder, "slow.workflow"));
+
+                using var engine = new WorkflowEngine(device, folder);
+                var events = new List<RunEvent>();
+                engine.Progress += (s, e) => { lock (events) events.Add(e); };
+                engine.Reload();
+                Assert.True(engine.Workflows.Single().Trigger.QueuesWhileRunning); // 파일에서 다시 읽어도 켜져 있다
+                engine.Start();
+
+                using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 0);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 7); // 실행
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 0);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 7); // 실행 중: 기억한다
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 0);
+                await client.WriteWordsAsync(McTestClient.W, 0x1001, 7); // 실행 중: 하나로 합친다
+                await TestSupport.EventuallyAsync(() => { lock (events) return events.Count(e => e.Kind == RunEventKind.RunFinished) == 2; }, "두 번 실행된다");
+                await Task.Delay(400); // 세 번째 실행은 없다
+
+                var entry = engine.Workflows.Single();
+                Assert.False(entry.IsRunning);
+                Assert.False(entry.HasPendingRun);
+                lock (events)
+                {
+                    var runs = events.Where(e => e.Kind == RunEventKind.RunStarted || e.Kind == RunEventKind.RunFinished).ToList();
+                    Assert.Equal(new[] { RunEventKind.RunStarted, RunEventKind.RunFinished, RunEventKind.RunStarted, RunEventKind.RunFinished }, runs.Select(e => e.Kind));
+                    Assert.Contains("이어서 실행", runs[2].Message);
+                    Assert.Contains(events, e => e.Kind == RunEventKind.Notice && e.Status == "예약" && e.Message.Contains("이어서 실행한다"));
+                    Assert.Contains(events, e => e.Kind == RunEventKind.Notice && e.Message.Contains("하나로 합친다"));
+                    Assert.DoesNotContain(events, e => e.Kind == RunEventKind.Notice && e.Status == "건너뜀");
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task Stopping_the_engine_drops_a_queued_run()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var model = new WorkflowModel("manual", "수동") { Trigger = new TriggerSpec { Kind = TriggerKind.Manual, QueueWhileRunning = true } };
+                var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
+                delay.SetText(delay.Type!.Properties[0], "5000");
+                model.Save(Path.Combine(folder, "manual.workflow"));
+
+                using var engine = new WorkflowEngine(device, folder);
+                var events = new List<RunEvent>();
+                engine.Progress += (s, e) => { lock (events) events.Add(e); };
+                engine.Reload();
+                engine.Start();
+                var entry = engine.Workflows.Single();
+
+                var first = engine.RunAsync(entry, "수동 실행");
+                await TestSupport.EventuallyAsync(() => entry.IsRunning, "실행 중");
+                Assert.Null(await engine.RunAsync(entry, "수동 실행"));
+                Assert.True(entry.HasPendingRun);
+
+                engine.Stop();
+                var summary = await first;
+                Assert.Equal(WorkflowRunStatus.Canceled, summary!.Status);
+                await Task.Delay(300);
+                Assert.False(entry.HasPendingRun);
+                Assert.False(entry.IsRunning);
+                lock (events) Assert.Equal(1, events.Count(e => e.Kind == RunEventKind.RunStarted));
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public void Queue_option_is_saved_only_where_it_applies()
+        {
+            var write = new TriggerSpec { Kind = TriggerKind.Write, Tag = "T", Item = "I", Value = "1", QueueWhileRunning = true };
+            var saved = write.ToExtensions(null)[TriggerSpec.ExtensionKey].GetProperty("trigger");
+            Assert.Equal("queue", saved.GetProperty("whileRunning").GetString());
+            Assert.True(TriggerSpec.FromExtensions(write.ToExtensions(null)).QueuesWhileRunning);
+            Assert.EndsWith("실행 중이면 이어서)", write.Describe());
+
+            var plain = new TriggerSpec { Kind = TriggerKind.Write, Tag = "T", Item = "I", Value = "1" };
+            Assert.False(plain.ToExtensions(null)[TriggerSpec.ExtensionKey].GetProperty("trigger").TryGetProperty("whileRunning", out _));
+
+            // 간격 트리거는 늘 건너뛴다.
+            var interval = new TriggerSpec { Kind = TriggerKind.Interval, IntervalMs = 100, QueueWhileRunning = true };
+            Assert.False(interval.QueuesWhileRunning);
+            Assert.False(interval.ToExtensions(null)[TriggerSpec.ExtensionKey].GetProperty("trigger").TryGetProperty("whileRunning", out _));
+        }
     }
 }

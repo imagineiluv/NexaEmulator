@@ -14,7 +14,9 @@ namespace NexaEmulator.Workflows
     /// <summary>폴더의 워크플로우 파일 하나와 그 실행 상태.</summary>
     public sealed class WorkflowEntry
     {
-        private int _running;
+        private readonly object _runGate = new object();
+        private bool _running;
+        private string? _pendingReason;
 
         internal WorkflowEntry(string filePath, WorkflowModel? model, CompiledWorkflow? compiled, IReadOnlyList<string> errors, IReadOnlyList<string> warnings)
         {
@@ -46,18 +48,70 @@ namespace NexaEmulator.Workflows
 
         public bool IsRunnable => Compiled != null;
 
-        public bool IsRunning => Volatile.Read(ref _running) != 0;
+        public bool IsRunning
+        {
+            get { lock (_runGate) return _running; }
+        }
+
+        /// <summary>실행 중에 와서, 앞 실행이 끝나면 이어서 실행할 트리거가 있는지.</summary>
+        public bool HasPendingRun
+        {
+            get { lock (_runGate) return _pendingReason != null; }
+        }
 
         /// <summary>Write 트리거 조건이 마지막으로 참이었는지(거짓→참일 때만 실행한다).</summary>
         internal bool LastConditionState { get; set; }
 
         internal Timer? IntervalTimer { get; set; }
 
-        internal bool TryBeginRun() => Interlocked.CompareExchange(ref _running, 1, 0) == 0;
+        /// <summary>실행을 시작한다. 이미 돌고 있으면 <paramref name="queue"/>에 따라 기억해 두거나 건너뛴다.</summary>
+        internal RunAdmission Admit(string reason, bool queue)
+        {
+            lock (_runGate)
+            {
+                if (!_running)
+                {
+                    _running = true;
+                    return RunAdmission.Started;
+                }
 
-        internal void EndRun() => Volatile.Write(ref _running, 0);
+                if (!queue) return RunAdmission.Skipped;
+                if (_pendingReason != null) return RunAdmission.Merged;
+                _pendingReason = reason;
+                return RunAdmission.Queued;
+            }
+        }
+
+        /// <summary>
+        /// 실행 하나가 끝났다. 기억해 둔 트리거가 있으면 실행 중 상태를 그대로 두고 그 이유를 돌려준다(이어서 실행한다).
+        /// 없으면 실행 중 상태를 풀고 null을 돌려준다.
+        /// </summary>
+        internal string? EndRunOrTakePending()
+        {
+            lock (_runGate)
+            {
+                var next = _pendingReason;
+                _pendingReason = null;
+                if (next is null) _running = false;
+                return next;
+            }
+        }
+
+        /// <summary>기억해 둔 트리거를 버린다(엔진이 멈추거나 워크플로우를 다시 읽을 때).</summary>
+        internal void ClearPending()
+        {
+            lock (_runGate) _pendingReason = null;
+        }
 
         public override string ToString() => Name;
+    }
+
+    internal enum RunAdmission
+    {
+        Started,
+        Skipped,
+        Queued,
+        Merged,
     }
 
     /// <summary>실행 하나의 결과.</summary>
@@ -80,7 +134,9 @@ namespace NexaEmulator.Workflows
     /// <summary>
     /// 장치 하나의 워크플로우를 읽고, 트리거(시작·클라이언트 쓰기·간격)에 따라 실행한다.
     /// NexaFramework.Workflow는 그래프를 한 번 실행하고 끝나므로, 이 엔진이 상주하며 트리거마다 실행 하나를 시작한다.
-    /// 같은 워크플로우는 동시에 하나만 돈다(실행 중에 온 트리거는 기록만 남기고 건너뛴다).
+    /// 같은 워크플로우는 동시에 하나만 돈다. 실행 중에 온 트리거는 기본으로 기록만 남기고 건너뛴다.
+    /// 트리거에 "실행 중이면 끝난 뒤 이어서 실행"(whileRunning: queue)을 켜면 기억했다가 앞 실행이 끝난 뒤 한 번 더 실행한다.
+    /// 그동안 여러 번 와도 한 번으로 합친다. 서로 다른 워크플로우는 동시에 돈다.
     /// </summary>
     public sealed class WorkflowEngine : IDisposable
     {
@@ -124,6 +180,7 @@ namespace NexaEmulator.Workflows
             lock (_gate)
             {
                 StopTimers(_entries);
+                foreach (var old in _entries) old.ClearPending();
                 _entries = entries;
                 if (_started)
                 {
@@ -162,35 +219,66 @@ namespace NexaEmulator.Workflows
                 _started = false;
                 Device.BlockWritten -= OnBlockWritten;
                 StopTimers(_entries);
+                foreach (var entry in _entries) entry.ClearPending();
                 _stopping.Cancel();
             }
         }
 
-        /// <summary>워크플로우를 한 번 실행한다. 이미 돌고 있거나 컴파일에 실패했으면 null.</summary>
+        /// <summary>
+        /// 워크플로우를 한 번 실행한다. 컴파일에 실패했거나 이미 돌고 있으면 null을 돌려준다.
+        /// 이미 돌고 있을 때 트리거가 "실행 중이면 이어서 실행"이면 기억해 두고, 앞 실행이 끝난 뒤 따로 실행한다.
+        /// 그 결과는 진행 기록에만 남는다.
+        /// </summary>
         public async Task<RunSummary?> RunAsync(WorkflowEntry entry, string reason)
         {
             if (entry is null) throw new ArgumentNullException(nameof(entry));
-            var runId = Interlocked.Increment(ref _lastRunId);
-            var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit);
             if (entry.Compiled is null)
             {
-                run.Emit(RunEventKind.Notice, null, "건너뜀", reason + ": 컴파일 오류가 있어 실행하지 않는다. " + string.Join(" / ", entry.Errors));
+                Notice(entry, "건너뜀", reason + ": 컴파일 오류가 있어 실행하지 않는다. " + string.Join(" / ", entry.Errors));
                 return null;
             }
 
-            if (!entry.TryBeginRun())
+            switch (entry.Admit(reason, entry.Trigger.QueuesWhileRunning))
             {
-                run.Emit(RunEventKind.Notice, null, "건너뜀", reason + ": 앞 실행이 아직 돌고 있다.");
-                return null;
+                case RunAdmission.Started:
+                    return await RunAdmittedAsync(entry, reason).ConfigureAwait(false);
+                case RunAdmission.Queued:
+                    Notice(entry, "예약", reason + ": 앞 실행이 끝나면 이어서 실행한다.");
+                    return null;
+                case RunAdmission.Merged:
+                    Notice(entry, "예약", reason + ": 이어서 실행할 트리거가 이미 있어 하나로 합친다.");
+                    return null;
+                default:
+                    Notice(entry, "건너뜀", reason + ": 앞 실행이 아직 돌고 있다.");
+                    return null;
             }
+        }
 
+        /// <summary>실행 중 상태를 잡은 뒤에 부른다. 끝나면 기억해 둔 트리거를 이어서 실행하거나, 실행 중 상태를 푼다.</summary>
+        private async Task<RunSummary> RunAdmittedAsync(WorkflowEntry entry, string reason)
+        {
+            try
+            {
+                return await RunOnceAsync(entry, reason).ConfigureAwait(false);
+            }
+            finally
+            {
+                var next = entry.EndRunOrTakePending();
+                if (next != null) _ = Task.Run(() => RunAdmittedAsync(entry, next + " (앞 실행 중에 와서 이어서 실행)"));
+            }
+        }
+
+        private async Task<RunSummary> RunOnceAsync(WorkflowEntry entry, string reason)
+        {
+            var runId = Interlocked.Increment(ref _lastRunId);
+            var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit);
             CancellationToken token;
             lock (_gate) token = _stopping.Token;
             try
             {
                 run.Emit(RunEventKind.RunStarted, null, null, reason);
                 var runner = new WorkflowRunner(new EmulatorScopeFactory(run));
-                var result = await runner.RunAsync(entry.Compiled, new WorkflowRunnerOptions(), token).ConfigureAwait(false);
+                var result = await runner.RunAsync(entry.Compiled!, new WorkflowRunnerOptions(), token).ConfigureAwait(false);
                 var fault = result.Fault is null ? null : result.Fault.Message + (result.Fault.NodeId is null ? string.Empty : " (" + result.Fault.NodeId + ")");
                 run.Emit(RunEventKind.RunFinished, null, result.Status.ToString(), fault ?? string.Empty);
                 return new RunSummary(runId, result.Status, fault);
@@ -205,10 +293,12 @@ namespace NexaEmulator.Workflows
                 run.Emit(RunEventKind.RunFinished, null, WorkflowRunStatus.Faulted.ToString(), ex.Message);
                 return new RunSummary(runId, WorkflowRunStatus.Faulted, ex.Message);
             }
-            finally
-            {
-                entry.EndRun();
-            }
+        }
+
+        private void Notice(WorkflowEntry entry, string title, string message)
+        {
+            var run = new RunContext(Interlocked.Increment(ref _lastRunId), entry.Id, entry.Name, Device, Emit);
+            run.Emit(RunEventKind.Notice, null, title, message);
         }
 
         public void Dispose()
