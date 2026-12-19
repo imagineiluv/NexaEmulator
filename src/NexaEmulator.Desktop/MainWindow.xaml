@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
-        Title="Nexa에뮬레이터 — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
+        Title="NexaEmulator — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
@@ -116,6 +116,23 @@
       </Style.Triggers>
     </Style>
 
+    <!-- 통신 요약의 숫자 칸 -->
+    <Style x:Key="StatTile" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Nx.Border}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,9,12,8" />
+      <Setter Property="Margin" Value="4" />
+    </Style>
+
+    <Style x:Key="StatNumber" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
+    </Style>
+
     <!-- 고르는 칩 안의 색 점. 색은 Tag로 주고, 고른 칩(파란 바탕)에서는 흰색으로 바꾼다. -->
     <Style x:Key="ChipDot" TargetType="Ellipse">
       <Setter Property="Width" Value="7" />
@@ -166,7 +183,7 @@
               <Path Data="M29,9 L16,16 L16,30 L29,23 Z" Fill="{DynamicResource Nx.Accent}" Opacity="0.8" />
             </Canvas>
           </Viewbox>
-          <TextBlock Text="Nexa에뮬레이터" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock Text="NexaEmulator" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
           <Border x:Name="SettingsChip" Style="{StaticResource Nx.Pill}" Margin="16,0,0,0" Padding="10,3">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="12" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
@@ -219,7 +236,7 @@
 
     <Grid>
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="290" />
+        <ColumnDefinition Width="264" />
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
 
@@ -302,26 +319,31 @@
                                ToolTip="시뮬레이터는 프레임 단위 수신·송신 수를 세지 않는다. 읽기 요청은 장치 메모리가 센 읽기 횟수(워드+비트)이고, 나머지는 이 화면이 연 뒤에 센다." />
                     <TextBlock Text="실시간 통신 요약" FontWeight="SemiBold" />
                   </DockPanel>
-                  <UniformGrid Columns="2">
-                    <StackPanel Margin="0,0,0,14">
-                      <TextBlock Text="읽기 요청" Style="{StaticResource Nx.Muted}" />
-                      <TextBlock x:Name="ReadRequestsText" Text="0" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0" />
-                    </StackPanel>
-                    <StackPanel Margin="0,0,0,14">
-                      <TextBlock Text="클라이언트 쓰기" Style="{StaticResource Nx.Muted}" />
-                      <TextBlock x:Name="ClientWritesText" Text="0" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0"
-                                 Foreground="{DynamicResource Nx.Accent}" />
-                    </StackPanel>
-                    <StackPanel>
-                      <TextBlock Text="현재 연결" Style="{StaticResource Nx.Muted}" />
-                      <TextBlock x:Name="ConnectionsText" Text="0" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0"
-                                 Foreground="{DynamicResource Nx.Success}" />
-                    </StackPanel>
-                    <StackPanel>
-                      <TextBlock Text="재연결" Style="{StaticResource Nx.Muted}" />
-                      <TextBlock x:Name="ReconnectsText" Text="0" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,0"
-                                 Foreground="{DynamicResource Nx.Warning}" />
-                    </StackPanel>
+                  <UniformGrid Columns="2" Margin="-4">
+                    <Border Style="{StaticResource StatTile}">
+                      <StackPanel>
+                        <TextBlock Text="읽기 요청" Style="{StaticResource Nx.Muted}" />
+                        <TextBlock x:Name="ReadRequestsText" Text="0" Style="{StaticResource StatNumber}" Foreground="{DynamicResource Nx.Accent}" />
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource StatTile}">
+                      <StackPanel>
+                        <TextBlock Text="클라이언트 쓰기" Style="{StaticResource Nx.Muted}" />
+                        <TextBlock x:Name="ClientWritesText" Text="0" Style="{StaticResource StatNumber}" />
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource StatTile}">
+                      <StackPanel>
+                        <TextBlock Text="현재 연결" Style="{StaticResource Nx.Muted}" />
+                        <TextBlock x:Name="ConnectionsText" Text="0" Style="{StaticResource StatNumber}" />
+                      </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource StatTile}">
+                      <StackPanel>
+                        <TextBlock Text="재연결" Style="{StaticResource Nx.Muted}" />
+                        <TextBlock x:Name="ReconnectsText" Text="0" Style="{StaticResource StatNumber}" />
+                      </StackPanel>
+                    </Border>
                   </UniformGrid>
                 </StackPanel>
               </Border>
@@ -340,11 +362,11 @@
           <Grid x:Name="EditorPanel">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="340" />
+              <ColumnDefinition Width="320" />
             </Grid.ColumnDefinitions>
 
             <DockPanel>
-              <DockPanel DockPanel.Dock="Top" Margin="18,14,20,12">
+              <DockPanel DockPanel.Dock="Top" Margin="20,12,16,12">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                   <Button x:Name="CheckButton" Click="OnCheckWorkflow" ToolTip="컴파일 오류와 태그 경고를 본다">
                     <StackPanel Orientation="Horizontal">
@@ -373,10 +395,10 @@
                 </StackPanel>
               </DockPanel>
 
-              <Border Margin="18,0,20,18" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource Nx.Border}"
+              <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
                       Background="{DynamicResource Nx.Canvas}">
                 <Grid>
-                  <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Margin="1"
+                  <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                 ScrollChanged="OnCanvasScrollChanged" PreviewMouseWheel="OnCanvasWheel">
                     <controls:WorkflowCanvas x:Name="FlowCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
                   </ScrollViewer>
@@ -464,52 +486,76 @@
                                  Text="캔버스에서 노드를 누르면 여기서 고친다. 카드는 끌어서 옮기고, Delete 키로 지운다." />
                       <StackPanel x:Name="NodeDetails">
                         <DockPanel>
-                          <Border DockPanel.Dock="Left" Width="40" Height="40" CornerRadius="9" Background="{DynamicResource Nx.AccentSoft}"
-                                  Margin="0,0,12,0">
-                            <TextBlock x:Name="NodeIconText" Style="{StaticResource Nx.Icon}" FontSize="17" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource Nx.Accent}" />
-                          </Border>
-                          <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="NodeTitleText" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="NodeIdText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="11" Foreground="{DynamicResource Nx.TextMuted}" />
-                          </StackPanel>
+                          <TextBlock DockPanel.Dock="Left" x:Name="NodeIconText" Style="{StaticResource Nx.Icon}" FontSize="16"
+                                     Foreground="{DynamicResource Nx.Accent}" Margin="0,0,10,0" />
+                          <TextBlock DockPanel.Dock="Right" x:Name="NodeIdText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="11"
+                                     Foreground="{DynamicResource Nx.TextSubtle}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                          <TextBlock x:Name="NodeTitleText" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         </DockPanel>
+                        <TextBlock x:Name="NodeDescriptionText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Margin="0,8,0,0" />
 
-                        <TextBlock Text="노드 유형" Style="{StaticResource Nx.FieldLabel}" Margin="0,18,0,5" />
-                        <TextBox x:Name="NodeTypeText" IsReadOnly="True" />
-                        <TextBlock x:Name="NodeDescriptionText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <Border Style="{StaticResource Nx.Divider}" />
 
-                        <TextBlock Text="표시 이름" Style="{StaticResource Nx.FieldLabel}" />
-                        <TextBox x:Name="NodeLabelBox" LostFocus="OnNodeLabelChanged" ToolTip="비우면 노드 id를 보인다" />
+                        <!-- 이름(왼쪽) · 값(오른쪽) 두 칸 양식 -->
+                        <Grid Style="{StaticResource Nx.FormRow}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="노드 유형" Style="{StaticResource Nx.FormLabel}" />
+                          <Border Grid.Column="1" Background="{DynamicResource Nx.SurfaceAlt}" CornerRadius="6" Padding="9,0" MinHeight="32">
+                            <TextBlock x:Name="NodeTypeText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       ToolTip="노드 유형은 바꿀 수 없다. 다른 유형이 필요하면 노드를 지우고 새로 추가한다." />
+                          </Border>
+                        </Grid>
+                        <Grid Style="{StaticResource Nx.FormRow}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="표시 이름" Style="{StaticResource Nx.FormLabel}" />
+                          <TextBox Grid.Column="1" x:Name="NodeLabelBox" LostFocus="OnNodeLabelChanged" ToolTip="비우면 노드 id를 보인다" />
+                        </Grid>
 
                         <ItemsControl x:Name="PropertyItems" Focusable="False">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                              <StackPanel>
-                                <TextBlock Text="{Binding DisplayName}" Style="{StaticResource Nx.FieldLabel}" />
-                                <TextBox Text="{Binding Value, UpdateSourceTrigger=LostFocus}"
+                              <Grid Style="{StaticResource Nx.FormRow}">
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="104" />
+                                  <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}" />
+                                <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}"
                                          Visibility="{Binding IsText, Converter={StaticResource Nx.BoolToVisibility}}" />
-                                <ComboBox ItemsSource="{x:Static vm:PropertyRow.Operators}" SelectedValuePath="Value" DisplayMemberPath="Text"
+                                <ComboBox Grid.Column="1" ItemsSource="{x:Static vm:PropertyRow.Operators}" SelectedValuePath="Value" DisplayMemberPath="Text"
                                           SelectedValue="{Binding Value}"
                                           Visibility="{Binding IsOperator, Converter={StaticResource Nx.BoolToVisibility}}" />
-                              </StackPanel>
+                              </Grid>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <TextBlock Text="합류" Style="{StaticResource Nx.FieldLabel}" />
-                        <ComboBox x:Name="NodeJoinBox" SelectionChanged="OnNodeJoinChanged"
-                                  ToolTip="들어오는 연결이 여럿일 때: 모두 기다릴지, 하나만 와도 실행할지" />
+                        <Grid Style="{StaticResource Nx.FormRow}">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="104" />
+                            <ColumnDefinition Width="*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="합류" Style="{StaticResource Nx.FormLabel}" />
+                          <ComboBox Grid.Column="1" x:Name="NodeJoinBox" SelectionChanged="OnNodeJoinChanged"
+                                    ToolTip="들어오는 연결이 여럿일 때: 모두 기다릴지, 하나만 와도 실행할지" />
+                        </Grid>
 
-                        <TextBlock Text="연결 포트" Style="{StaticResource Nx.SectionLabel}" />
-                        <ItemsControl x:Name="PortList" Margin="0,6,0,0" Focusable="False">
+                        <Border Style="{StaticResource Nx.Divider}" Margin="0,8,0,10" />
+                        <TextBlock Text="연결 포트" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <ItemsControl x:Name="PortList" Focusable="False">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
                               <DockPanel Margin="0,0,0,8">
-                                <Border DockPanel.Dock="Left" Style="{StaticResource Nx.Pill}" Margin="0,0,10,0" MinWidth="70">
-                                  <TextBlock Text="{Binding Port}" FontSize="11" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="{Binding Text}" />
-                                </Border>
-                                <TextBlock Text="{Binding TargetText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding Text}" Foreground="{DynamicResource Nx.TextMuted}" Margin="0,0,12,0"
+                                           ToolTip="{Binding Port}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding TargetText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextAlignment="Right"
+                                           ToolTip="{Binding TargetText}">
                                   <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                       <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />

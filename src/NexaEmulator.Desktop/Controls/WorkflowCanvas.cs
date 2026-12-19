@@ -32,8 +32,14 @@ namespace NexaEmulator.Desktop.Controls
     /// </summary>
     public sealed class WorkflowCanvas : Canvas
     {
-        public const double NodeWidth = 224;
-        public const double NodeHeight = 104;
+        public const double NodeWidth = 210;
+
+        /// <summary>노드 카드 높이. 요약 두 줄, 또는 요약 한 줄 + 남은 시간 막대가 들어간다.</summary>
+        public const double NodeHeight = 96;
+
+        /// <summary>노드 카드 높이(지금은 모두 같다).</summary>
+        public static double HeightOf(NodeModel node) => NodeHeight;
+
         private const double MinZoom = 0.4;
         private const double MaxZoom = 2.0;
 
@@ -211,7 +217,7 @@ namespace NexaEmulator.Desktop.Controls
             {
                 Text = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label,
                 FontWeight = FontWeights.SemiBold,
-                FontSize = 14,
+                FontSize = 13.5,
                 Foreground = Brush("Nx.Text"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -255,7 +261,7 @@ namespace NexaEmulator.Desktop.Controls
                 Background = Brush(badgeSoft),
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(6, 1, 6, 2),
-                Margin = new Thickness(0, 6, 0, 0),
+                Margin = new Thickness(0, 5, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Child = new TextBlock
                 {
@@ -266,16 +272,19 @@ namespace NexaEmulator.Desktop.Controls
                 },
             };
 
+            // 요약은 두 줄까지. 기다리는 노드가 도는 동안은 한 줄 + 남은 시간 막대.
             var duration = running ? DurationOf(node) : null;
             var summary = new TextBlock
             {
                 Text = node.Summary(),
-                FontSize = 11,
+                FontSize = 10.5,
+                LineHeight = 14,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                 Foreground = Brush("Nx.TextMuted"),
                 TextWrapping = TextWrapping.Wrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxHeight = duration is null ? 30 : 15,
-                Margin = new Thickness(0, 6, 0, 0),
+                MaxHeight = duration is null ? 28 : 14,
+                Margin = new Thickness(0, 5, 0, 0),
             };
 
             var panel = new StackPanel();
@@ -288,12 +297,12 @@ namespace NexaEmulator.Desktop.Controls
             var card = new NodeCard(this, node.Id)
             {
                 Width = NodeWidth,
-                Height = NodeHeight,
-                Background = Brush("Nx.Surface"),
+                Height = HeightOf(node),
+                Background = running ? Brush("Nx.AccentFaint") : Brush("Nx.Surface"),
                 BorderBrush = selected || running ? accent : failed ? Brush("Nx.Danger") : Brush("Nx.Border"),
                 BorderThickness = new Thickness(selected || running ? 2 : 1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(selected || running ? 13 : 14, selected || running ? 11 : 12, selected || running ? 13 : 14, 10),
+                Padding = new Thickness(selected || running ? 12 : 13, selected || running ? 10 : 11, selected || running ? 12 : 13, 8),
                 Child = panel,
                 Cursor = Cursors.SizeAll,
                 ToolTip = (node.Type?.Description ?? node.TypeId) + Environment.NewLine + node.Id + " · " + node.Summary(),
@@ -329,7 +338,7 @@ namespace NexaEmulator.Desktop.Controls
                 Child = fill,
             };
             var text = new TextBlock { FontSize = 10, Foreground = Brush("Nx.TextMuted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            var row = new DockPanel { Margin = new Thickness(0, 7, 0, 0) };
+            var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
             DockPanel.SetDock(text, Dock.Right);
             row.Children.Add(text);
             row.Children.Add(track);
@@ -386,8 +395,8 @@ namespace NexaEmulator.Desktop.Controls
 
             var outputs = from.OutputPorts;
             var index = Math.Max(0, outputs.ToList().IndexOf(edge.FromPort));
-            var start = new Point(from.X + NodeWidth, from.Y + NodeHeight * (index + 1) / (outputs.Count + 1));
-            var end = new Point(to.X - 2, to.Y + NodeHeight / 2);
+            var start = new Point(from.X + NodeWidth, from.Y + HeightOf(from) * (index + 1) / (outputs.Count + 1));
+            var end = new Point(to.X - 2, to.Y + HeightOf(to) / 2);
             var bend = Math.Max(40, Math.Abs(end.X - start.X) / 2);
             var c1 = new Point(start.X + bend, start.Y);
             var c2 = new Point(end.X - bend, end.Y);
@@ -411,7 +420,7 @@ namespace NexaEmulator.Desktop.Controls
             {
                 var label = new Border
                 {
-                    Background = Brush("Nx.Surface"),
+                    Background = taken ? Brush("Nx.SuccessSoft") : Brush("Nx.Surface"),
                     BorderBrush = taken ? stroke : Brush("Nx.Border"),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(9),
@@ -419,7 +428,7 @@ namespace NexaEmulator.Desktop.Controls
                     Child = new TextBlock { Text = edge.FromPort, FontSize = 10.5, Foreground = taken ? stroke : Brush("Nx.TextMuted") },
                 };
                 label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                var at = Bezier(start, c1, c2, end, 0.28);
+                var at = Bezier(start, c1, c2, end, 0.35);
                 SetLeft(label, at.X - label.DesiredSize.Width / 2);
                 SetTop(label, at.Y - label.DesiredSize.Height / 2);
                 Children.Add(label);

@@ -13,6 +13,7 @@
   <SolidColorBrush x:Key="Nx.Accent" Color="#2563EB" />
   <SolidColorBrush x:Key="Nx.AccentHover" Color="#1D4ED8" />
   <SolidColorBrush x:Key="Nx.AccentSoft" Color="#E8F0FE" />
+  <SolidColorBrush x:Key="Nx.AccentFaint" Color="#F5F9FF" />
   <SolidColorBrush x:Key="Nx.AccentText" Color="#FFFFFF" />
   <SolidColorBrush x:Key="Nx.Success" Color="#16A34A" />
   <SolidColorBrush x:Key="Nx.SuccessSoft" Color="#E6F6EC" />

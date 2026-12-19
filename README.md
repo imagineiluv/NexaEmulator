@@ -1,4 +1,4 @@
-# Nexa에뮬레이터 (NexaEmulator)
+# NexaEmulator
 
 설비 PLC 에뮬레이터다. 이전 이름은 NexaLogic.Emulator다. 실제 설비 PLC 대신 이 프로그램을 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E 바이너리).
 

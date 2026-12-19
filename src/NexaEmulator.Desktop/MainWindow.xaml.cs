@@ -493,7 +493,7 @@ namespace NexaEmulator.Desktop
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
-                    FlowCanvas.FitToViewport(1.0, 0.8);
+                    FlowCanvas.Zoom = 1.0;
                     CanvasScroll.ScrollToHome();
                 }));
             }
@@ -1233,7 +1233,7 @@ namespace NexaEmulator.Desktop
                     }
 
                     HexText.Inlines.Add(new Run(" "));
-                    HexText.Inlines.Add(Colored(words[index].ToString("X4", CultureInfo.InvariantCulture), tones[index], text));
+                    HexText.Inlines.Add(Chip(words[index].ToString("X4", CultureInfo.InvariantCulture), tones[index], text));
                 }
 
                 HexText.Inlines.Add(new Run("   "));
@@ -1271,6 +1271,28 @@ namespace NexaEmulator.Desktop
             run.Background = Res(ToneSoftKeys[tone]);
             run.FontWeight = FontWeights.SemiBold;
             return run;
+        }
+
+        /// <summary>HEX 워드 하나를 항목 색의 둥근 칸으로 보인다(항목에 속하지 않으면 그냥 글자).</summary>
+        private Inline Chip(string value, int tone, Brush plain)
+        {
+            if (tone < 0) return new Run(value) { Foreground = plain };
+            var chip = new Border
+            {
+                Background = Res(ToneSoftKeys[tone]),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(2, 0, 2, 0),
+                Margin = new Thickness(-2, 0, -2, 0),
+                Child = new TextBlock
+                {
+                    Text = value,
+                    Foreground = Res(ToneKeys[tone]),
+                    FontWeight = FontWeights.SemiBold,
+                    FontFamily = HexText.FontFamily,
+                    FontSize = HexText.FontSize,
+                },
+            };
+            return new InlineUIContainer(chip) { BaselineAlignment = BaselineAlignment.Center };
         }
 
         private static string Printable(byte value) => value >= 0x20 && value < 0x7F ? ((char)value).ToString() : ".";

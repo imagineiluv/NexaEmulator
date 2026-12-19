@@ -326,6 +326,7 @@ namespace NexaEmulator.Workflows
         /// <summary>위치가 없으면 연결 깊이에 따라 왼쪽에서 오른쪽으로 놓는다.</summary>
         public void Layout()
         {
+            if (Nodes.Count == 0) return;
             var depth = Nodes.ToDictionary(n => n.Id, _ => 0, StringComparer.Ordinal);
             for (var pass = 0; pass < Nodes.Count; pass++)
             {
@@ -343,16 +344,47 @@ namespace NexaEmulator.Workflows
                 if (!changed) break;
             }
 
-            foreach (var column in Nodes.GroupBy(n => depth[n.Id]))
+            // 열마다 들어오는 연결의 자리(앞 노드의 줄 + 포트 순서)로 줄을 세우고, 가장 긴 열을 기준으로 가운데에 놓는다.
+            var columns = Nodes.GroupBy(n => depth[n.Id]).OrderBy(g => g.Key).ToList();
+            var tallest = columns.Max(c => c.Count());
+            var rows = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var column in columns)
             {
-                var row = 0;
-                foreach (var node in column)
+                var ordered = column
+                    .Select((node, index) => (Node: node, Key: IncomingRow(node, rows) ?? index))
+                    .OrderBy(x => x.Key)
+                    .Select(x => x.Node)
+                    .ToList();
+                var offset = (tallest - ordered.Count) / 2.0;
+                for (var i = 0; i < ordered.Count; i++)
                 {
-                    node.X = 40 + column.Key * 300;
-                    node.Y = 40 + row * 150;
-                    row++;
+                    var node = ordered[i];
+                    rows[node.Id] = offset + i;
+                    node.X = LayoutMargin + column.Key * LayoutColumnStep;
+                    node.Y = LayoutMargin + (offset + i) * LayoutRowStep;
                 }
             }
+        }
+
+        /// <summary>자동 배치 간격. 화면의 노드 카드(210×96)에 맞춘다.</summary>
+        public const double LayoutColumnStep = 270;
+
+        public const double LayoutRowStep = 124;
+
+        public const double LayoutMargin = 40;
+
+        private double? IncomingRow(NodeModel node, IReadOnlyDictionary<string, double> placed)
+        {
+            var keys = new List<double>();
+            foreach (var edge in Edges.Where(e => e.ToNode == node.Id))
+            {
+                if (!placed.TryGetValue(edge.FromNode, out var parentRow)) continue;
+                var ports = FindNode(edge.FromNode)?.OutputPorts.ToList() ?? new List<string>();
+                var index = Math.Max(0, ports.IndexOf(edge.FromPort));
+                keys.Add(parentRow + (index + 1.0) / (ports.Count + 1) - 0.5);
+            }
+
+            return keys.Count == 0 ? (double?)null : keys.Average();
         }
 
         private static IReadOnlyList<WorkflowPortDefinition> Ports(NodeModel node)

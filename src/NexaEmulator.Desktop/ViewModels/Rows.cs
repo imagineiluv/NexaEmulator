@@ -240,6 +240,18 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string DisplayName => Info.DisplayName + (Info.Required ? " *" : string.Empty);
 
+        /// <summary>두 칸 양식 왼쪽에 쓰는 짧은 이름. 띄어쓰기가 든 괄호 설명은 떼고(풍선 도움말에 남는다), "(ms)" 같은 단위는 둔다.</summary>
+        public string Label
+        {
+            get
+            {
+                var name = Info.DisplayName;
+                var open = name.IndexOf('(');
+                if (open > 0 && name.IndexOf(' ', open) > 0) name = name.Substring(0, open).TrimEnd();
+                return name + (Info.Required ? " *" : string.Empty);
+            }
+        }
+
         public bool IsOperator => Info.Kind == NodePropertyKind.Operator;
 
         public bool IsText => !IsOperator;
@@ -478,8 +490,21 @@ namespace NexaEmulator.Desktop.ViewModels
             Block = item.Block.Name;
             Address = item.Address;
             Type = item.Type;
-            Value = item.ValueText;
+            Value = WithHex(item.ValueText, item.Type);
             Tone = tone;
+        }
+
+        /// <summary>배율 없는 정수 항목(I, I×2)은 값 뒤에 16진수를 붙인다: "25 (0x0019)".</summary>
+        private static string WithHex(string value, string type)
+        {
+            if (!type.StartsWith("I", StringComparison.Ordinal) || type.Contains("(")) return value;
+            if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)) return value;
+            var hex = number >= short.MinValue && number <= ushort.MaxValue
+                ? ((ushort)number).ToString("X4", CultureInfo.InvariantCulture)
+                : number >= int.MinValue && number <= uint.MaxValue
+                    ? ((uint)number).ToString("X8", CultureInfo.InvariantCulture)
+                    : number.ToString("X", CultureInfo.InvariantCulture);
+            return value + " (0x" + hex + ")";
         }
 
         public string Item { get; }

@@ -45,6 +45,26 @@
     <Setter Property="Margin" Value="0,12,0,5" />
   </Style>
 
+  <!-- 두 칸 양식의 왼쪽 이름(오른쪽에 입력 칸). -->
+  <Style x:Key="Nx.FormLabel" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="0,0,10,0" />
+  </Style>
+
+  <Style x:Key="Nx.FormRow" TargetType="Grid">
+    <Setter Property="Margin" Value="0,0,0,8" />
+    <Setter Property="MinHeight" Value="32" />
+  </Style>
+
+  <Style x:Key="Nx.Divider" TargetType="Border">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource Nx.Border}" />
+    <Setter Property="Margin" Value="0,14,0,14" />
+  </Style>
+
   <Style x:Key="Nx.SectionLabel" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextSubtle}" />
     <Setter Property="FontSize" Value="11" />
