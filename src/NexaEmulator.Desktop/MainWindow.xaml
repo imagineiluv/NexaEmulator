@@ -494,7 +494,30 @@
                 <Grid>
                   <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                 ScrollChanged="OnCanvasScrollChanged" PreviewMouseWheel="OnCanvasWheel">
-                    <controls:WorkflowCanvas x:Name="FlowCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                    <controls:WorkflowCanvas x:Name="FlowCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" ContextMenuOpening="OnCanvasMenuOpening">
+                      <controls:WorkflowCanvas.ContextMenu>
+                        <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                          <MenuItem x:Name="CanvasUndoItem" Header="되돌리기" InputGestureText="Ctrl+Z" Click="OnUndo">
+                            <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE7A7;" /></MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="CanvasRedoItem" Header="다시 하기" InputGestureText="Ctrl+Y" Click="OnRedo">
+                            <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE7A6;" /></MenuItem.Icon>
+                          </MenuItem>
+                          <Separator />
+                          <MenuItem x:Name="CanvasCopyItem" Header="노드 복사" InputGestureText="Ctrl+C" Click="OnCopyNode">
+                            <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="CanvasPasteItem" Header="노드 붙여넣기" InputGestureText="Ctrl+V" Click="OnPasteNode">
+                            <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE77F;" /></MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="CanvasDuplicateItem" Header="노드 복제" InputGestureText="Ctrl+D" Click="OnDuplicateNode" />
+                          <Separator />
+                          <MenuItem x:Name="CanvasDeleteItem" Header="노드 삭제" InputGestureText="Del" Click="OnDeleteNode" Foreground="{DynamicResource Nx.Danger}">
+                            <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                          </MenuItem>
+                        </ContextMenu>
+                      </controls:WorkflowCanvas.ContextMenu>
+                    </controls:WorkflowCanvas>
                   </ScrollViewer>
 
                   <TextBlock x:Name="EmptyEditorText" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
@@ -509,6 +532,9 @@
                       <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.14" Color="{DynamicResource Nx.ShadowColor}" />
                     </Border.Effect>
                     <StackPanel Orientation="Horizontal">
+                      <Button x:Name="UndoButton" Style="{StaticResource Nx.IconButton}" Content="&#xE7A7;" ToolTip="되돌리기 (Ctrl+Z)" Click="OnUndo" IsEnabled="False" />
+                      <Button x:Name="RedoButton" Style="{StaticResource Nx.IconButton}" Content="&#xE7A6;" ToolTip="다시 하기 (Ctrl+Y)" Click="OnRedo" IsEnabled="False" />
+                      <Border Style="{StaticResource ToolbarSeparator}" />
                       <Button Style="{StaticResource Nx.IconButton}" Content="&#xE71F;" ToolTip="작게 (Ctrl+휠)" Click="OnZoomOut" />
                       <TextBlock x:Name="ZoomText" Text="100%" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" />
                       <Button Style="{StaticResource Nx.IconButton}" Content="&#xE8A3;" ToolTip="크게 (Ctrl+휠)" Click="OnZoomIn" />

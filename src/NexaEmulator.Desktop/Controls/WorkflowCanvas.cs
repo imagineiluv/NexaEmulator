@@ -352,6 +352,12 @@ namespace NexaEmulator.Desktop.Controls
             card.MouseLeftButtonDown += OnNodeMouseDown;
             card.MouseMove += OnNodeMouseMove;
             card.MouseLeftButtonUp += OnNodeMouseUp;
+            // 오른쪽 단추로 누른 노드를 먼저 고른다(메뉴가 그 노드에 쓴다).
+            card.MouseRightButtonDown += (s, e) =>
+            {
+                Focus();
+                if (_selected != node.Id) Select(node.Id);
+            };
             SetLeft(card, node.X);
             SetTop(card, node.Y);
             Children.Add(card);

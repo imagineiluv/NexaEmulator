@@ -40,6 +40,7 @@ namespace NexaEmulator.Desktop
         /// <summary>한 번의 디스패처 작업에서 처리할 화면 갱신 수. 넘으면 다음 차례로 넘겨 입력·그리기가 끼어들 수 있게 한다.</summary>
         private const int MaxPostedPerFlush = 2000;
 
+        private const int WorkflowTab = 0;
         private const int TagTab = 2;
         private const int CommTab = 3;
 
@@ -68,6 +69,12 @@ namespace NexaEmulator.Desktop
         private NodeModel? _shownNode;
         private DateTimeOffset? _lastEvent;
         private bool _dirty;
+
+        /// <summary>편집 중인 워크플로우의 되돌리기 기록. 워크플로우를 열 때 새로 만든다.</summary>
+        private WorkflowHistory? _history;
+
+        /// <summary>Ctrl+C로 복사한 노드(복사할 때의 모양). 다른 워크플로우에도 붙인다.</summary>
+        private static NodeModel? s_copiedNode;
         private bool _loading;
         private bool _tagEditing;
         private bool _commPaused;
@@ -212,7 +219,7 @@ namespace NexaEmulator.Desktop
                 SetStartButtonsEnabled(true);
             }
 
-            if (_closeWhenIdle) Close();
+            if (_closeWhenIdle) CloseLater();
             return true;
         }
 
@@ -327,8 +334,14 @@ namespace NexaEmulator.Desktop
             }
 
             _closed = true;
-            Close();
+            CloseLater();
         }
+
+        /// <summary>
+        /// 닫기를 디스패처 다음 차례로 미룬다. 장치 닫기가 바로 끝나면(기다릴 것이 없으면) await 뒤가 같은 OnClosing 안에서
+        /// 돌고, 닫는 중인 창에서 Close()를 부르면 InvalidOperationException이 난다.
+        /// </summary>
+        private void CloseLater() => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(Close));
 
         private async void OnOpenSettings(object sender, RoutedEventArgs e)
         {
@@ -427,7 +440,115 @@ namespace NexaEmulator.Desktop
             {
                 SaveEditing();
                 e.Handled = true;
+                return;
             }
+
+            // 글 칸 안에서는 글 칸의 되돌리기·복사를 쓴다. 워크플로우 탭에서 편집 중일 때만 노드에 쓴다.
+            if (_editing is null || Tabs.SelectedIndex != WorkflowTab || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+            if (Keyboard.FocusedElement is ComboBox combo && combo.IsEditable) return;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            var modifiers = Keyboard.Modifiers;
+            if (modifiers == ModifierKeys.Control && key == Key.Z) UndoRedo(redo: false);
+            else if ((modifiers == ModifierKeys.Control && key == Key.Y) || (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Z)) UndoRedo(redo: true);
+            else if (modifiers == ModifierKeys.Control && key == Key.C && _shownNode != null) CopyNode();
+            else if (modifiers == ModifierKeys.Control && key == Key.V && s_copiedNode != null) PasteNode();
+            else if (modifiers == ModifierKeys.Control && key == Key.D && _shownNode != null) DuplicateNode();
+            else return;
+            e.Handled = true;
+        }
+
+        // ───────────────────────── 되돌리기·복사 ─────────────────────────
+
+        private void OnUndo(object sender, RoutedEventArgs e) => UndoRedo(redo: false);
+
+        private void OnRedo(object sender, RoutedEventArgs e) => UndoRedo(redo: true);
+
+        private void OnCopyNode(object sender, RoutedEventArgs e) => CopyNode();
+
+        private void OnPasteNode(object sender, RoutedEventArgs e) => PasteNode();
+
+        private void OnDuplicateNode(object sender, RoutedEventArgs e) => DuplicateNode();
+
+        private void UndoRedo(bool redo)
+        {
+            if (_editing is null || _history is null) return;
+            CommitPendingEdits();
+            var selected = FlowCanvas.SelectedNodeId;
+            if (!(redo ? _history.Redo(_editing) : _history.Undo(_editing)))
+            {
+                SetStatus(redo ? "다시 할 것이 없다." : "되돌릴 것이 없다.");
+                return;
+            }
+
+            _loading = true;
+            try
+            {
+                WorkflowNameBox.Text = _editing.Name;
+                ShowTrigger();
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            _dirty = !_history.IsAtSaved;
+            FlowCanvas.Redraw();
+            // 노드 객체가 새로 만들어졌으므로 같은 id라도 속성 칸을 다시 채운다.
+            FlowCanvas.Select(selected != null && _editing.FindNode(selected) != null ? selected : null);
+            ShowSelectedNode();
+            ShowWorkflowInfo();
+            UpdateUndoButtons();
+            SetStatus((redo ? "다시 했다" : "되돌렸다") + (_dirty ? " (저장 안 함)" : " (저장한 내용과 같다)"));
+        }
+
+        private void UpdateUndoButtons()
+        {
+            UndoButton.IsEnabled = _history?.CanUndo == true;
+            RedoButton.IsEnabled = _history?.CanRedo == true;
+        }
+
+        private void CopyNode()
+        {
+            var node = _shownNode;
+            if (node is null) return;
+            CommitPendingEdits();
+            s_copiedNode = node.CloneAs(node.Id);
+            SetStatus("노드를 복사했다: " + (node.Label ?? node.Id) + ". Ctrl+V로 붙인다(다른 워크플로우에도).");
+        }
+
+        private void PasteNode()
+        {
+            var source = s_copiedNode;
+            if (_editing is null || source is null) return;
+            CommitPendingEdits();
+            var node = _editing.PasteNode(source, source.X + 30, source.Y + 30);
+            MarkDirty();
+            FlowCanvas.Redraw();
+            FlowCanvas.Select(node.Id);
+            FlowCanvas.ScrollToNode(node.Id);
+            SetStatus("노드를 붙였다: " + node.Id + " (연결은 따라오지 않는다)");
+        }
+
+        private void DuplicateNode()
+        {
+            CopyNode();
+            PasteNode();
+        }
+
+        private void OnCanvasMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            if (_editing is null)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            CanvasUndoItem.IsEnabled = _history?.CanUndo == true;
+            CanvasRedoItem.IsEnabled = _history?.CanRedo == true;
+            CanvasCopyItem.IsEnabled = _shownNode != null;
+            CanvasDuplicateItem.IsEnabled = _shownNode != null;
+            CanvasDeleteItem.IsEnabled = _shownNode != null;
+            CanvasPasteItem.IsEnabled = s_copiedNode != null;
         }
 
         // ───────────────────────── 테마 ─────────────────────────
@@ -816,6 +937,7 @@ namespace NexaEmulator.Desktop
             _editing = model;
             _editingPath = path;
             _dirty = false;
+            _history = model is null ? null : new WorkflowHistory(model);
             _loading = true;
             try
             {
@@ -831,6 +953,7 @@ namespace NexaEmulator.Desktop
                 ShowTrigger();
                 ShowWorkflowInfo();
                 ShowSelectedNode();
+                UpdateUndoButtons();
             }
             finally
             {
@@ -854,12 +977,15 @@ namespace NexaEmulator.Desktop
                 : _editing.Trigger.Describe() + " · " + Path.GetFileName(_editingPath) + (_dirty ? " · 저장 안 함" : string.Empty);
         }
 
-        private void MarkDirty()
+        /// <param name="mergeKey">잇달아 오는 같은 종류의 변경(이름 칸 글자 등)을 되돌리기 한 단계로 합칠 열쇠.</param>
+        private void MarkDirty(string? mergeKey = null)
         {
             if (_editing is null || _loading) return;
-            _dirty = true;
+            _history?.Record(_editing, mergeKey);
+            _dirty = _history is null || !_history.IsAtSaved;
+            UpdateUndoButtons();
             ShowWorkflowInfo();
-            SetStatus("저장 안 한 변경: " + _editing.Name);
+            SetStatus((_dirty ? "저장 안 한 변경: " : "저장한 내용과 같다: ") + _editing.Name);
         }
 
         private bool ConfirmDiscard()
@@ -887,6 +1013,7 @@ namespace NexaEmulator.Desktop
             }
 
             _dirty = false;
+            _history?.MarkSaved();
             ShowWorkflowInfo();
             _device?.Engine?.Reload();
             var (_, errors) = _editing.Compile();
@@ -1001,7 +1128,7 @@ namespace NexaEmulator.Desktop
         {
             if (_editing is null || _loading) return;
             _editing.Name = WorkflowNameBox.Text;
-            MarkDirty();
+            MarkDirty("name");
         }
 
         // ── 캔버스 확대·축소

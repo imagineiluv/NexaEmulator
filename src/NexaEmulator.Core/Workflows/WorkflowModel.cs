@@ -42,6 +42,15 @@ namespace NexaEmulator.Workflows
 
         public NodeTypeInfo? Type => EmulatorNodeTypes.Find(TypeId);
 
+        /// <summary>같은 형식·속성·이름표·위치의 노드를 새 id로 만든다(연결은 따라가지 않는다).</summary>
+        public NodeModel CloneAs(string id)
+        {
+            var copy = new NodeModel(id, TypeId) { Label = Label, X = X, Y = Y, JoinPolicy = JoinPolicy, Extensions = Extensions };
+            foreach (var property in Properties) copy.Properties[property.Key] = property.Value.Clone();
+            copy.OriginalPorts.AddRange(OriginalPorts);
+            return copy;
+        }
+
         public IReadOnlyList<string> OutputPorts =>
             Type?.OutputPorts ?? OriginalPorts.Where(p => p.Direction == PortDirection.Output).Select(p => p.Id).ToList();
 
@@ -344,6 +353,57 @@ namespace NexaEmulator.Workflows
             foreach (var property in type.Properties.Where(p => p.DefaultValue != null)) node.SetText(property, property.DefaultValue);
             Nodes.Add(node);
             return node;
+        }
+
+        /// <summary>
+        /// 다른 노드(이 워크플로우나 다른 워크플로우의)를 복사해 넣는다. 새 id를 받고, 겹치지 않게 비켜 놓는다.
+        /// </summary>
+        public NodeModel PasteNode(NodeModel source, double x, double y)
+        {
+            if (source is null) throw new ArgumentNullException(nameof(source));
+            while (Nodes.Any(n => Math.Abs(n.X - x) < 20 && Math.Abs(n.Y - y) < 20))
+            {
+                x += 30;
+                y += 30;
+            }
+
+            var node = source.CloneAs(NewNodeId(source.TypeId));
+            node.X = x;
+            node.Y = y;
+            Nodes.Add(node);
+            return node;
+        }
+
+        /// <summary>지금 내용을 파일과 같은 모양(JSON)으로 적어 둔다. 되돌리기에 쓴다.</summary>
+        public byte[] Snapshot()
+        {
+            var written = new WorkflowDocumentCodec().Write(ToDefinition());
+            if (!written.IsSuccess)
+                throw new InvalidDataException("워크플로우를 적어 두지 못했다: " +
+                                               string.Join(" / ", written.Diagnostics.Select(d => d.Code + " " + d.Message)));
+            return written.Utf8Json.ToArray();
+        }
+
+        /// <summary><see cref="Snapshot"/>으로 적어 둔 내용으로 이 객체를 되돌린다(같은 객체를 쓰는 화면이 그대로 따라온다).</summary>
+        public void Restore(byte[] snapshot)
+        {
+            var read = new WorkflowDocumentCodec().Read(snapshot);
+            if (!read.IsSuccess || read.Definition is null)
+                throw new InvalidDataException("적어 둔 워크플로우를 읽지 못했다: " +
+                                               string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)));
+            var other = FromDefinition(read.Definition);
+            Id = other.Id;
+            Name = other.Name;
+            Description = other.Description;
+            Trigger = other.Trigger;
+            _definitionExtensions = other._definitionExtensions;
+            _metadataExtensions = other._metadataExtensions;
+            _graphExtensions = other._graphExtensions;
+            _editorExtensions = other._editorExtensions;
+            Nodes.Clear();
+            Nodes.AddRange(other.Nodes);
+            Edges.Clear();
+            Edges.AddRange(other.Edges);
         }
 
         public void RemoveNode(string id)
