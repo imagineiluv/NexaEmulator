@@ -328,6 +328,23 @@ namespace NexaEmulator.Runtime
             else ItemCodec.Encode(item.Representation, value, item.Points, item.Multiplier);
         }
 
+        /// <summary>
+        /// 값을 메모리에 쓰지 않고 항목 형식으로 바꿨다 되돌린 글자(쓴 뒤 <see cref="ReadItem(PlcBlock, PlcItem)"/>가 돌려줄 모양)다.
+        /// <c>01</c>과 <c>1</c>처럼 적은 모양만 다른 값을 같다고 보려고 쓴다. 틀리면 <see cref="FormatException"/> 등을 던진다.
+        /// </summary>
+        public static string NormalizeValue(PlcBlock block, PlcItem item, string value)
+        {
+            if (block is null) throw new ArgumentNullException(nameof(block));
+            if (item is null) throw new ArgumentNullException(nameof(item));
+            if (block.IsBitDevice || item.IsWordBit)
+            {
+                var bits = EncodeBits(item, value);
+                return item.Representation == ItemRepresentation.BIT ? ItemCodec.DecodeBits(bits) : ItemCodec.Decode(item.Representation, PackBits(bits), item.Multiplier);
+            }
+
+            return ItemCodec.Decode(item.Representation, ItemCodec.Encode(item.Representation, value, item.Points, item.Multiplier), item.Multiplier);
+        }
+
         private static bool[] EncodeBits(PlcItem item, string value)
         {
             if (value is null) throw new ArgumentNullException(nameof(value));

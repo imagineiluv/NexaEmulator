@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using Microsoft.Win32;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
@@ -162,6 +164,170 @@ namespace NexaEmulator.Desktop
             }
 
             Notify(NoticeLevel.Warning, text + ", " + report.Problems.Count + "개는 건너뜀", "쓰지 못한 블록" + Environment.NewLine + string.Join(Environment.NewLine, report.Problems));
+        }
+
+        // ───────────────────────── 태그 값 목록 ─────────────────────────
+
+        private void OnTagListMenu(object sender, RoutedEventArgs e)
+        {
+            var menu = TagListButton.ContextMenu;
+            menu.PlacementTarget = TagListButton;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        /// <summary>목록을 꺼내거나 넣을 장치. 없으면 알리고 null.</summary>
+        private PlcDevice? TagListDevice(string action)
+        {
+            var device = _device?.Device;
+            if (device is null) Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 목록을 " + action + " 못한다.");
+            return device;
+        }
+
+        /// <summary>태그 표에 지금 보이는(검색으로 거르고 정렬한) 행과 새로 읽은 값.</summary>
+        private List<TagListEntry> VisibleTagEntries(PlcDevice device)
+        {
+            RefreshTagValues();
+            return _tagView.Cast<TagRow>().Select(r => new TagListEntry(device.Name, r.IoNames, r.BlockName, r.ItemName, r.Address, r.Representation, r.Value)).ToList();
+        }
+
+        private string FilteredNote() => TagSearchBox.Text.Trim().Length > 0 ? " 검색으로 거른 행만 꺼냈다." : string.Empty;
+
+        private void OnCopyTagList(object sender, RoutedEventArgs e)
+        {
+            var device = TagListDevice("꺼내지");
+            if (device is null) return;
+            var entries = VisibleTagEntries(device);
+            if (entries.Count == 0)
+            {
+                Notify(NoticeLevel.Warning, "꺼낼 행이 없다.", "검색 칸을 비우면 모든 행이 보인다.");
+                return;
+            }
+
+            try
+            {
+                Clipboard.SetText(TagValueList.Format(entries, '\t'));
+            }
+            catch (ExternalException ex)
+            {
+                Notify(NoticeLevel.Error, "클립보드에 넣지 못했다", ex.Message);
+                return;
+            }
+
+            SetStatus(device.Name + " 태그 " + entries.Count + "행을 복사했다(탭 구분, 엑셀에 바로 붙는다)." + FilteredNote());
+        }
+
+        private void OnExportTagList(object sender, RoutedEventArgs e)
+        {
+            var device = TagListDevice("꺼내지");
+            if (device is null) return;
+            var entries = VisibleTagEntries(device);
+            var dialog = new SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = device.Name + "-tags-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv",
+                Title = device.Name + " 태그 값 목록 내보내기",
+            };
+            if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                // 엑셀이 한글을 바로 읽도록 BOM을 붙인다.
+                File.WriteAllText(dialog.FileName, TagValueList.Format(entries, ','), new UTF8Encoding(true));
+                SetStatus(device.Name + " 태그 " + entries.Count + "행 저장: " + dialog.FileName + "." + FilteredNote());
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Notify(NoticeLevel.Error, "목록을 내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+            }
+        }
+
+        private void OnPasteTagList(object sender, RoutedEventArgs e)
+        {
+            var device = TagListDevice("넣지");
+            if (device is null) return;
+            string text;
+            try
+            {
+                text = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty;
+            }
+            catch (ExternalException ex)
+            {
+                Notify(NoticeLevel.Error, "클립보드를 읽지 못했다", ex.Message);
+                return;
+            }
+
+            if (text.Trim().Length == 0)
+            {
+                Notify(NoticeLevel.Warning, "클립보드에 글이 없다.", "엑셀에서 블록·항목·값 열을 머리줄과 함께 복사한 뒤 다시 누른다.");
+                return;
+            }
+
+            ShowTagImport(device, text, "클립보드");
+        }
+
+        private void OnImportTagList(object sender, RoutedEventArgs e)
+        {
+            var device = TagListDevice("넣지");
+            if (device is null) return;
+            var dialog = new OpenFileDialog
+            {
+                Filter = "표 (*.csv;*.tsv;*.txt)|*.csv;*.tsv;*.txt|모든 파일 (*.*)|*.*",
+                Title = device.Name + "에 태그 값 목록 불러오기",
+            };
+            if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
+            if (dialog.ShowDialog(this) != true) return;
+            string text;
+            try
+            {
+                // 엑셀에서 열어 둔 파일도 읽는다(엑셀이 쓰기를 잡고 있다).
+                using var stream = new FileStream(dialog.FileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                text = TagValueList.Decode(buffer.ToArray());
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Notify(NoticeLevel.Error, "목록 파일을 읽지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                return;
+            }
+
+            ShowTagImport(device, text, Path.GetFileName(dialog.FileName));
+        }
+
+        /// <summary>목록을 지금 값과 맞춰 미리 보여 주고, 쓰기를 누르면 바꿈 줄을 쓴다.</summary>
+        private void ShowTagImport(PlcDevice device, string text, string source)
+        {
+            var plan = TagValueList.Plan(device, text);
+            if (plan.Problem != null)
+            {
+                Notify(NoticeLevel.Warning, "목록을 읽지 못했다: " + source, plan.Problem);
+                return;
+            }
+
+            var preview = new TagImportWindow(plan, source) { Owner = this };
+            if (preview.ShowDialog() != true)
+            {
+                SetStatus("목록 넣기를 취소했다. 아무것도 쓰지 않았다.");
+                return;
+            }
+
+            if (!ReferenceEquals(_device?.Device, device))
+            {
+                Notify(NoticeLevel.Warning, "미리 보는 동안 장치가 바뀌어 쓰지 않았다.", "목록을 다시 넣는다.");
+                return;
+            }
+
+            var report = plan.Apply(device);
+            RefreshTagValues();
+            var summary = device.Name + "에 값 " + report.Written.Count + "개를 썼다(" + source + ")" + (plan.Skipped > 0 ? ", 건너뛴 줄 " + plan.Skipped + "개" : string.Empty);
+            if (report.Problems.Count == 0)
+            {
+                SetStatus(summary + ".");
+                return;
+            }
+
+            Notify(NoticeLevel.Warning, summary + ", " + report.Problems.Count + "개는 쓰지 못했다", string.Join(Environment.NewLine, report.Problems));
         }
 
         /// <summary>핀을 누르거나 화면 읽기 프로그램이 바꿀 때. 줄을 다시 쓸 때 바인딩이 바꾼 것은 값이 같아 그냥 지나간다.</summary>
