@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using NexaLogic.Plc.Simulator;
 
@@ -31,6 +32,23 @@ namespace NexaEmulator.Tags
         public bool IsComplete => Value != null;
 
         public string ValueText => Value ?? "(일부만 썼다)";
+
+        /// <summary>
+        /// 화면에 보일 값. 배율 없는 정수(I, SI)는 워드 값을 16진수로 붙인다: "25 (0x0019)", SI 1워드 "-1 (0xFFFF)".
+        /// 배율이 있거나 정수가 아니면 <see cref="ValueText"/> 그대로다.
+        /// </summary>
+        public string DisplayText
+        {
+            get
+            {
+                if (Value is null || Item.IsWordBit || Item.Multiplier != 1) return ValueText;
+                if (Item.Representation != ItemRepresentation.I && Item.Representation != ItemRepresentation.SI) return ValueText;
+                if (!long.TryParse(Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)) return ValueText;
+                var digits = Item.Points >= 2 ? 8 : 4;
+                var mask = digits == 4 ? 0xFFFFL : 0xFFFFFFFFL;
+                return Value + " (0x" + (number & mask).ToString("X" + digits, CultureInfo.InvariantCulture) + ")";
+            }
+        }
 
         /// <summary>쓴 데이터 안에서 이 항목이 차지하는 곳(워드 단위 쓰기면 워드, 비트 장치면 점). 쓴 범위 밖은 잘라 낸다.</summary>
         public int DataStart { get; }

@@ -490,21 +490,8 @@ namespace NexaEmulator.Desktop.ViewModels
             Block = item.Block.Name;
             Address = item.Address;
             Type = item.Type;
-            Value = WithHex(item.ValueText, item.Type);
+            Value = item.DisplayText;
             Tone = tone;
-        }
-
-        /// <summary>배율 없는 정수 항목(I, I×2)은 값 뒤에 16진수를 붙인다: "25 (0x0019)".</summary>
-        private static string WithHex(string value, string type)
-        {
-            if (!type.StartsWith("I", StringComparison.Ordinal) || type.Contains("(")) return value;
-            if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)) return value;
-            var hex = number >= short.MinValue && number <= ushort.MaxValue
-                ? ((ushort)number).ToString("X4", CultureInfo.InvariantCulture)
-                : number >= int.MinValue && number <= uint.MaxValue
-                    ? ((uint)number).ToString("X8", CultureInfo.InvariantCulture)
-                    : number.ToString("X", CultureInfo.InvariantCulture);
-            return value + " (0x" + hex + ")";
         }
 
         public string Item { get; }

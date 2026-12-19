@@ -62,6 +62,37 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Display_text_adds_hex_only_to_plain_integers()
+        {
+            var words = new ushort[12];
+            words[0] = 1;
+            ItemCodec.Encode(ItemRepresentation.A, "LOT1", 10).CopyTo(words, 1);
+            words[11] = 25;
+            var items = WriteDecoder.Decode(Catalog(), McDevice.D, 2000, words, null);
+            Assert.Equal(new[] { "1 (0x0001)", "LOT1", "25 (0x0019)" }, items.Select(i => i.DisplayText));
+
+            // 2워드 I는 8자리. 배율이 있는 항목(PRESSURE ×0.1)과 EXP는 그대로.
+            var process = WriteDecoder.Decode(Catalog(), McDevice.ZR, 100, new ushort[] { 255, 0xFFFF, 0x0001, 0x0001, 25 }, null);
+            Assert.Equal(new[] { "TEMPERATURE", "COUNT", "PRESSURE" }, process.Select(i => i.Item.Name));
+            Assert.Equal("255E-1", process[0].DisplayText);
+            Assert.Equal("65537 (0x00010001)", process[1].DisplayText);
+            Assert.Equal(process[2].ValueText, process[2].DisplayText);
+            Assert.DoesNotContain("0x", process[2].DisplayText);
+
+            // SI는 워드 비트 그대로 보인다: -1 → 0xFFFF(1워드), 0xFFFFFFFF(2워드).
+            var block = new PlcBlock("SIGNED", McDevice.D, 3000, 3, new[]
+            {
+                new PlcItem("ONE", 0, -1, 1, ItemRepresentation.SI),
+                new PlcItem("TWO", 1, -1, 2, ItemRepresentation.SI),
+            });
+            Assert.Equal("-1 (0xFFFF)", new DecodedItem(block, block.FindItem("ONE")!, "-1", 0, 1).DisplayText);
+            Assert.Equal("-1 (0xFFFFFFFF)", new DecodedItem(block, block.FindItem("TWO")!, "-1", 1, 2).DisplayText);
+
+            // 일부만 쓴 항목은 값이 없다는 글 그대로.
+            Assert.Equal("(일부만 썼다)", new DecodedItem(block, block.FindItem("ONE")!, null, 0, 1).DisplayText);
+        }
+
+        [Fact]
         public void Write_outside_the_map_decodes_nothing()
         {
             Assert.Empty(WriteDecoder.Decode(Catalog(), McDevice.D, 5000, new ushort[] { 1, 2 }, null));

@@ -91,9 +91,32 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
+  <!-- 키보드 포커스 테두리: 기본 점선 대신 테마 색의 둥근 테두리. -->
+  <Style x:Key="Nx.FocusVisual">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Border Margin="-3" CornerRadius="8" BorderThickness="2" BorderBrush="{DynamicResource Nx.Accent}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 표 칸 포커스: 칸 안쪽에 얇게. -->
+  <Style x:Key="Nx.CellFocusVisual">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Border Margin="1" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource Nx.Accent}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ───────── 버튼 ───────── -->
 
   <Style TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
     <Setter Property="Background" Value="{DynamicResource Nx.Surface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Nx.Border}" />
@@ -343,6 +366,7 @@
   <!-- ───────── 스위치(CheckBox) ───────── -->
 
   <Style x:Key="Nx.Switch" TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Template">
@@ -376,6 +400,7 @@
   <!-- ───────── 고르는 칩(RadioButton) ───────── -->
 
   <Style x:Key="Nx.Chip" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
     <Setter Property="Background" Value="{DynamicResource Nx.Surface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Nx.Border}" />
@@ -406,6 +431,7 @@
 
   <!-- 붙은 단추 묶음(밝게/어둡게) -->
   <Style x:Key="Nx.Segment" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
     <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
     <Setter Property="FontSize" Value="14" />
@@ -435,6 +461,7 @@
   <!-- ───────── 탭(밑줄) ───────── -->
 
   <Style x:Key="Nx.TabItem" TargetType="TabItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="Cursor" Value="Hand" />
@@ -556,6 +583,7 @@
   </Style>
 
   <Style x:Key="Nx.GridCell" TargetType="DataGridCell">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.CellFocusVisual}" />
     <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
     <Setter Property="Template">
       <Setter.Value>

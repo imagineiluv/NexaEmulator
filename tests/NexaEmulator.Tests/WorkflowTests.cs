@@ -317,5 +317,56 @@ namespace NexaEmulator.Tests
             Assert.False(interval.QueuesWhileRunning);
             Assert.False(interval.ToExtensions(null)[TriggerSpec.ExtensionKey].GetProperty("trigger").TryGetProperty("whileRunning", out _));
         }
+
+        [Fact]
+        public void Layout_puts_columns_by_depth_and_centres_them()
+        {
+            // check → (true) ok, (false) ng → reply → (log 하나 더 갈래)
+            //   열 0: check / 열 1: ok, ng / 열 2: reply / 열 3: done
+            var model = new WorkflowModel("w", "배치");
+            var check = model.AddNode(EmulatorNodeTypes.Find("plc.check")!, 0, 0);
+            // false 쪽을 먼저 만들어, 줄 순서가 만든 순서가 아니라 포트 순서를 따르는지 본다.
+            var ng = model.AddNode(EmulatorNodeTypes.Find("plc.write")!, 0, 0);
+            var ok = model.AddNode(EmulatorNodeTypes.Find("plc.write")!, 0, 0);
+            var reply = model.AddNode(EmulatorNodeTypes.Find("plc.write")!, 0, 0);
+            var done = model.AddNode(EmulatorNodeTypes.Find("log")!, 0, 0);
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), check.Id, "false", ng.Id));
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), check.Id, "true", ok.Id));
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), ok.Id, "out", reply.Id));
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), ng.Id, "out", reply.Id));
+            model.Edges.Add(new EdgeModel(model.NewEdgeId(), reply.Id, "out", done.Id));
+
+            model.Layout();
+
+            double Column(NodeModel n) => (n.X - WorkflowModel.LayoutMargin) / WorkflowModel.LayoutColumnStep;
+            double Row(NodeModel n) => (n.Y - WorkflowModel.LayoutMargin) / WorkflowModel.LayoutRowStep;
+
+            Assert.Equal(new double[] { 0, 1, 1, 2, 3 }, new[] { check, ok, ng, reply, done }.Select(Column).ToArray());
+
+            // 가장 긴 열(ok, ng)은 0, 1줄. true가 위, false가 아래.
+            Assert.Equal(0, Row(ok));
+            Assert.Equal(1, Row(ng));
+
+            // 노드가 하나뿐인 열은 그 가운데(0.5줄)에 온다.
+            Assert.Equal(0.5, Row(check));
+            Assert.Equal(0.5, Row(reply));
+            Assert.Equal(0.5, Row(done));
+        }
+
+        [Fact]
+        public void Layout_keeps_unconnected_nodes_in_creation_order_and_ignores_an_empty_model()
+        {
+            new WorkflowModel("empty", "빈 것").Layout();
+
+            var model = new WorkflowModel("w", "따로");
+            var a = model.AddNode(EmulatorNodeTypes.Find("delay")!, 500, 500);
+            var b = model.AddNode(EmulatorNodeTypes.Find("delay")!, 900, 10);
+            model.Layout();
+
+            Assert.Equal(WorkflowModel.LayoutMargin, a.X);
+            Assert.Equal(WorkflowModel.LayoutMargin, b.X);
+            Assert.Equal(WorkflowModel.LayoutMargin, a.Y);
+            Assert.Equal(WorkflowModel.LayoutMargin + WorkflowModel.LayoutRowStep, b.Y);
+        }
     }
 }
