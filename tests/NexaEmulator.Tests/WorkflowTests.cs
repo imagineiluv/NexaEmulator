@@ -21,7 +21,7 @@ namespace NexaEmulator.Tests
         public void Sample_workflows_compile_and_use_existing_tags()
         {
             var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
-            Assert.Equal(3, SampleWorkflows().Length);
+            Assert.Equal(4, SampleWorkflows().Length);
             foreach (var path in SampleWorkflows())
             {
                 var model = WorkflowModel.Load(path);
@@ -116,7 +116,7 @@ namespace NexaEmulator.Tests
             var runtime = Assert.Single(host.Devices);
             Assert.Null(runtime.Error);
             var device = runtime.Device!;
-            Assert.Equal(3, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
+            Assert.Equal(4, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
 
             // 시작 트리거: 초기값
             await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1" && device.ReadItem("EQ01_SIGNAL", "READY") == "1",
@@ -159,6 +159,104 @@ namespace NexaEmulator.Tests
             Assert.Contains(lot, e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "check1" && e.Status == "true");
             Assert.Contains(lot, e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "check1" && e.Status == "false");
             Assert.Contains(lot, e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "wait_req_off" && e.Status == "matched");
+        }
+
+        /// <summary>참고 워크플로우는 모든 노드 종류와 값 모양을 한 번씩 쓴다. 클라이언트가 없으면 값 기다리기는 timeout으로 나간다.</summary>
+        [Fact]
+        public async Task Reference_workflow_runs_every_node_kind()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            using var engine = new WorkflowEngine(device, TestSupport.Sample("workflows", "EQ01_PLC"));
+            var events = new List<RunEvent>();
+            engine.Progress += (s, e) => { lock (events) events.Add(e); };
+            engine.Reload(); // 시작하지 않으므로 다른 트리거는 돌지 않는다
+
+            var entry = engine.Workflows.Single(w => w.Id == "reference");
+            Assert.Empty(entry.Warnings);
+            var summary = await engine.RunAsync(entry, "시험");
+
+            Assert.NotNull(summary);
+            Assert.True(summary!.Status == WorkflowRunStatus.Succeeded, summary.Fault);
+            Assert.Equal("125E+1", device.ReadItem("EQ01_PROCESS_DATA", "TEMPERATURE"));
+            Assert.Equal("1.5", device.ReadItem("EQ01_PROCESS_DATA", "PRESSURE"));
+            Assert.Equal("70000", device.ReadItem("EQ01_PROCESS_DATA", "COUNT"));
+            Assert.Equal("2", device.ReadItem("EQ01_STATUS", "MODE"));
+            Assert.Equal("1", device.ReadItem("EQ01_STATUS", "RUN"));
+            Assert.Equal("LOT-0001", device.ReadItem("EQ01_LOT_START_REQ", "LOT_ID"));
+            Assert.Equal("0,0", device.ReadBlock(device.RequireBlock("EQ01_LOT_START_REPLY")));
+            Assert.Equal("0", device.ReadItem("EQ01_SIGNAL", "BUSY"));
+            Assert.Equal("0", device.ReadItem("EQ01_SIGNAL", "COMPLETE"));
+
+            List<RunEvent> run;
+            lock (events) run = events.Where(e => e.Kind == RunEventKind.NodeFinished).ToList();
+            Assert.Equal(24, run.Count); // 28개 중 지나지 않는 갈래 4개(small, lot_diff, got_req, alarm)를 뺀 수
+            string Port(string id) => run.Single(e => e.NodeId == id).Status!;
+            Assert.Equal("true", Port("check_count"));
+            Assert.Equal("true", Port("check_lot"));
+            Assert.Equal("timeout", Port("wait_req"));
+            Assert.Equal("false", Port("check_alarm"));
+            Assert.Contains("REPLY ← EQ01_LOT_START_REQ.REQ (0)", run.Single(e => e.NodeId == "echo").Message);
+            Assert.DoesNotContain(run, e => e.NodeId == "small" || e.NodeId == "lot_diff" || e.NodeId == "got_req" || e.NodeId == "alarm");
+        }
+
+        /// <summary>값 복사, 빈 값 쓰기(글자 항목 지우기), 그리고 실행 전에 알려 주는 태그 경고.</summary>
+        [Fact]
+        public async Task Copy_and_empty_value_write_run_and_bad_targets_are_warned()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            var model = new WorkflowModel("copy", "복사");
+            NodeModel Add(string type, params (string Name, string Value)[] properties)
+            {
+                var info = EmulatorNodeTypes.Find(type)!;
+                var node = model.AddNode(info, 0, 0);
+                foreach (var (name, value) in properties) node.SetText(info.Properties.Single(p => p.Name == name), value);
+                return node;
+            }
+
+            void Link(NodeModel from, NodeModel to) => model.Edges.Add(new EdgeModel(model.NewEdgeId(), from.Id, "out", to.Id));
+
+            var lot = Add("plc.write", ("tag", "EQ01_LOT_START_REQ"), ("item", "LOT_ID"), ("value", "LOT-0007"));
+            var qty = Add("plc.write", ("tag", "EQ01_LOT_START_REQ"), ("item", "QTY"), ("value", "42"));
+            var copy = Add("plc.copy", ("fromTag", "EQ01_LOT_START_REQ"), ("fromItem", "QTY"), ("tag", "EQ01_STATUS"), ("item", "ALARM_CODE"));
+            var clear = Add("plc.write", ("tag", "EQ01_LOT_START_REQ"), ("item", "LOT_ID"));
+            Link(lot, qty);
+            Link(qty, copy);
+            Link(copy, clear);
+            Assert.Empty(model.CheckTags(catalog));
+            Assert.Equal("EQ01_STATUS.ALARM_CODE ← EQ01_LOT_START_REQ.QTY", copy.Summary());
+            Assert.Equal("EQ01_LOT_START_REQ.LOT_ID ← (빈 값)", clear.Summary());
+
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(folder);
+                model.Save(Path.Combine(folder, "copy.workflow"));
+                using var engine = new WorkflowEngine(device, folder);
+                engine.Reload();
+                var summary = await engine.RunAsync(engine.Workflows.Single(), "시험");
+                Assert.True(summary != null && summary.Status == WorkflowRunStatus.Succeeded, summary?.Fault);
+                Assert.Equal("42", device.ReadItem("EQ01_STATUS", "ALARM_CODE"));
+                Assert.Equal(string.Empty, device.ReadItem("EQ01_LOT_START_REQ", "LOT_ID"));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+
+            // 숫자 항목에 빈 값, 항목이 여럿인 블록에서 항목 비우기, 없는 읽을 블록
+            var empty = Add("plc.write", ("tag", "EQ01_STATUS"), ("item", "MODE"));
+            var check = Add("plc.check", ("tag", "EQ01_STATUS"), ("op", "eq"), ("value", "1"));
+            var missing = Add("plc.copy", ("fromTag", "NO_SUCH_BLOCK"), ("tag", "EQ01_STATUS"), ("item", "MODE"));
+            var problems = model.CheckTags(catalog);
+            Assert.Equal(3, problems.Count);
+            Assert.Contains(problems, p => p.StartsWith("노드 " + empty.Id + ":") && p.Contains("빈 값은 글자(A) 항목에만"));
+            Assert.Contains(problems, p => p.StartsWith("노드 " + check.Id + ":") && p.Contains("항목을 적어야 한다"));
+            Assert.Contains(problems, p => p.StartsWith("노드 " + missing.Id + "(읽을 쪽):") && p.Contains("NO_SUCH_BLOCK"));
+            Assert.Throws<KeyNotFoundException>(() => PlcDevice.RequireItem(catalog.FindBlock("EQ01_STATUS")!, null));
         }
 
         [Fact]

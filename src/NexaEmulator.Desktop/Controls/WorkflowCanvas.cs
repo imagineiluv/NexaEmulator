@@ -412,6 +412,7 @@ namespace NexaEmulator.Desktop.Controls
             "plc.write" => ("Nx.Success", "Nx.SuccessSoft"),
             "plc.check" => ("Nx.Purple", "Nx.PurpleSoft"),
             "plc.wait" => ("Nx.Accent", "Nx.AccentSoft"),
+            "plc.copy" => ("Nx.Success", "Nx.SuccessSoft"),
             "delay" => ("Nx.Warning", "Nx.WarningSoft"),
             _ => ("Nx.TextMuted", "Nx.SurfaceAlt"),
         };

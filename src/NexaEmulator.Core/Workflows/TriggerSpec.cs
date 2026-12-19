@@ -32,7 +32,7 @@ namespace NexaEmulator.Workflows
         /// <summary>Write: 지켜볼 IOName 또는 블록 이름.</summary>
         public string? Tag { get; set; }
 
-        /// <summary>Write: 지켜볼 항목.</summary>
+        /// <summary>Write: 지켜볼 항목. 블록에 항목이 하나뿐이면 비워도 된다.</summary>
         public string? Item { get; set; }
 
         public string Op { get; set; } = "eq";
@@ -62,7 +62,7 @@ namespace NexaEmulator.Workflows
                 case TriggerKind.Startup: return "시작할 때";
                 case TriggerKind.Interval: return IntervalMs.ToString(CultureInfo.InvariantCulture) + "ms마다";
                 case TriggerKind.Write:
-                    return (Tag ?? "?") + "." + (Item ?? "?") + " " + Condition.Describe(Op) + " " + (Value ?? "?") +
+                    return (Tag ?? "?") + (string.IsNullOrWhiteSpace(Item) ? string.Empty : "." + Item) + " " + Condition.Describe(Op) + " " + (Value ?? "?") +
                            (AnySource ? " (모든 쓰기" : " (클라이언트 쓰기") + queue + ")";
                 default: return QueuesWhileRunning ? "수동(실행 중이면 이어서)" : "수동";
             }
@@ -74,7 +74,7 @@ namespace NexaEmulator.Workflows
             switch (Kind)
             {
                 case TriggerKind.Write:
-                    if (string.IsNullOrWhiteSpace(Tag) || string.IsNullOrWhiteSpace(Item)) return "트리거에 tag와 item이 필요하다.";
+                    if (string.IsNullOrWhiteSpace(Tag)) return "트리거에 tag가 필요하다(item은 블록에 항목이 하나뿐이면 비워도 된다).";
                     if (Value is null) return "트리거에 value가 필요하다.";
                     try { Condition.Normalize(Op); }
                     catch (FormatException ex) { return ex.Message; }

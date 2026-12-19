@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  시나리오 예제용 가짜 MAP(MAIN). 실제 클라이언트 파일이 아니다.
+  블록마다 값이 하나다. 항목 이름은 블록 이름에서 _BLOCK을 뺀 것이고, 워크플로우는 블록 이름만 쓴다.
+  주소는 가짜다. 실제 MAP을 쓰려면 emulator.yaml의 mapFile만 바꾼다(블록 이름이 같으면 워크플로우가 그대로 붙는다).
+  주석: 누가 쓰는지(클라이언트→설비, 설비→클라이언트, 클라이언트 n / 설비 0 같은 주고받기)와 값의 뜻.
+-->
+<PLCDriver>
+  <ItemGroupCollection />
+  <BlockMap>
+    <!-- 공통 -->
+    <Block Name="NETWORK_STATE_BLOCK" DeviceCode="D" HeadDevice="1000" Points="1"><Item Name="NETWORK_STATE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1(연결 확인) / 설비 0 -->
+    <Block Name="EES_MODE_BLOCK" DeviceCode="D" HeadDevice="1001" Points="1"><Item Name="EES_MODE" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 0 오프라인, 1 로컬, 2 원격 -->
+    <Block Name="EQUIPMENT_STATE_BLOCK" DeviceCode="D" HeadDevice="1002" Points="1"><Item Name="EQUIPMENT_STATE" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 가동, 2 정지, 3 대기, 4 PM -->
+    <!-- 작업 시작 -->
+    <Block Name="RECIPE_ID_BLOCK" DeviceCode="D" HeadDevice="1003" Points="20"><Item Name="RECIPE_ID" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 레시피(PPID) -->
+    <Block Name="LOT_NO_BLOCK" DeviceCode="D" HeadDevice="1023" Points="10"><Item Name="LOT_NO" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="MODEL_BLOCK" DeviceCode="D" HeadDevice="1033" Points="10"><Item Name="MODEL" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="USER_ID_BLOCK" DeviceCode="D" HeadDevice="1043" Points="10"><Item Name="USER_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="PANEL_ID01_BLOCK" DeviceCode="D" HeadDevice="1053" Points="20"><Item Name="PANEL_ID01" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 로트의 패널 ID -->
+    <Block Name="PANEL_ID02_BLOCK" DeviceCode="D" HeadDevice="1073" Points="20"><Item Name="PANEL_ID02" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="CHECK_RECIPE_WRITE_BLOCK" DeviceCode="D" HeadDevice="1093" Points="1"><Item Name="CHECK_RECIPE_WRITE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(받음) -->
+    <Block Name="RESULT_LOT_VALIDATION_BLOCK" DeviceCode="D" HeadDevice="1094" Points="1"><Item Name="RESULT_LOT_VALIDATION" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1 OK, 2 NG -->
+    <!-- 패널 처리 -->
+    <Block Name="START_PANEL_ID_01_BLOCK" DeviceCode="D" HeadDevice="1095" Points="20"><Item Name="START_PANEL_ID_01" Offset="0" Points="20" Representation="A" /></Block> <!-- 설비→클라이언트 -->
+    <Block Name="END_PANEL_ID_01_BLOCK" DeviceCode="D" HeadDevice="1115" Points="20"><Item Name="END_PANEL_ID_01" Offset="0" Points="20" Representation="A" /></Block> <!-- 설비→클라이언트 -->
+    <Block Name="REPORT_PANEL_START_01_BLOCK" DeviceCode="D" HeadDevice="1135" Points="1"><Item Name="REPORT_PANEL_START_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 패널 시작 신호 -->
+    <Block Name="REPORT_PANEL_END_01_BLOCK" DeviceCode="D" HeadDevice="1136" Points="1"><Item Name="REPORT_PANEL_END_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 패널 끝 신호 -->
+    <!-- 바코드 결과 -->
+    <Block Name="CIM_READED_PANELID01_BLOCK" DeviceCode="D" HeadDevice="1137" Points="20"><Item Name="CIM_READED_PANELID01" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트가 쓴다 -->
+    <Block Name="CIM_READED_PANELID02_BLOCK" DeviceCode="D" HeadDevice="1157" Points="20"><Item Name="CIM_READED_PANELID02" Offset="0" Points="20" Representation="A" /></Block> <!-- 언로더 쪽 결과. 처음에 NO_READ로 둔다 -->
+    <!-- 알람 -->
+    <Block Name="ALM_MAIN_TEMP_HIGH_BLOCK" DeviceCode="D" HeadDevice="1177" Points="1"><Item Name="ALM_MAIN_TEMP_HIGH" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 발생, 0 해제(항목 이름 = 알람 ID) -->
+    <!-- 터미널 메시지 -->
+    <Block Name="TERMINAL_WORD_BLOCK" DeviceCode="D" HeadDevice="1178" Points="20"><Item Name="TERMINAL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 글 -->
+    <Block Name="TERMINAL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1198" Points="1"><Item Name="TERMINAL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(확인) -->
+  </BlockMap>
+  <DataGathering>
+    <Scan />
+    <OnDemand />
+    <LinkTest />
+  </DataGathering>
+  <Transaction>
+    <Receive />
+    <Send />
+  </Transaction>
+</PLCDriver>

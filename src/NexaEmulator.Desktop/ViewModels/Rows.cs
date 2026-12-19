@@ -549,12 +549,14 @@ namespace NexaEmulator.Desktop.ViewModels
         public const string Message = "";
         public const string Node = "";
         public const string Chip = "";
+        public const string Copy = "\uE8C8";
 
         public static string OfNodeType(string? typeId) => typeId switch
         {
             "plc.write" => Edit,
             "plc.check" => Branch,
             "plc.wait" => Clock,
+            "plc.copy" => Copy,
             "delay" => Stopwatch,
             "log" => Message,
             _ => Node,

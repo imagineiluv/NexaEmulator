@@ -80,21 +80,31 @@ namespace NexaEmulator.Workflows
         public const string InputPort = "in";
 
         private static readonly NodePropertyInfo Tag = new NodePropertyInfo("tag", "태그(IOName 또는 블록)", NodePropertyKind.Text, true);
-        private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목", NodePropertyKind.Text, true);
+        private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false);
         private static readonly NodePropertyInfo Op = new NodePropertyInfo("op", "비교", NodePropertyKind.Operator, true, "eq");
         private static readonly NodePropertyInfo Value = new NodePropertyInfo("value", "값", NodePropertyKind.Text, true);
 
         public static IReadOnlyList<NodeTypeInfo> All { get; } = new[]
         {
-            new NodeTypeInfo("plc.write", "값 쓰기", "항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 항목 순서대로 쓴다.",
+            new NodeTypeInfo("plc.write", "값 쓰기", "항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 항목 순서대로 쓴다. 값을 비우면 빈 글자를 쓴다(글자 항목 지우기).",
                 typeof(PlcWriteNode), new[] { "out" },
-                new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Text, false), Value }),
+                new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Text, false),
+                    new NodePropertyInfo("value", "값(비우면 빈 글자)", NodePropertyKind.Text, false) }),
             new NodeTypeInfo("plc.wait", "값 기다리기", "항목 값이 조건을 만족할 때까지 기다린다. 시간이 지나면 timeout 포트로 나간다.",
                 typeof(PlcWaitNode), new[] { "matched", "timeout" },
                 new[] { Tag, Item, Op, Value, new NodePropertyInfo("timeoutMs", "제한 시간(ms)", NodePropertyKind.Integer, true, "5000") }),
             new NodeTypeInfo("plc.check", "값 확인", "항목 값을 한 번 보고 조건에 따라 true 또는 false 포트로 나간다.",
                 typeof(PlcCheckNode), new[] { "true", "false" },
                 new[] { Tag, Item, Op, Value }),
+            new NodeTypeInfo("plc.copy", "값 복사", "읽을 항목의 지금 값을 쓸 항목에 그대로 쓴다. 클라이언트가 쓴 ID를 다른 항목으로 되돌려 줄 때 쓴다.",
+                typeof(PlcCopyNode), new[] { "out" },
+                new[]
+                {
+                    new NodePropertyInfo("fromTag", "읽을 태그", NodePropertyKind.Text, true),
+                    new NodePropertyInfo("fromItem", "읽을 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false),
+                    new NodePropertyInfo("tag", "쓸 태그", NodePropertyKind.Text, true),
+                    new NodePropertyInfo("item", "쓸 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false),
+                }),
             new NodeTypeInfo("delay", "기다리기", "정한 시간만큼 기다린다.",
                 typeof(DelayNode), new[] { "out" },
                 new[] { new NodePropertyInfo("ms", "시간(ms)", NodePropertyKind.Integer, true, "500") }),
@@ -216,6 +226,7 @@ namespace NexaEmulator.Workflows
                 if (type == typeof(PlcWriteNode)) return new PlcWriteNode(_run);
                 if (type == typeof(PlcWaitNode)) return new PlcWaitNode(_run);
                 if (type == typeof(PlcCheckNode)) return new PlcCheckNode(_run);
+                if (type == typeof(PlcCopyNode)) return new PlcCopyNode(_run);
                 if (type == typeof(DelayNode)) return new DelayNode(_run);
                 if (type == typeof(LogNode)) return new LogNode(_run);
                 throw new InvalidOperationException("에뮬레이터가 만들 수 없는 노드 형식이다: " + type);
@@ -275,6 +286,9 @@ namespace NexaEmulator.Workflows
             return string.IsNullOrWhiteSpace(text) ? null : text;
         }
 
+        /// <summary>기록에 쓸 "태그.항목"(항목을 비웠으면 태그만).</summary>
+        protected static string Target(string tag, string? item) => item is null ? tag : tag + "." + item;
+
         protected static int Integer(WorkflowNodeContext context, string name)
         {
             var text = Text(context, name);
@@ -294,16 +308,17 @@ namespace NexaEmulator.Workflows
         {
             var tag = Text(context, "tag");
             var item = OptionalText(context, "item");
-            var value = Text(context, "value");
+            var value = OptionalText(context, "value") ?? string.Empty;
+            var shown = value.Length == 0 ? "(빈 값)" : value;
             var block = Run.Device.RequireBlock(tag);
             if (item is null)
             {
                 Run.Device.WriteBlock(block, value);
-                return Task.FromResult<(string?, string)>((null, block.Name + " ← " + value));
+                return Task.FromResult<(string?, string)>((null, block.Name + " ← " + shown));
             }
 
             Run.Device.WriteItem(block, PlcDevice.RequireItem(block, item), value);
-            return Task.FromResult<(string?, string)>((null, tag + "." + item + " ← " + value));
+            return Task.FromResult<(string?, string)>((null, tag + "." + item + " ← " + shown));
         }
     }
 
@@ -316,13 +331,32 @@ namespace NexaEmulator.Workflows
         protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
             var tag = Text(context, "tag");
-            var item = Text(context, "item");
+            var item = OptionalText(context, "item");
             var op = Text(context, "op", "eq");
             var expected = Text(context, "value");
             var actual = Run.Device.ReadItem(tag, item);
             var result = Condition.Evaluate(actual, op, expected);
             return Task.FromResult<(string?, string)>((result ? "true" : "false",
-                tag + "." + item + " = " + actual + " (" + Condition.Describe(op) + " " + expected + " → " + (result ? "참" : "거짓") + ")"));
+                Target(tag, item) + " = " + actual + " (" + Condition.Describe(op) + " " + expected + " → " + (result ? "참" : "거짓") + ")"));
+        }
+    }
+
+    internal sealed class PlcCopyNode : EmulatorNode
+    {
+        public PlcCopyNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
+        {
+            var fromTag = Text(context, "fromTag");
+            var fromItem = OptionalText(context, "fromItem");
+            var tag = Text(context, "tag");
+            var item = OptionalText(context, "item");
+            var value = Run.Device.ReadItem(fromTag, fromItem);
+            var block = Run.Device.RequireBlock(tag);
+            Run.Device.WriteItem(block, PlcDevice.RequireItem(block, item), value);
+            return Task.FromResult<(string?, string)>((null, Target(tag, item) + " ← " + Target(fromTag, fromItem) + " (" + value + ")"));
         }
     }
 
@@ -335,7 +369,7 @@ namespace NexaEmulator.Workflows
         protected override async Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
             var tag = Text(context, "tag");
-            var itemName = Text(context, "item");
+            var itemName = OptionalText(context, "item");
             var op = Text(context, "op", "eq");
             var expected = Text(context, "value");
             var timeout = Integer(context, "timeoutMs");
@@ -372,7 +406,7 @@ namespace NexaEmulator.Workflows
                 var done = await Task.WhenAny(matched.Task, delay).ConfigureAwait(false);
                 timer.Cancel();
                 cancellationToken.ThrowIfCancellationRequested();
-                var condition = tag + "." + itemName + " " + Condition.Describe(op) + " " + expected;
+                var condition = Target(tag, itemName) + " " + Condition.Describe(op) + " " + expected;
                 if (done == matched.Task) return ("matched", condition + " (값 " + await matched.Task.ConfigureAwait(false) + ")");
                 return ("timeout", condition + " 를 " + timeout + "ms 동안 기다렸지만 오지 않았다(지금 값 " + device.ReadItem(block, item) + ").");
             }

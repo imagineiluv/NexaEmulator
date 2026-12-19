@@ -483,7 +483,7 @@ namespace NexaEmulator.Workflows
             var trigger = entry.Trigger;
             try
             {
-                return Condition.Evaluate(Device.ReadItem(trigger.Tag ?? string.Empty, trigger.Item ?? string.Empty), trigger.Op, trigger.Value ?? string.Empty);
+                return Condition.Evaluate(Device.ReadItem(trigger.Tag ?? string.Empty, trigger.Item), trigger.Op, trigger.Value ?? string.Empty);
             }
             catch (Exception ex) when (ex is KeyNotFoundException || ex is FormatException || ex is ArgumentException)
             {

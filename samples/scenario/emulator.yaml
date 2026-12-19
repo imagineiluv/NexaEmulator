@@ -1,0 +1,20 @@
+# NexaEmulator 시나리오 예제(가짜). 로더·메인·언로더 PLC 세 대를 흉내 낸다.
+# 클라이언트의 PLC 드라이버 세 개(로더, 메인, 언로더)를 각 포트에 붙인다.
+# 실제 MAP을 쓰려면 mapFile만 바꾼다. 워크플로우는 블록 이름으로 값을 가리키므로 그대로 붙는다.
+# 흐름과 실행 순서는 README의 "시나리오 예제"를 본다.
+devices:
+  - name: LOADER
+    listenAddress: 127.0.0.1
+    port: 5001
+    mapFile: LOADER_MAP.xml
+    workflowFolder: workflows/LOADER
+  - name: MAIN
+    listenAddress: 127.0.0.1
+    port: 5002
+    mapFile: MAIN_MAP.xml
+    workflowFolder: workflows/MAIN
+  - name: UNLOADER
+    listenAddress: 127.0.0.1
+    port: 5003
+    mapFile: UNLOADER_MAP.xml
+    workflowFolder: workflows/UNLOADER

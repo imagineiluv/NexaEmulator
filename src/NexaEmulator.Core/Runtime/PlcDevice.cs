@@ -28,7 +28,7 @@ namespace NexaEmulator.Runtime
 
     /// <summary>
     /// 설비 PLC 하나. NexaLogic MC 3E 시뮬레이터 서버를 띄우고, MAP 블록·항목 단위로 값을 읽고 쓴다.
-    /// 클라이언트 PLC 드라이버는 이 서버에 클라이언트로 붙는다.
+    /// 클라이언트의 PLC 드라이버가 이 서버에 MC 클라이언트로 붙는다.
     /// </summary>
     public sealed class PlcDevice : IAsyncDisposable
     {
@@ -104,10 +104,19 @@ namespace NexaEmulator.Runtime
         public PlcBlock RequireBlock(string tagOrBlock) =>
             Catalog.FindBlock(tagOrBlock) ?? throw new KeyNotFoundException("장치 " + Name + "에 태그(블록) '" + tagOrBlock + "'가 없다.");
 
-        public static PlcItem RequireItem(PlcBlock block, string item) =>
-            block.FindItem(item) ?? throw new KeyNotFoundException("블록 " + block.Name + "에 항목 '" + item + "'가 없다.");
+        /// <summary>항목을 이름으로 찾는다. 이름을 비우면 블록에 하나뿐인 항목이다(항목이 여럿이면 오류).</summary>
+        public static PlcItem RequireItem(PlcBlock block, string? item)
+        {
+            if (string.IsNullOrWhiteSpace(item))
+            {
+                if (block.Items.Count == 1) return block.Items[0];
+                throw new KeyNotFoundException("블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목 이름을 비울 수 없다.");
+            }
 
-        public string ReadItem(string tagOrBlock, string item)
+            return block.FindItem(item!) ?? throw new KeyNotFoundException("블록 " + block.Name + "에 항목 '" + item + "'가 없다.");
+        }
+
+        public string ReadItem(string tagOrBlock, string? item)
         {
             var block = RequireBlock(tagOrBlock);
             return ReadItem(block, RequireItem(block, item));

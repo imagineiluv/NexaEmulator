@@ -271,7 +271,7 @@
             <TextBlock Text="IOConfig 파일 (선택)" Style="{StaticResource Nx.FormLabel}" />
             <TextBox Grid.Column="1" x:Name="IoConfigBox" AutomationProperties.Name="IOConfig 파일"
                      Text="{Binding IoConfigFile, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="클라이언트의 bin\IODRIVER\IOConfig.json. 있으면 워크플로우에서 IOName으로 블록을 가리킨다." />
+                     ToolTip="클라이언트의 IOConfig.json. 있으면 워크플로우에서 IOName으로 블록을 가리킨다." />
             <Button Grid.Column="2" x:Name="BrowseIoConfigButton" Margin="8,0,0,0" Content="찾아보기…" AutomationProperties.Name="IOConfig 파일 찾아보기"
                     Click="OnBrowseIoConfig" />
           </Grid>

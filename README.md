@@ -2,6 +2,8 @@
 
 설비 PLC 에뮬레이터다. 이전 이름은 NexaLogic.Emulator다. 실제 설비 PLC 대신 이 프로그램을 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E 바이너리).
 
+이 문서에서 **클라이언트**는 설비 PLC에 MC 프로토콜로 붙어 값을 읽고 쓰는 상위 프로그램(설비 제어·보고 프로그램)이다. 에뮬레이터는 설비 PLC 쪽(서버)만 맡는다.
+
 - **태그**는 클라이언트가 쓰는 파일에서 읽는다:
   - `bin\IODRIVER\IOConfig.json`: 태그 이름(IOName)과 블록.
   - MAP XML(클라이언트 PLC 드라이버 설정): 블록의 장치 주소와 항목.
@@ -65,7 +67,7 @@ devices:
     listenAddress: 0.0.0.0          # 다른 PC(클라이언트)에서 붙으려면 0.0.0.0, 이 PC 안에서만 쓰면 127.0.0.1
     port: 5000                      # 클라이언트 PLC 드라이버 설정의 포트와 같게
     mapFile: EQ01_PLC_MAP.xml       # 클라이언트가 쓰는 MAP 파일
-    ioConfigFile: IOConfig.json     # 클라이언트의 bin\IODRIVER\IOConfig.json을 그대로 가리켜도 된다
+    ioConfigFile: IOConfig.json     # 클라이언트의 IOConfig.json을 그대로 가리켜도 된다
     ioDriverName: EQ01_PLC          # IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
     workflowFolder: workflows/EQ01_PLC
     enabled: true                   # false면 띄우지 않는다(적지 않으면 true)
@@ -129,15 +131,69 @@ devices:
 
 | typeId | 하는 일 | 속성 |
 | --- | --- | --- |
-| `plc.write` | 항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 쓴다(클라이언트와 같은 모양). | `tag`, `item`, `value` |
+| `plc.write` | 항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 쓴다(클라이언트와 같은 모양). 값을 비우면 빈 글자를 쓴다(글자 항목 지우기. 숫자 항목이면 경고). | `tag`, `item`, `value` |
 | `plc.check` | 값을 한 번 보고 `true`/`false` 포트로 나간다. | `tag`, `item`, `op`, `value` |
 | `plc.wait` | 값이 조건에 맞을 때까지 기다린다. 시간이 지나면 `timeout` 포트로 나간다. | `tag`, `item`, `op`, `value`, `timeoutMs` |
+| `plc.copy` | 읽을 항목의 지금 값을 쓸 항목에 그대로 쓴다. 클라이언트가 쓴 ID를 다른 항목으로 되돌려 줄 때 쓴다. | `fromTag`, `fromItem`, `tag`, `item` |
 | `delay` | 정한 시간만큼 기다린다. | `ms` |
 | `log` | 진행 기록에 글을 남긴다. | `message` |
 
 - `tag`는 IOConfig의 IOName이나 MAP의 블록 이름이다.
+- `item`은 블록 안의 항목 이름이다. 블록에 항목이 하나뿐이면 비워도 된다(`plc.check`, `plc.wait`, `plc.copy`, `write` 트리거). 값 하나짜리 블록(`PORT_MOVE_REQUEST_01_BLOCK` 같은)은 항목 이름을 몰라도 블록 이름만으로 가리킬 수 있다. 항목이 여럿인 블록에서 비우면 워크플로우 경고가 나오고 실행하면 실패한다. `plc.write`에서 비우면 블록 전체에 쓴다.
 - `op`는 `eq` `ne` `gt` `ge` `lt` `le` 중 하나다. 두 값이 모두 숫자로 읽히면 숫자로 비교하고(`12345E-2` = 123.45), 아니면 글자로 비교한다(`eq`, `ne`만 된다).
-- 예제는 `samples\workflows\EQ01_PLC`에 있다: 시작 초기값, ALIVE 토글, LOT 시작 요청 응답.
+- 되돌아가는 연결(반복)은 만들 수 없다. 반복은 노드를 펼쳐 적거나, 다른 워크플로우의 `write` 트리거(`source: any`)로 잇는다.
+- 워크플로우는 장치마다 따로 돈다. 다른 장치의 값을 읽거나 쓸 수 없다.
+
+## 예제
+
+**`samples\emulator.yaml`**: 장치 EQ01_PLC 하나(127.0.0.1:5000). MAP·IOConfig 형식을 두루 쓰는 작은 예제다.
+
+| 워크플로우 | 트리거 | 하는 일 |
+| --- | --- | --- |
+| `startup-init` | 시작 | 초기값을 쓴다. |
+| `alive-toggle` | 1초 간격 | ALIVE 비트를 뒤집는다. |
+| `lot-start-reply` | REQ = 1 | LOT 시작 요청에 응답한다(수량이 0이면 NG). |
+| `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
+
+**`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.
+
+- 장치 세 개(127.0.0.1): LOADER 5001, MAIN 5002, UNLOADER 5003. 클라이언트의 PLC 드라이버 세 개를 각 포트에 붙인다.
+- MAP은 값 하나짜리 블록(`PORT_MOVE_REQUEST_01_BLOCK` 같은)으로 된 가짜다. 워크플로우는 블록 이름만 쓰므로, 실제 MAP으로 바꿔도 블록 이름이 같으면 그대로 붙는다.
+
+클라이언트가 쓰면 설비가 답하는 것(트리거로 자동):
+
+| 장치 | 워크플로우 | 클라이언트가 쓰는 것 | 설비의 답 |
+| --- | --- | --- | --- |
+| 셋 다 | `heartbeat-reply` | NETWORK_STATE = 1 | 1초 뒤 0 |
+| MAIN | `recipe-check` | RECIPE_ID, LOT_NO, PANEL_ID01~ 뒤 CHECK_RECIPE_WRITE = 1 | 0 |
+| MAIN | `lot-validation` | RESULT_LOT_VALIDATION = 3 | 1(OK). LOT_NO가 `LOT-NG`면 2(NG) |
+| LOADER | `input-ready` | EQUIPMENT_INPUT_READY_COMPLETE = 3 | 1 |
+| LOADER | `host-command` | HOST_CMD_TYPE(1 START, 3 CANCEL, 5 PAUSE, 6 RESUME) 뒤 HOST_CMD_REQUEST = 1 | 0. START면 EQUIPMENT_STATE 1, CANCEL이면 3 |
+| LOADER | `rfid-result` | RFID_IP_01 = 1(OK) 또는 2(NG) | 기록만 |
+| MAIN | `terminal-ack` | TERMINAL_EVENT ≠ 0 | 3초 뒤 0(작업자 확인) |
+
+설비가 먼저 내는 것(수동 실행). 위에서부터 차례로 실행하면 캐리어 한 개, 패널 2장 로트가 한 바퀴 돈다.
+
+1. LOADER `carrier-load`: LOAD_REQUEST(CARR_ID 비움) → 2초 → LOAD_COMPLETE(CARR_ID CST0001, AVAILABLE 1).
+2. LOADER `carrier-validation`: REQUEST_CARR_VALIDATION_01 = 1, 1초 뒤 0. 결과는 `rfid-result`가 받는다.
+3. 호스트가 작업을 시작한다: 위 표의 레시피 확인 → 로트 검증 → 투입 준비 → 호스트 명령(START).
+4. LOADER `panel-input`: LD_CURRENT_CARR_ID_01 ← PORT_CARR_ID_01(복사), REPORT_L_PICK_START_01 = 1, 2.
+5. UNLOADER `carrier-load`: 빈 캐리어 CST0101이 들어온다.
+6. MAIN `panel-process`: PANEL_ID01·02를 START_PANEL_ID_01·END_PANEL_ID_01에 복사하고 REPORT_PANEL_START_01·END_01 = 1, 2.
+7. UNLOADER `panel-output`: REPORT_U_PLACE_START_01 = 1, 2, PRODUCT_OUT_REV_COUNT_01 = 1 → 0, CARRIER_OUT_REV_FLAG_01 = 0.
+8. LOADER·UNLOADER `carrier-unload`: UNLOAD_REQUEST → 2초 → UNLOAD_COMPLETE(CARR_ID는 남긴다).
+
+그 밖에 LOADER `equipment-pause`(EQP_CMD_TYPE 5, EQP_CMD_REQUEST 1. 클라이언트가 10초 안에 0으로 내리지 않으면 설비가 내린다)와 MAIN `alarm`(ALM_MAIN_TEMP_HIGH 1 → 5초 → 0)이 있다.
+
+클라이언트 코드에서 본, 지켜야 할 점:
+
+- 신호 블록(PORT_MOVE_REQUEST, REQUEST_CARR_VALIDATION, REPORT_\*)은 값이 바뀌어야 이벤트로 잡히고 0은 무시된다. 예제는 이벤트 번호(1~4)나 패널 순번(1, 2)을 쓰고, 한 번만 쓰는 요청은 1초 뒤 0으로 내린다.
+- 포트 이벤트는 CARR_ID·AVAILABLE·EVENT_TYPE을 먼저 쓰고 PORT_MOVE_REQUEST를 마지막에 쓴다. LOAD_REQUEST 때 CARR_ID가 비어 있어야 캐리어가 생기지 않는다. UNLOAD_COMPLETE 때는 CARR_ID를 남겨야 클라이언트가 그 캐리어를 지운다.
+- 호스트 명령에 0으로 답할 때 HOST_CMD_TYPE과 HOST_CMD_LOT_ID는 건드리지 않는다. 클라이언트가 0을 받을 때 다시 읽는다.
+- 클라이언트는 언로더 플레이스마다 MAIN의 CIM_READED_PANELID02를 읽는다. 비어 있으면 패널로 세지 않으므로 시작할 때 `NO_READ`로 둔다.
+- 배출 예약 플래그(CARRIER_OUT_REV_FLAG_01)를 0으로 내리지 않으면 다음 예약이 막힌다.
+- 알람 항목 이름(ALM_…)은 클라이언트의 알람 ID와 같아야 한다.
+- 장치를 넘는 순서(로더 픽 → 메인 처리 → 언로더 플레이스)는 사람이 수동 실행으로 잇는다. 로트의 패널 수가 2장이 아니면 픽·플레이스 순번과 예약 수 노드를 고친다.
 
 ## MAP 형식
 
@@ -199,11 +255,13 @@ devices:
 - 클라이언트 PLC 드라이버가 에뮬레이터에 접속했고, 예제 MAP 5블록을 모두 읽었다.
 - 드라이버의 LOT 시작 요청 쓰기가 예제 워크플로우 응답(RESULT=1, REPLY=1, 5초 뒤 해제)으로 이어졌다.
 - 값 모양은 위 표와 같다(테스트 `TagTests`, `DeviceTests`).
+- 시나리오 예제의 주고받기와 수동 흐름을 MC 프레임으로 끝까지 돌렸다(테스트 `ScenarioTests`).
 
 **남았다:**
 
 - 실제 클라이언트의 MAP 파일과 IOConfig.json으로 확인하지 않았다(레포에는 가짜 예제만 둔다). 워드 비트 Points 형식(`0:1`이냐 `1:1`이냐)을 거기서 봐야 한다.
-- 클라이언트 프로그램 전체를 붙여 보지는 않았다. 드라이버만 붙였다.
+- 클라이언트 프로그램 전체를 붙여 보지는 않았다. 드라이버만 붙였다. 시나리오 예제도 클라이언트 프로그램으로는 돌려 보지 않았다.
+- 시나리오에서 코드로 정하지 못한 것: 글자 블록의 워드 수, 알람 항목 이름 형식, REQUEST_PORT_STATE(클라이언트 3)에 대한 설비의 답.
 - 다중 블록 명령(0406/1406)은 에뮬레이터가 받지만, 시험에서 드라이버는 단일 블록 명령(0401/1401)만 보냈다.
 
 ## 레포 구조
@@ -213,7 +271,7 @@ devices:
 | `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`) |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우 |
+| `samples` | 가짜 예제: emulator.yaml, MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
 
 실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.

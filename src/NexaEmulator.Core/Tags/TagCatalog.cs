@@ -37,7 +37,7 @@ namespace NexaEmulator.Tags
         public override string ToString() => IoName + " -> " + BlockName;
     }
 
-    /// <summary>클라이언트의 bin\IODRIVER\IOConfig.json을 읽는다.</summary>
+    /// <summary>클라이언트의 IOConfig.json을 읽는다(IOS → iodata → IOProperty 구조).</summary>
     public static class IoConfigReader
     {
         private static readonly JsonDocumentOptions Options = new JsonDocumentOptions

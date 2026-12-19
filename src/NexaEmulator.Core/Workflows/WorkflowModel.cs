@@ -73,6 +73,12 @@ namespace NexaEmulator.Workflows
             }
         }
 
+        private string Target()
+        {
+            var item = GetText("item");
+            return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item);
+        }
+
         /// <summary>캔버스에 보일 짧은 설명.</summary>
         public string Summary()
         {
@@ -80,12 +86,16 @@ namespace NexaEmulator.Workflows
             {
                 case "plc.write":
                     var item = GetText("item");
-                    return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item) + " ← " + GetText("value");
+                    var value = GetText("value");
+                    return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item) + " ← " + (value.Length == 0 ? "(빈 값)" : value);
                 case "plc.wait":
-                    return GetText("tag") + "." + GetText("item") + " " + Condition.Describe(GetText("op")) + " " + GetText("value") +
+                    return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") +
                            " (" + GetText("timeoutMs") + "ms)";
                 case "plc.check":
-                    return GetText("tag") + "." + GetText("item") + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + " ?";
+                    return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + " ?";
+                case "plc.copy":
+                    var from = GetText("fromItem");
+                    return Target() + " ← " + GetText("fromTag") + (from.Length == 0 ? string.Empty : "." + from);
                 case "delay":
                     return GetText("ms") + "ms";
                 case "log":
@@ -275,17 +285,32 @@ namespace NexaEmulator.Workflows
         public IReadOnlyList<string> CheckTags(TagCatalog catalog)
         {
             var problems = new List<string>();
-            void Check(string where, string tag, string item)
+            void Check(string where, string tag, string item, bool emptyItemMeansBlock)
             {
                 if (tag.Length == 0) return;
                 var block = catalog.FindBlock(tag);
                 if (block is null) problems.Add(where + ": 태그(블록) '" + tag + "'가 없다.");
                 else if (item.Length > 0 && block.FindItem(item) is null) problems.Add(where + ": 블록 " + block.Name + "에 항목 '" + item + "'가 없다.");
+                else if (item.Length == 0 && !emptyItemMeansBlock && block.Items.Count != 1)
+                    problems.Add(where + ": 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목을 적어야 한다.");
             }
 
-            if (Trigger.Kind == TriggerKind.Write) Check("트리거", Trigger.Tag ?? string.Empty, Trigger.Item ?? string.Empty);
+            if (Trigger.Kind == TriggerKind.Write) Check("트리거", Trigger.Tag ?? string.Empty, Trigger.Item ?? string.Empty, false);
             foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("plc.", StringComparison.Ordinal)))
-                Check("노드 " + node.Id, node.GetText("tag"), node.GetText("item"));
+            {
+                Check("노드 " + node.Id, node.GetText("tag"), node.GetText("item"), node.TypeId == "plc.write");
+                if (node.TypeId == "plc.copy") Check("노드 " + node.Id + "(읽을 쪽)", node.GetText("fromTag"), node.GetText("fromItem"), false);
+                if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0)
+                {
+                    var block = catalog.FindBlock(node.GetText("tag"));
+                    var item = node.GetText("item");
+                    var targets = block is null ? Enumerable.Empty<PlcItem>()
+                        : item.Length == 0 ? block.Items.Take(1)
+                        : block.Items.Where(i => string.Equals(i.Name, item, StringComparison.OrdinalIgnoreCase));
+                    if (targets.Any(i => i.Representation != ItemRepresentation.A))
+                        problems.Add("노드 " + node.Id + ": 값이 비어 있다. 빈 값은 글자(A) 항목에만 쓸 수 있다.");
+                }
+            }
             return problems;
         }
 

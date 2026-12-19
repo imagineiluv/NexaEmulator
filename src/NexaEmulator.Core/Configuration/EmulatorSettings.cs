@@ -11,7 +11,7 @@ using YamlDotNet.Serialization.NamingConventions;
 namespace NexaEmulator.Configuration
 {
     /// <summary>
-    /// 에뮬레이터 설정(emulator.yaml). EqInfo.txt를 읽지 않고, 사람이 장치 목록을 적는다.
+    /// 에뮬레이터 설정(emulator.yaml). 클라이언트의 장비 정보 파일을 읽지 않고, 사람이 장치 목록을 적는다.
     /// 상대 경로는 이 파일이 있는 폴더 기준이다. 키는 camelCase이고, 모르는 키는 오류로 낸다(오타를 잡는다).
     /// </summary>
     /// <remarks>

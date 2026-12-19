@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  시나리오 예제용 가짜 MAP(LOADER). 실제 클라이언트 파일이 아니다.
+  블록마다 값이 하나다. 항목 이름은 블록 이름에서 _BLOCK을 뺀 것이고, 워크플로우는 블록 이름만 쓴다.
+  주소는 가짜다. 실제 MAP을 쓰려면 emulator.yaml의 mapFile만 바꾼다(블록 이름이 같으면 워크플로우가 그대로 붙는다).
+  주석: 누가 쓰는지(클라이언트→설비, 설비→클라이언트, 클라이언트 n / 설비 0 같은 주고받기)와 값의 뜻.
+-->
+<PLCDriver>
+  <ItemGroupCollection />
+  <BlockMap>
+    <!-- 공통 -->
+    <Block Name="NETWORK_STATE_BLOCK" DeviceCode="D" HeadDevice="1000" Points="1"><Item Name="NETWORK_STATE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1(연결 확인) / 설비 0 -->
+    <Block Name="EES_MODE_BLOCK" DeviceCode="D" HeadDevice="1001" Points="1"><Item Name="EES_MODE" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 0 오프라인, 1 로컬, 2 원격 -->
+    <Block Name="EQUIPMENT_STATE_BLOCK" DeviceCode="D" HeadDevice="1002" Points="1"><Item Name="EQUIPMENT_STATE" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 가동, 2 정지, 3 대기, 4 PM -->
+    <!-- 포트 01 -->
+    <Block Name="PORT_ID_01_BLOCK" DeviceCode="D" HeadDevice="1003" Points="4"><Item Name="PORT_ID_01" Offset="0" Points="4" Representation="A" /></Block> <!-- 설비→클라이언트 포트 ID -->
+    <Block Name="PORT_CARR_ID_01_BLOCK" DeviceCode="D" HeadDevice="1007" Points="10"><Item Name="PORT_CARR_ID_01" Offset="0" Points="10" Representation="A" /></Block> <!-- 설비→클라이언트 포트의 캐리어 ID -->
+    <Block Name="PORT_EVENT_TYPE_01_BLOCK" DeviceCode="D" HeadDevice="1017" Points="1"><Item Name="PORT_EVENT_TYPE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 LOAD_REQUEST, 2 LOAD_COMPLETE, 3 UNLOAD_REQUEST, 4 UNLOAD_COMPLETE -->
+    <Block Name="PORT_AVAILABLE_STATE_01_BLOCK" DeviceCode="D" HeadDevice="1018" Points="1"><Item Name="PORT_AVAILABLE_STATE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 0 비어 있음, 1 적재, 2 다운 -->
+    <Block Name="PORT_ACCESS_MODE_01_BLOCK" DeviceCode="D" HeadDevice="1019" Points="1"><Item Name="PORT_ACCESS_MODE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 0 수동, 1 자동 -->
+    <Block Name="PORT_MOVE_REQUEST_01_BLOCK" DeviceCode="D" HeadDevice="1020" Points="1"><Item Name="PORT_MOVE_REQUEST_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 포트 이벤트 신호(값이 바뀌어야 잡힌다) -->
+    <!-- 캐리어 검증 -->
+    <Block Name="REQUEST_CARR_VALIDATION_01_BLOCK" DeviceCode="D" HeadDevice="1021" Points="1"><Item Name="REQUEST_CARR_VALIDATION_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 검증 요청 신호 -->
+    <Block Name="RFID_IP_01_BLOCK" DeviceCode="D" HeadDevice="1022" Points="1"><Item Name="RFID_IP_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 1 OK, 2 NG -->
+    <!-- 작업 시작 -->
+    <Block Name="EQUIPMENT_INPUT_READY_COMPLETE_BLOCK" DeviceCode="D" HeadDevice="1023" Points="1"><Item Name="EQUIPMENT_INPUT_READY_COMPLETE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1(투입 준비 완료) -->
+    <!-- 배출 예약 -->
+    <Block Name="PRODUCT_OUT_REV_COUNT_01_BLOCK" DeviceCode="D" HeadDevice="1024" Points="1"><Item Name="PRODUCT_OUT_REV_COUNT_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비가 놓을 때마다 줄인다 -->
+    <Block Name="CARRIER_OUT_REV_FLAG_01_BLOCK" DeviceCode="D" HeadDevice="1025" Points="1"><Item Name="CARRIER_OUT_REV_FLAG_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(예약 끝) -->
+    <!-- 호스트 명령 -->
+    <Block Name="HOST_CMD_TYPE_BLOCK" DeviceCode="D" HeadDevice="1026" Points="1"><Item Name="HOST_CMD_TYPE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 1 START, 3 CANCEL, 5 PAUSE, 6 RESUME -->
+    <Block Name="HOST_CMD_CARRIER_ID_01_BLOCK" DeviceCode="D" HeadDevice="1027" Points="10"><Item Name="HOST_CMD_CARRIER_ID_01" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_LOT_ID_BLOCK" DeviceCode="D" HeadDevice="1037" Points="10"><Item Name="HOST_CMD_LOT_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_RECIPE_ID_BLOCK" DeviceCode="D" HeadDevice="1047" Points="20"><Item Name="HOST_CMD_RECIPE_ID" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_PROD_ID_BLOCK" DeviceCode="D" HeadDevice="1067" Points="10"><Item Name="HOST_CMD_PROD_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_PANEL_ID01_BLOCK" DeviceCode="D" HeadDevice="1077" Points="20"><Item Name="HOST_CMD_PANEL_ID01" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_PANEL_ID02_BLOCK" DeviceCode="D" HeadDevice="1097" Points="20"><Item Name="HOST_CMD_PANEL_ID02" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1117" Points="1"><Item Name="HOST_CMD_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(받음) -->
+    <!-- 설비 명령 -->
+    <Block Name="EQP_CMD_TYPE_BLOCK" DeviceCode="D" HeadDevice="1118" Points="1"><Item Name="EQP_CMD_TYPE" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 5 PAUSE, 6 RESUME -->
+    <Block Name="EQP_CMD_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1119" Points="1"><Item Name="EQP_CMD_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비 1 / 클라이언트 0(처리함) -->
+    <!-- 패널 투입 -->
+    <Block Name="LD_CURRENT_CARR_ID_01_BLOCK" DeviceCode="D" HeadDevice="1120" Points="10"><Item Name="LD_CURRENT_CARR_ID_01" Offset="0" Points="10" Representation="A" /></Block> <!-- 설비→클라이언트 투입 중인 캐리어 ID -->
+    <Block Name="REPORT_L_PICK_START_01_BLOCK" DeviceCode="D" HeadDevice="1130" Points="1"><Item Name="REPORT_L_PICK_START_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 패널 픽 신호 -->
+    <Block Name="REPORT_L_PLACE_START_01_BLOCK" DeviceCode="D" HeadDevice="1131" Points="1"><Item Name="REPORT_L_PLACE_START_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 패널 플레이스 신호(선택) -->
+    <!-- 터미널 메시지 -->
+    <Block Name="TERMINAL_WORD_BLOCK" DeviceCode="D" HeadDevice="1132" Points="20"><Item Name="TERMINAL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 글 -->
+    <Block Name="TERMINAL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1152" Points="1"><Item Name="TERMINAL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(확인) -->
+  </BlockMap>
+  <DataGathering>
+    <Scan />
+    <OnDemand />
+    <LinkTest />
+  </DataGathering>
+  <Transaction>
+    <Receive />
+    <Send />
+  </Transaction>
+</PLCDriver>
