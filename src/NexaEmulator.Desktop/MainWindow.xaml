@@ -185,6 +185,34 @@
       </Style.Triggers>
     </Style>
 
+    <!-- 태그 표의 고정 단추. 고정하면 값 기록에 남는다. -->
+    <Style x:Key="PinToggle" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
+      <Setter Property="ToolTip" Value="고정하면 값이 바뀔 때마다 아래 값 기록에 남는다" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border Background="Transparent" Padding="6,2">
+              <TextBlock x:Name="Glyph" FontFamily="{StaticResource Nx.IconFont}" FontSize="13" Text="&#xE718;"
+                         Foreground="{DynamicResource Nx.TextSubtle}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Nx.Text}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Glyph" Property="Text" Value="&#xE840;" />
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Nx.Accent}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- 패킷 상세의 항목 색(원본 HEX와 같은 색) -->
     <Style x:Key="ToneDot" TargetType="Ellipse">
       <Setter Property="Width" Value="8" />
@@ -937,10 +965,24 @@
                          Background="Transparent" Padding="0" />
               </DockPanel>
             </Border>
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="120" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="220" MinHeight="110" />
+              </Grid.RowDefinitions>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
               <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="210" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTemplateColumn Header="고정" Width="52" IsReadOnly="True">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <CheckBox Style="{StaticResource PinToggle}" IsChecked="{Binding Pinned, Mode=OneWay}" Checked="OnTagPinChanged" Unchecked="OnTagPinChanged"
+                                  AutomationProperties.Name="{Binding PinName}" />
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="200" ElementStyle="{StaticResource Cell}" />
                   <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="160" ElementStyle="{StaticResource Cell}" />
                   <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="140" ElementStyle="{StaticResource Cell}" />
                   <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="100" ElementStyle="{StaticResource MonoCell}" />
@@ -950,6 +992,44 @@
                 </DataGrid.Columns>
               </DataGrid>
             </Border>
+
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
+
+            <Border Grid.Row="2" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
+              <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="16,10,12,8">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Click="OnExportWatch" ToolTip="값 기록을 CSV로 저장한다">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE896;" />
+                        <TextBlock Text="내보내기" />
+                      </StackPanel>
+                    </Button>
+                    <Button Click="OnClearWatch" Margin="8,0,0,0">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74D;" />
+                        <TextBlock Text="지우기" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                  <TextBlock Text="값 기록" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock x:Name="WatchSummary" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="12,0,12,0" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <DataGrid x:Name="WatchGrid" AutomationProperties.Name="값 기록" AutoGenerateColumns="False" CanUserAddRows="False"
+                          CanUserDeleteRows="False" IsReadOnly="True" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="220" ElementStyle="{StaticResource Cell}" />
+                    <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" Width="180" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" ElementStyle="{StaticResource MutedCell}" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </DockPanel>
+            </Border>
+            </Grid>
           </DockPanel>
         </TabItem>
 

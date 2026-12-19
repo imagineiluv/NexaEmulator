@@ -55,6 +55,11 @@ namespace NexaEmulator.Desktop
         private readonly ObservableCollection<CommRow> _comm = new ObservableCollection<CommRow>();
         private readonly List<CommRow> _commPending = new List<CommRow>();
         private readonly Dictionary<DeviceRuntime, CommStats> _commStats = new Dictionary<DeviceRuntime, CommStats>();
+        private readonly ObservableCollection<WatchRow> _watch = new ObservableCollection<WatchRow>();
+        private readonly Dictionary<DeviceRuntime, TagWatch> _tagWatches = new Dictionary<DeviceRuntime, TagWatch>();
+
+        /// <summary>장치 이름마다 고정한 "블록.항목". 다시 시작해도 같은 이름의 장치에 다시 고정한다.</summary>
+        private readonly Dictionary<string, HashSet<string>> _pins = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<PlcDevice, EventHandler<McDeviceReadEventArgs>> _readWatches = new Dictionary<PlcDevice, EventHandler<McDeviceReadEventArgs>>();
         private readonly ObservableCollection<PropertyRow> _properties = new ObservableCollection<PropertyRow>();
         private readonly DispatcherTimer _refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -104,6 +109,7 @@ namespace NexaEmulator.Desktop
             WorkflowList.ItemsSource = _workflowRows;
             RunGrid.ItemsSource = _runs;
             TagGrid.ItemsSource = _tags;
+            WatchGrid.ItemsSource = _watch;
             CommGrid.ItemsSource = _comm;
             PropertyItems.ItemsSource = _properties;
             NodeTypeList.ItemsSource = EmulatorNodeTypes.All.Select(t => new NodeTypeChoice(t)).ToList();
@@ -328,7 +334,19 @@ namespace NexaEmulator.Desktop
                 _commStats[runtime] = new CommStats();
                 if (runtime.Device is PlcDevice device)
                 {
-                    device.Written += (s, e) => OnWritten(runtime, e);
+                    var watch = new TagWatch(device);
+                    if (_pins.TryGetValue(runtime.Name, out var pins))
+                    {
+                        foreach (var key in pins.ToList())
+                            if (!watch.Pin(key)) pins.Remove(key);
+                    }
+
+                    _tagWatches[runtime] = watch;
+                    device.Written += (s, e) =>
+                    {
+                        OnWritten(runtime, e);
+                        OnWatchedWrite(runtime, watch, e);
+                    };
                     device.ClientConnected += (s, e) => AddComm(runtime, CommRow.ForConnection(runtime.Name, true, e));
                     device.ClientDisconnected += (s, e) => AddComm(runtime, CommRow.ForConnection(runtime.Name, false, e));
                     device.FaultInjected += (s, e) => AddComm(runtime, CommRow.ForFault(runtime.Name, e));
@@ -352,6 +370,7 @@ namespace NexaEmulator.Desktop
             _tags.Clear();
             _devices.Clear();
             _commStats.Clear();
+            _tagWatches.Clear();
             UnwatchReads();
             _device = null;
             var host = _host;
@@ -1644,6 +1663,8 @@ namespace NexaEmulator.Desktop
         {
             _tags.Clear();
             var device = _device?.Device;
+            var watch = _device != null && _tagWatches.TryGetValue(_device, out var w) ? w : null;
+            UpdateWatchSummary();
             if (device is null)
             {
                 ShowTagWarnings(_device?.Error ?? string.Empty, _device?.Error != null);
@@ -1653,7 +1674,7 @@ namespace NexaEmulator.Desktop
             foreach (var block in device.Catalog.Blocks)
             {
                 var ioTags = device.Catalog.IoTagsOf(block).ToList();
-                foreach (var item in block.Items) _tags.Add(new TagRow(block, item, ioTags));
+                foreach (var item in block.Items) _tags.Add(new TagRow(block, item, ioTags) { Pinned = watch?.IsPinned(item) == true });
             }
 
             var summary = "MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그.";
@@ -1775,6 +1796,93 @@ namespace NexaEmulator.Desktop
             SetStatus(text + ", " + report.Problems.Count + "개는 건너뜀");
             MessageBox.Show(this, text + Environment.NewLine + Environment.NewLine + "쓰지 못한 블록" + Environment.NewLine + string.Join(Environment.NewLine, report.Problems),
                 "일부만 불러왔다", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        /// <summary>핀을 누르거나 화면 읽기 프로그램이 바꿀 때. 줄을 다시 쓸 때 바인딩이 바꾼 것은 값이 같아 그냥 지나간다.</summary>
+        private void OnTagPinChanged(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is CheckBox box) || !(box.DataContext is TagRow row)) return;
+            var pin = box.IsChecked == true;
+            if (row.Pinned == pin) return;
+            if (_device is null || !_tagWatches.TryGetValue(_device, out var watch))
+            {
+                box.SetCurrentValue(CheckBox.IsCheckedProperty, row.Pinned);
+                return;
+            }
+
+            var key = TagWatch.Key(row.Block, row.Item);
+            if (!_pins.TryGetValue(_device.Name, out var pins)) _pins[_device.Name] = pins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (pin)
+            {
+                watch.Pin(row.Block, row.Item);
+                pins.Add(key);
+            }
+            else
+            {
+                watch.Unpin(row.Item);
+                pins.Remove(key);
+            }
+
+            row.Pinned = pin;
+            UpdateWatchSummary();
+        }
+
+        /// <summary>통신 스레드에서도 불린다. 바뀐 값만 화면 스레드로 넘긴다.</summary>
+        private void OnWatchedWrite(DeviceRuntime runtime, TagWatch watch, McDeviceWrittenEventArgs e)
+        {
+            var changes = watch.OnWritten(e);
+            if (changes.Count == 0) return;
+            var rows = changes.Select(c => new WatchRow(c, string.Join(", ", watch.Device.Catalog.IoTagsOf(c.Block).Select(t => t.IoName)))).ToList();
+            Post(() =>
+            {
+                foreach (var row in rows)
+                {
+                    _watch.Insert(0, row);
+                    if (_watch.Count > MaxWatchRows) _watch.RemoveAt(_watch.Count - 1);
+                }
+
+                UpdateWatchSummary();
+            });
+        }
+
+        private const int MaxWatchRows = 2000;
+
+        private void UpdateWatchSummary()
+        {
+            var pinned = _device != null && _tagWatches.TryGetValue(_device, out var watch) ? watch.Count : 0;
+            WatchSummary.Text = pinned == 0
+                ? "위 표의 핀(고정)을 누른 항목의 값이 바뀔 때마다 한 줄씩 남는다(최근 " + MaxWatchRows.ToString("N0", CultureInfo.InvariantCulture) + "줄)."
+                : "이 장치에서 " + pinned + "개 고정 · " + _watch.Count.ToString("N0", CultureInfo.InvariantCulture) + "줄 · 같은 값을 다시 쓴 것은 남기지 않는다.";
+        }
+
+        private void OnClearWatch(object sender, RoutedEventArgs e)
+        {
+            _watch.Clear();
+            UpdateWatchSummary();
+        }
+
+        private void OnExportWatch(object sender, RoutedEventArgs e)
+        {
+            var dialog = new SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "values-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv",
+                Title = "값 기록 내보내기",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            var rows = _watch.Reverse().ToList();
+            try
+            {
+                var text = new StringBuilder();
+                text.AppendLine("\"시각\",\"장치\",\"항목\",\"IOName\",\"이전 값\",\"새 값\",\"쓴 쪽\"");
+                foreach (var row in rows) text.AppendLine(row.ToCsv());
+                File.WriteAllText(dialog.FileName, text.ToString(), new UTF8Encoding(true));
+                SetStatus("값 기록 " + rows.Count + "줄 저장: " + dialog.FileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "내보내지 못했다", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private bool TagFilter(object item)

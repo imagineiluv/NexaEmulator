@@ -69,6 +69,7 @@
     <Compile Include="Runtime\EmulatorHost.cs" />
     <Compile Include="Runtime\InitValues.cs" />
     <Compile Include="Runtime\MemorySnapshot.cs" />
+    <Compile Include="Runtime\TagWatch.cs" />
     <Compile Include="Runtime\EmulatorLog.cs" />
     <Compile Include="Runtime\EmulatorLogFiles.cs" />
     <Compile Include="Runtime\McRelay.cs" />

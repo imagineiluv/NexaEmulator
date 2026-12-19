@@ -331,6 +331,7 @@ namespace NexaEmulator.Desktop.ViewModels
     public sealed class TagRow : ObservableObject
     {
         private string _value = string.Empty;
+        private bool _pinned;
 
         public TagRow(PlcBlock block, PlcItem item, IEnumerable<IoTag> ioTags)
         {
@@ -359,6 +360,51 @@ namespace NexaEmulator.Desktop.ViewModels
             get => _value;
             set => Set(ref _value, value);
         }
+
+        /// <summary>값 기록에 남기려고 고정했는지.</summary>
+        public bool Pinned
+        {
+            get => _pinned;
+            set => Set(ref _pinned, value);
+        }
+
+        public string PinName => BlockName + "." + ItemName + " 고정";
+    }
+
+    /// <summary>값 기록 한 줄: 고정한 항목의 값이 바뀐 한 번.</summary>
+    public sealed class WatchRow
+    {
+        public WatchRow(TagChange change, string ioNames)
+        {
+            Timestamp = change.Timestamp;
+            Time = change.Timestamp.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+            Device = change.Device;
+            Tag = TagWatch.Key(change.Block, change.Item);
+            IoNames = ioNames;
+            OldValue = change.OldValue;
+            NewValue = change.NewValue;
+            Source = change.ByClient ? "클라이언트" : "에뮬레이터";
+        }
+
+        public DateTimeOffset Timestamp { get; }
+
+        public string Time { get; }
+
+        public string Device { get; }
+
+        public string Tag { get; }
+
+        public string IoNames { get; }
+
+        public string OldValue { get; }
+
+        public string NewValue { get; }
+
+        public string Source { get; }
+
+        public string ToCsv() =>
+            string.Join(",", new[] { Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), Device, Tag, IoNames, OldValue, NewValue, Source }
+                .Select(v => "\"" + v.Replace("\"", "\"\"") + "\""));
     }
 
     /// <summary>진행 기록 한 줄. Tone은 화면 색(accent, muted, success, danger, warning).</summary>
