@@ -55,6 +55,7 @@
     <Compile Include="..\..\src\SharedAssemblyInfo.cs">
       <Link>Properties\SharedAssemblyInfo.cs</Link>
     </Compile>
+    <Compile Include="ClientToolTests.cs" />
     <Compile Include="CommFaultTests.cs" />
     <Compile Include="ConditionListTests.cs" />
     <Compile Include="DeviceTests.cs" />

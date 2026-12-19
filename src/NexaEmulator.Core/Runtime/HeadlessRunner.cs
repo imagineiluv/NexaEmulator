@@ -30,6 +30,33 @@ namespace NexaEmulator.Runtime
 
         /// <summary>기대 시험(<c>--expect</c>)에서 실패한 기대가 있다.</summary>
         public const int ExpectationFailed = 4;
+
+        /// <summary>통신 기록 재생(<c>--replay</c>)·부하 시험(<c>--bench</c>)에서 거절되거나 응답을 못 받은 요청이 있다.</summary>
+        public const int ClientFailed = 5;
+    }
+
+    /// <summary>클라이언트로 붙을 곳(호스트:포트).</summary>
+    public sealed class ClientTarget
+    {
+        public ClientTarget(string host, int port)
+        {
+            Host = host;
+            Port = port;
+        }
+
+        public string Host { get; }
+
+        public int Port { get; }
+
+        /// <summary>"127.0.0.1:5000" 꼴을 읽는다. 틀리면 <see cref="ArgumentException"/>.</summary>
+        public static ClientTarget Parse(string text, string option)
+        {
+            var s = (text ?? string.Empty).Trim();
+            var colon = s.LastIndexOf(':');
+            if (colon <= 0 || !int.TryParse(s.Substring(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port < 1 || port > 65535)
+                throw new ArgumentException(option + " '" + text + "'는 호스트:포트가 아니다(예: 127.0.0.1:5000).");
+            return new ClientTarget(s.Substring(0, colon), port);
+        }
     }
 
     /// <summary>콘솔 모드의 선택. <see cref="Parse"/>가 명령줄 인자에서 만든다.</summary>
@@ -38,6 +65,8 @@ namespace NexaEmulator.Runtime
         public const string Usage =
             "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check] [--verbose] [--seconds N] [--remote 포트]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
+            "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
+            "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
             "        NexaEmulator.Console.exe --version\n" +
             "\n" +
             "  창 없이 설정 파일의 장치를 띄운다. Ctrl+C(또는 창 닫기)로 끝낸다. 기록 파일은 화면과 같이 남는다.\n" +
@@ -50,10 +79,25 @@ namespace NexaEmulator.Runtime
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4.\n" +
             "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML.\n" +
             "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
+            "\n" +
+            "  클라이언트로 붙는 일(설정 파일 없이):\n" +
+            "  --replay F    통신 기록 F의 클라이언트 쓰기(구분 \"쓰기\")를 --target에 MC 3E 일괄 쓰기로 다시 보낸다. 기록의 시각 간격대로.\n" +
+            "  --target H:P  재생할 곳. 에뮬레이터든 실제 PLC든 된다.\n" +
+            "  --device D    기록에 쓰기가 있는 장치가 여럿이면 하나를 고른다.\n" +
+            "  --speed N     배속(2면 두 배 빠르게). max면 기다리지 않는다. 기본 1.\n" +
+            "  --from, --to  재생할 시간(HH:mm[:ss] 또는 yyyy-MM-dd HH:mm[:ss]). 경계를 넣는다.\n" +
+            "  --bench H:P   부하 시험: 같은 주소를 읽거나(쓰거나) 응답 시간(최소·평균·중간·90%·99%·최대)과 초당 요청 수를 잰다.\n" +
+            "  --address A   부하 시험 주소. 기본 D0.          --count N        요청 하나의 워드 수(1~960). 기본 1.\n" +
+            "  --write       읽기 대신 쓰기(값은 요청 차례).   --connections N  동시 연결 수(1~64). 기본 1.\n" +
+            "  --requests N  모든 연결을 합친 요청 수. --requests·--seconds가 없으면 1000.\n" +
+            "  --interval ms 연결마다 요청 사이에 쉬는 시간. 기본 0(응답을 받으면 바로 다음).\n" +
+            "  --ascii       ASCII 3E 프레임으로 보낸다(기본 바이너리).  --timeout S  응답 하나를 기다리는 초. 기본 5.\n" +
+            "\n" +
             "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
-            "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다.";
+            "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일·통신 기록 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다,\n" +
+            "            5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다.";
 
         /// <summary>설정 파일 경로.</summary>
         public string SettingsPath { get; set; } = string.Empty;
@@ -82,16 +126,139 @@ namespace NexaEmulator.Runtime
         /// <summary>원격 제어 포트(127.0.0.1). 주면 설정의 remote보다 앞선다.</summary>
         public int? RemotePort { get; set; }
 
+        /// <summary>재생할 통신 기록 파일. 있으면 재생으로 돈다.</summary>
+        public string? ReplayPath { get; set; }
+
+        /// <summary>재생할 장치(기록에 장치가 여럿일 때).</summary>
+        public string? ReplayDevice { get; set; }
+
+        public string? ReplayFrom { get; set; }
+
+        public string? ReplayTo { get; set; }
+
+        /// <summary>재생 배속. 0이면 기다리지 않는다.</summary>
+        public double Speed { get; set; } = 1;
+
+        /// <summary>부하 시험으로 돈다.</summary>
+        public bool IsBench { get; set; }
+
+        /// <summary>재생·부하 시험이 붙을 곳.</summary>
+        public ClientTarget? Target { get; set; }
+
+        /// <summary>재생·부하 시험을 ASCII 프레임으로.</summary>
+        public bool Ascii { get; set; }
+
+        /// <summary>재생·부하 시험에서 응답 하나를 기다리는 시간.</summary>
+        public TimeSpan ClientTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+        public McDevice BenchDevice { get; set; } = McDevice.D;
+
+        public int BenchStart { get; set; }
+
+        public int BenchCount { get; set; } = 1;
+
+        public bool BenchWrite { get; set; }
+
+        public int BenchConnections { get; set; } = 1;
+
+        public int? BenchRequests { get; set; }
+
+        public TimeSpan BenchInterval { get; set; }
+
+        /// <summary>설정 파일 없이 클라이언트로 붙는 일(재생·부하 시험)인지.</summary>
+        public bool IsClientMode => ReplayPath != null || IsBench;
+
         /// <summary>명령줄 인자를 읽는다. 틀리면 이유를 담은 <see cref="ArgumentException"/>.</summary>
         public static HeadlessOptions Parse(IReadOnlyList<string> args)
         {
             if (args is null) throw new ArgumentNullException(nameof(args));
             var options = new HeadlessOptions();
+            var given = new HashSet<string>(StringComparer.Ordinal);
+            string Value(ref int index, string option, string example)
+            {
+                if (index + 1 >= args.Count) throw new ArgumentException(option + " 뒤에 값을 적는다(예: " + option + " " + example + ").");
+                return args[++index];
+            }
+
+            int Whole(string text, string option, int min, int max)
+            {
+                if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < min || value > max)
+                    throw new ArgumentException(option + " '" + text + "'는 " + min.ToString(CultureInfo.InvariantCulture) + "~" + max.ToString(CultureInfo.InvariantCulture) + " 안의 정수가 아니다.");
+                return value;
+            }
+
             for (var i = 0; i < args.Count; i++)
             {
                 var arg = args[i];
-                switch (arg.ToLowerInvariant())
+                var key = arg.ToLowerInvariant();
+                if (key.StartsWith("--", StringComparison.Ordinal)) given.Add(key);
+                switch (key)
                 {
+                    case "--replay":
+                        options.ReplayPath = Value(ref i, arg, "comm-20261219.log");
+                        break;
+                    case "--target":
+                        options.Target = ClientTarget.Parse(Value(ref i, arg, "127.0.0.1:5000"), arg);
+                        break;
+                    case "--device":
+                        options.ReplayDevice = Value(ref i, arg, "EQ01_PLC");
+                        break;
+                    case "--speed":
+                    {
+                        var text = Value(ref i, arg, "2");
+                        if (string.Equals(text, "max", StringComparison.OrdinalIgnoreCase)) options.Speed = 0;
+                        else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed) && speed > 0 && speed <= 1000) options.Speed = speed;
+                        else throw new ArgumentException("--speed '" + text + "'는 0보다 크고 1000 이하인 배속이나 max가 아니다.");
+                        break;
+                    }
+
+                    case "--from":
+                        options.ReplayFrom = Value(ref i, arg, "09:30");
+                        break;
+                    case "--to":
+                        options.ReplayTo = Value(ref i, arg, "10:00");
+                        break;
+                    case "--ascii":
+                        options.Ascii = true;
+                        break;
+                    case "--timeout":
+                    {
+                        var text = Value(ref i, arg, "5");
+                        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var timeout) || timeout <= 0 || timeout > 600)
+                            throw new ArgumentException("--timeout '" + text + "'는 0보다 크고 600 이하인 초가 아니다.");
+                        options.ClientTimeout = TimeSpan.FromSeconds(timeout);
+                        break;
+                    }
+
+                    case "--bench":
+                        options.IsBench = true;
+                        options.Target = ClientTarget.Parse(Value(ref i, arg, "127.0.0.1:5000"), arg);
+                        break;
+                    case "--address":
+                    {
+                        var text = Value(ref i, arg, "D2000");
+                        if (!DeviceAddress.TryParse(text, out var device, out var start))
+                            throw new ArgumentException("--address '" + text + "'를 읽지 못했다(예: D2000, W1A0, ZR100).");
+                        options.BenchDevice = device;
+                        options.BenchStart = start;
+                        break;
+                    }
+
+                    case "--count":
+                        options.BenchCount = Whole(Value(ref i, arg, "10"), arg, 1, 960);
+                        break;
+                    case "--write":
+                        options.BenchWrite = true;
+                        break;
+                    case "--connections":
+                        options.BenchConnections = Whole(Value(ref i, arg, "4"), arg, 1, 64);
+                        break;
+                    case "--requests":
+                        options.BenchRequests = Whole(Value(ref i, arg, "1000"), arg, 1, int.MaxValue - 1000);
+                        break;
+                    case "--interval":
+                        options.BenchInterval = TimeSpan.FromMilliseconds(Whole(Value(ref i, arg, "100"), arg, 0, 3600000));
+                        break;
                     case "--help":
                     case "-h":
                     case "/?":
@@ -135,6 +302,23 @@ namespace NexaEmulator.Runtime
                 }
             }
 
+            foreach (var option in new[] { "--target", "--device", "--speed", "--from", "--to" })
+                if (given.Contains(option) && options.ReplayPath is null) throw new ArgumentException(option + "는 --replay와 같이 쓴다.");
+            foreach (var option in new[] { "--address", "--count", "--write", "--connections", "--requests", "--interval" })
+                if (given.Contains(option) && !options.IsBench) throw new ArgumentException(option + "는 --bench와 같이 쓴다.");
+            foreach (var option in new[] { "--ascii", "--timeout" })
+                if (given.Contains(option) && !options.IsClientMode) throw new ArgumentException(option + "는 --replay나 --bench와 같이 쓴다.");
+            if (options.IsClientMode)
+            {
+                if (options.ReplayPath != null && options.IsBench) throw new ArgumentException("--replay와 --bench는 같이 쓰지 않는다.");
+                if (options.SettingsPath.Length > 0) throw new ArgumentException("--replay·--bench는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 빼거나 따로 띄운다).");
+                foreach (var option in new[] { "--check", "--expect", "--report", "--remote" })
+                    if (given.Contains(option)) throw new ArgumentException(option + "는 --replay·--bench와 같이 쓰지 않는다.");
+                if (options.ReplayPath != null && given.Contains("--seconds")) throw new ArgumentException("--seconds는 --replay와 같이 쓰지 않는다(--from·--to로 고른다).");
+                if (options.ReplayPath != null && options.Target is null) throw new ArgumentException("--replay는 --target 호스트:포트와 같이 쓴다.");
+                return options;
+            }
+
             if (!options.Help && !options.ShowVersion && options.SettingsPath.Length == 0) throw new ArgumentException("설정 파일을 준다.");
             if (options.ReportPath != null && options.ExpectPath is null) throw new ArgumentException("--report는 --expect와 같이 쓴다.");
             if (options.ExpectPath != null && options.CheckOnly) throw new ArgumentException("--expect는 --check와 같이 쓰지 않는다(띄워야 본다).");
@@ -152,6 +336,8 @@ namespace NexaEmulator.Runtime
         {
             if (options is null) throw new ArgumentNullException(nameof(options));
             if (output is null) throw new ArgumentNullException(nameof(output));
+            if (options.ReplayPath != null) return await CommLogReplayer.RunConsoleAsync(options, TextWriter.Synchronized(output), stop).ConfigureAwait(false);
+            if (options.IsBench) return await McBench.RunConsoleAsync(options, TextWriter.Synchronized(output), stop).ConfigureAwait(false);
             var console = new Lines(output);
 
             EmulatorSettings settings;

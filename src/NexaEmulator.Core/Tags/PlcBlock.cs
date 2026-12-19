@@ -222,6 +222,26 @@ namespace NexaEmulator.Tags
             return TryParseDigits(device, s.Substring(prefix.Length).TrimStart('*'), out number);
         }
 
+        /// <summary>
+        /// "D2000", "W1001", "B1A0", "ZR100" 같은 주소(장치 이름 + 그 장치 진법의 번호, <see cref="Format"/>이 쓰는 꼴)를 읽는다.
+        /// 두 글자 이름(SB, SW, ZR)을 먼저 본다.
+        /// </summary>
+        public static bool TryParse(string? text, out McDevice device, out int number)
+        {
+            device = default;
+            number = 0;
+            var s = text?.Trim() ?? string.Empty;
+            foreach (var length in new[] { 2, 1 })
+            {
+                if (s.Length <= length || !McDeviceInfo.TryParse(s.Substring(0, length), out var candidate)) continue;
+                if (!TryParseDigits(candidate, s.Substring(length), out number)) return false;
+                device = candidate;
+                return true;
+            }
+
+            return false;
+        }
+
         private static bool TryParseDigits(McDevice device, string digits, out int number)
         {
             var style = UsesHexNumber(device) ? NumberStyles.AllowHexSpecifier : NumberStyles.None;

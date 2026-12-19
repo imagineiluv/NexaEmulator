@@ -159,12 +159,14 @@ remote:                             # 생략하면 원격 제어를 켜지 않�
 .\NexaEmulator.Console.exe samples\emulator.yaml -v --seconds 60
 .\NexaEmulator.Console.exe --version                       # 버전과 커밋을 보이고 끝낸다
 .\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
+.\NexaEmulator.Console.exe --replay logs\comm-20261219.log --target 127.0.0.1:5000   # 통신 기록 재생(아래)
+.\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --connections 4 --requests 2000    # 부하 시험(아래)
 ```
 
 - 장치마다 받는 주소·포트와 워크플로우 수, 쓴 초기값·메모리 상태를 먼저 적고, 그 뒤로 연결·끊김, 통신 이상, 끝난 실행(간격 트리거는 빼고), 워크플로우 실패·알림, 에뮬레이터 오류를 한 줄씩 적는다(`시각 [장치] 수준: 내용`).
 - `--verbose`(`-v`)는 받은 쓰기와 노드 하나하나의 진행까지 적는다. `--seconds N`은 N초 돌고 끝낸다.
 - Ctrl+C·Ctrl+Break나 콘솔 창 닫기를 받으면 워크플로우를 멈추고 장치를 닫은 뒤 기록 파일을 비우고 끝낸다. 닫다가 멈추면 Ctrl+C를 한 번 더 누른다.
-- 종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일을 읽지 못했거나 `--check`에서 오류, 3 띄우지 못한 장치가 있다(하나도 못 띄웠으면 바로 끝난다), 4 실패한 기대가 있다.
+- 종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일·통신 기록을 읽지 못했거나 `--check`에서 오류, 3 띄우지 못한 장치가 있다(하나도 못 띄웠으면 바로 끝난다), 4 실패한 기대가 있다, 5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다.
 - 설정은 명령줄로만 받는다(화면처럼 마지막으로 연 파일을 찾지 않는다).
 
 ### 기대 시험(`--expect`)
@@ -225,6 +227,41 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 - 장치·태그·워크플로우 이름은 경로에 URL 인코딩해 넣는다. 장치 이름은 대소문자를 가리지 않는다.
 - 값은 글자나 숫자(`1.5E3`처럼 적은 그대로), true/false는 1/0. 틀리면 400과 `{"error": "이유"}`, 없는 이름은 404.
 - 바꾼 것은 화면의 장치 알림과 콘솔에 `원격: …`으로 남는다. 쓰기는 통신 기록 파일에도 에뮬레이터 쓰기로 남는다.
+
+### 통신 기록 재생(`--replay`)
+
+통신 기록 파일(`logs\comm-날짜.log`)에 남은 클라이언트 쓰기(구분 "쓰기")를 클라이언트처럼 다시 보낸다. 현장에서 남긴 기록으로 같은 순서를 에뮬레이터(또는 실제 PLC)에 다시 일으켜 워크플로우·클라이언트 반응을 본다. 설정 파일 없이 쓰고, 대상에 MC 3E 일괄 쓰기(워드 1401 0000, 비트 "×N점"은 1401 0001)로 기록의 시각 간격대로 보낸다.
+
+```powershell
+.\NexaEmulator.Console.exe --replay logs\comm-20261219.log --target 127.0.0.1:5000                      # 기록 간격 그대로
+.\NexaEmulator.Console.exe --replay comm.log --target 127.0.0.1:5000 --device EQ01_PLC --from 09:30 --to 10:00 --speed 10 -v
+.\NexaEmulator.Console.exe --replay comm.log --target 192.168.0.10:5000 --speed max --ascii             # 기다리지 않고, ASCII로
+```
+
+- 내부 쓰기(에뮬레이터·워크플로우가 쓴 것)·읽기·연결·알림 줄은 건너뛴다. 읽지 못한 쓰기 줄은 경고로 앞 5개를 보인다.
+- 기록에 쓰기가 있는 장치가 여럿이면 `--device`로 하나를 고른다. `--from`·`--to`는 그날 시각(`HH:mm[:ss]`)이나 `yyyy-MM-dd HH:mm[:ss]`이고 경계를 넣는다.
+- 거절(이상 종료 코드)과 실패(시간 초과·끊김)는 줄마다 적는다. 끊기면 다음 쓰기 전에 다시 붙는다. 그런 것이 하나라도 있으면 종료 코드 5. `-v`는 보낸 쓰기도 모두 적는다.
+- 기록에는 값만 있고 클라이언트의 읽기 응답 처리는 없다. 쓰기 사이에 클라이언트가 무엇을 읽고 판단했는지는 다시 일으키지 않는다.
+
+### 부하 시험(`--bench`)
+
+연결 여러 개로 같은 주소를 읽거나 써서 응답 시간과 처리량을 잰다. 에뮬레이터든 실제 PLC든 된다.
+
+```powershell
+.\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --address D2000 --count 10 --connections 4 --requests 2000
+.\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --address D2100 --write --seconds 30 --interval 100
+```
+
+```text
+부하 시험: 127.0.0.1:5000, 읽기 D2000×10, 연결 4, 요청 2000개, 바이너리
+부하 시험 끝: 요청 2000개, 정상 2000, 거절 0, 실패 0, 0.34초, 초당 5837.5개
+응답 시간(ms): 최소 0.13, 평균 0.55, 중간 0.24, 90% 0.40, 99% 12.99, 최대 37.93
+```
+
+- 연결마다 요청 하나를 보내고 응답을 받으면 다음을 보낸다(`--interval`이 있으면 그만큼 쉰다). `--requests`는 모든 연결을 합친 수이고, `--requests`·`--seconds`가 없으면 1000개.
+- `--write`는 요청 차례 번호를 쓴다. 클라이언트가 보는 주소나 워크플로우 트리거가 걸린 주소는 피한다.
+- 응답 시간은 요청을 보내기 시작해 응답을 다 받기까지다(같은 PC면 네트워크보다 프로세스 일정이 더 크게 보인다). 통신 이상(지연·오류)을 같이 넣어 클라이언트 설정값을 잡는 데도 쓴다.
+- 거절·실패가 하나라도 있으면 종료 코드 5. 실패한 연결은 0.1초 쉬고 다시 붙는다.
 
 ## 워크플로우
 
@@ -479,7 +516,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험(`Testing`), 원격 제어 |
+| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험·통신 기록 재생·부하 시험(`Testing`), 원격 제어, MC 클라이언트 |
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·32·48·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
