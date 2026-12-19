@@ -46,6 +46,19 @@
     <!-- 터미널 메시지 -->
     <Block Name="TERMINAL_WORD_BLOCK" DeviceCode="D" HeadDevice="1132" Points="20"><Item Name="TERMINAL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 글 -->
     <Block Name="TERMINAL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1152" Points="1"><Item Name="TERMINAL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(확인) -->
+    <!-- 로트 호출·투입 재개(설비가 먼저 낸다) -->
+    <Block Name="REQUEST_LOT_CALL_SIGNAL_BLOCK" DeviceCode="D" HeadDevice="1153" Points="1"><Item Name="REQUEST_LOT_CALL_SIGNAL" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 다음 로트를 불러 달라(바뀔 때마다. 0은 무시) -->
+    <Block Name="LOADER_INPUT_RESUME_BLOCK" DeviceCode="D" HeadDevice="1154" Points="1"><Item Name="LOADER_INPUT_RESUME" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비 1 / 클라이언트 0(받음). APC 쓰는 설비 -->
+    <!-- 작업 시작 전 확인: 패널 크기 -->
+    <Block Name="PANEL_SIZE_X_BLOCK" DeviceCode="D" HeadDevice="1155" Points="1"><Item Name="PANEL_SIZE_X" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="PANEL_SIZE_Y_BLOCK" DeviceCode="D" HeadDevice="1156" Points="1"><Item Name="PANEL_SIZE_Y" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="REQUEST_PANELSIZE_BLOCK" DeviceCode="D" HeadDevice="1157" Points="1"><Item Name="REQUEST_PANELSIZE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1 OK, 2 NG -->
+    <!-- 작업자 호출 -->
+    <Block Name="OPERATOR_CALL_WORD_BLOCK" DeviceCode="D" HeadDevice="1158" Points="20"><Item Name="OPERATOR_CALL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 호출 글(38자까지) -->
+    <Block Name="OPERATOR_CALL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1178" Points="1"><Item Name="OPERATOR_CALL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(작업자 확인) -->
+    <!-- EES 모드 바꾸기 요청 -->
+    <Block Name="EES_MODE_CIM_BLOCK" DeviceCode="D" HeadDevice="1179" Points="1"><Item Name="EES_MODE_CIM" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 바랄 모드(0, 1, 2). 실제 블록 이름은 클라이언트 MAP을 따른다 -->
+    <Block Name="EES_MODE_CHG_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1180" Points="1"><Item Name="EES_MODE_CHG_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(바꿈) 또는 2(거절). 설비는 EES_MODE를 먼저 바꾼다 -->
   </BlockMap>
   <DataGathering>
     <Scan />

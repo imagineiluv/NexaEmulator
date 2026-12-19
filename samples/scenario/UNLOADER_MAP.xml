@@ -32,6 +32,20 @@
     <!-- 터미널 메시지 -->
     <Block Name="TERMINAL_WORD_BLOCK" DeviceCode="D" HeadDevice="1037" Points="20"><Item Name="TERMINAL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 글 -->
     <Block Name="TERMINAL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1057" Points="1"><Item Name="TERMINAL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(확인) -->
+    <!-- 호스트 명령(언로더 취소 9 등) -->
+    <Block Name="HOST_CMD_TYPE_BLOCK" DeviceCode="D" HeadDevice="1058" Points="1"><Item Name="HOST_CMD_TYPE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 명령 종류 -->
+    <Block Name="HOST_CMD_CARRIER_ID_01_BLOCK" DeviceCode="D" HeadDevice="1059" Points="10"><Item Name="HOST_CMD_CARRIER_ID_01" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_LOT_ID_BLOCK" DeviceCode="D" HeadDevice="1069" Points="10"><Item Name="HOST_CMD_LOT_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="HOST_CMD_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1079" Points="1"><Item Name="HOST_CMD_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(받음) -->
+    <!-- 예약 캐리어 취소 -->
+    <Block Name="CANCEL_RESERVE_REQUEST_CARRIER_ID_BLOCK" DeviceCode="D" HeadDevice="1080" Points="10"><Item Name="CANCEL_RESERVE_REQUEST_CARRIER_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 클라이언트→설비 취소할 캐리어 -->
+    <Block Name="CANCEL_RESERVE_CARRIER_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1090" Points="1"><Item Name="CANCEL_RESERVE_CARRIER_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(받음) -->
+    <!-- 작업자 호출 -->
+    <Block Name="OPERATOR_CALL_WORD_BLOCK" DeviceCode="D" HeadDevice="1091" Points="20"><Item Name="OPERATOR_CALL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 호출 글(38자까지) -->
+    <Block Name="OPERATOR_CALL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1111" Points="1"><Item Name="OPERATOR_CALL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(작업자 확인) -->
+    <!-- EES 모드 바꾸기 요청 -->
+    <Block Name="EES_MODE_CIM_BLOCK" DeviceCode="D" HeadDevice="1112" Points="1"><Item Name="EES_MODE_CIM" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 바랄 모드(0, 1, 2). 실제 블록 이름은 클라이언트 MAP을 따른다 -->
+    <Block Name="EES_MODE_CHG_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1113" Points="1"><Item Name="EES_MODE_CHG_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(바꿈) 또는 2(거절). 설비는 EES_MODE를 먼저 바꾼다 -->
   </BlockMap>
   <DataGathering>
     <Scan />

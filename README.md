@@ -223,36 +223,81 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
 
 | 장치 | 워크플로우 | 클라이언트가 쓰는 것 | 설비의 답 |
 | --- | --- | --- | --- |
-| 셋 다 | `heartbeat-reply` | NETWORK_STATE = 1 | 1초 뒤 0 |
+| 셋 다 | `heartbeat-reply` | NETWORK_STATE = 1(링크 테스트) | 1초 뒤 0 |
+| 셋 다 | `terminal-ack` | TERMINAL_WORD 뒤 TERMINAL_EVENT ≠ 0 | 3초 뒤 0(작업자 확인) |
+| 셋 다 | `operator-call-ack` | OPERATOR_CALL_WORD 뒤 OPERATOR_CALL_EVENT ≠ 0(작업자 호출) | 2초 뒤 0 |
+| 셋 다 | `ees-mode-change` | EES_MODE_CIM(바랄 모드) 뒤 EES_MODE_CHG_REQUEST = 1 | EES_MODE를 바랄 모드로 바꾸고 0. 0~2가 아니면 2(거절) |
 | MAIN | `recipe-check` | RECIPE_ID, LOT_NO, PANEL_ID01~ 뒤 CHECK_RECIPE_WRITE = 1 | 0 |
 | MAIN | `lot-validation` | RESULT_LOT_VALIDATION = 3 | 1(OK). LOT_NO가 `LOT-NG`면 2(NG) |
 | LOADER | `input-ready` | EQUIPMENT_INPUT_READY_COMPLETE = 3 | 1 |
 | LOADER | `host-command` | HOST_CMD_TYPE(1 START, 3 CANCEL, 5 PAUSE, 6 RESUME) 뒤 HOST_CMD_REQUEST = 1 | 0. START면 EQUIPMENT_STATE 1, CANCEL이면 3 |
 | LOADER | `rfid-result` | RFID_IP_01 = 1(OK) 또는 2(NG) | 기록만 |
-| MAIN | `terminal-ack` | TERMINAL_EVENT ≠ 0 | 3초 뒤 0(작업자 확인) |
+| MAIN | `apc-recipe-check` | APC_INFO_LIST, RECIPE_ID 뒤 CHECK_RECIPE_WRITE_APC = 1(APC 레시피) | 0 |
+| MAIN | `apc-lot-validation` | RESULT_LOT_VALIDATION_APC = 3 | 1(OK). LOT_NO가 `LOT-NG`면 2(NG) |
+| LOADER, MAIN | `panel-size-check` | PANEL_SIZE_X·Y 뒤 REQUEST_PANELSIZE = 3 | 둘 다 0보다 크면 1(OK), 아니면 2(NG) |
+| MAIN | `thickness-check` | THICKNESS_RESERVE_01 뒤 REQUEST_THICKNESS = 3 | 0보다 크면 1, 아니면 2 |
+| MAIN | `prodthick-check` | PRODTHICK_LOADER·UNLOADER 뒤 REQUEST_PRODTHICK = 3 | 둘 다 0보다 크면 1, 아니면 2 |
+| UNLOADER | `host-command` | HOST_CMD_TYPE(9 언로더 취소 등) 뒤 HOST_CMD_REQUEST = 1 | 0 |
+| UNLOADER | `cancel-reserve` | CANCEL_RESERVE_REQUEST_CARRIER_ID 뒤 CANCEL_RESERVE_CARRIER_REQUEST = 1 | 0 |
 
 설비가 먼저 내는 것(수동 실행). 위에서부터 차례로 실행하면 캐리어 한 개, 패널 2장 로트가 한 바퀴 돈다.
 
 1. LOADER `carrier-load`: LOAD_REQUEST(CARR_ID 비움) → 2초 → LOAD_COMPLETE(CARR_ID CST0001, AVAILABLE 1).
 2. LOADER `carrier-validation`: REQUEST_CARR_VALIDATION_01 = 1, 1초 뒤 0. 결과는 `rfid-result`가 받는다.
-3. 호스트가 작업을 시작한다: 위 표의 레시피 확인 → 로트 검증 → 투입 준비 → 호스트 명령(START).
-4. LOADER `panel-input`: LD_CURRENT_CARR_ID_01 ← PORT_CARR_ID_01(복사), REPORT_L_PICK_START_01 = 1, 2.
-5. UNLOADER `carrier-load`: 빈 캐리어 CST0101이 들어온다.
-6. MAIN `panel-process`: PANEL_ID01·02를 START_PANEL_ID_01·END_PANEL_ID_01에 복사하고 REPORT_PANEL_START_01·END_01 = 1, 2.
-7. UNLOADER `panel-output`: REPORT_U_PLACE_START_01 = 1, 2, PRODUCT_OUT_REV_COUNT_01 = 1 → 0, CARRIER_OUT_REV_FLAG_01 = 0.
-8. LOADER·UNLOADER `carrier-unload`: UNLOAD_REQUEST → 2초 → UNLOAD_COMPLETE(CARR_ID는 남긴다).
+3. 호스트가 작업을 시작한다: 위 표의 레시피 확인 → 로트 검증 → 투입 준비 → 호스트 명령(START). 클라이언트 설정에 따라 패널 크기·두께 확인도 묻는다.
+4. MAIN `lot-start`: START_LOT_ID ← LOT_NO(복사), REPORT_LOT_START를 하나 늘린다(로트 시작 보고).
+5. LOADER `panel-input`: LD_CURRENT_CARR_ID_01 ← PORT_CARR_ID_01(복사), REPORT_L_PICK_START_01 = 1, 2.
+6. LOADER `panel-place`: REPORT_L_PLACE_START_01 = 1, 2. 클라이언트는 MAIN의 CIM_READED_PANELID01(클라이언트가 쓴 바코드 결과)에서 패널 ID를 읽는다.
+7. UNLOADER `carrier-load`: 빈 캐리어 CST0101이 들어온다.
+8. MAIN `panel-process`: PANEL_ID01·02를 START_PANEL_ID_01·END_PANEL_ID_01에 복사하고 REPORT_PANEL_START_01·END_01 = 1, 2. 설비에 따라 `zone-process`(존 01 시작·끝)와 `dv-report`(DV 값)도 낸다.
+9. UNLOADER `panel-output`: REPORT_U_PLACE_START_01 = 1, 2. 클라이언트가 PRODUCT_OUT_REV_COUNT_01에 쓴 예약 장수를 놓을 때마다 하나씩 줄이고, 0이 되면 CARRIER_OUT_REV_FLAG_01 = 0.
+10. UNLOADER `carrier-complete`(설비에 따라): UD_CARR_COMP_EVENT_01을 하나 늘린다. MAIN `lot-end`: END_LOT_ID ← LOT_NO, REPORT_LOT_END를 하나 늘린다.
+11. LOADER·UNLOADER `carrier-unload`: UNLOAD_REQUEST → 2초 → UNLOAD_COMPLETE(CARR_ID는 남긴다).
 
-그 밖에 LOADER `equipment-pause`(EQP_CMD_TYPE 5, EQP_CMD_REQUEST 1. 클라이언트가 10초 안에 0으로 내리지 않으면 설비가 내린다)와 MAIN `alarm`(ALM_MAIN_TEMP_HIGH 1 → 5초 → 0)이 있다.
+그 밖의 수동 워크플로우:
+
+| 장치 | 워크플로우 | 하는 일 |
+| --- | --- | --- |
+| LOADER | `equipment-pause`, `equipment-resume` | EQP_CMD_TYPE 5(일시 정지) 또는 6(재개), EQP_CMD_REQUEST 1. 클라이언트가 10초 안에 0으로 내리지 않으면 설비가 내린다 |
+| LOADER | `loader-input-resume` | LOADER_INPUT_RESUME 1(APC 설비의 투입 재개). 클라이언트가 0으로 내린다 |
+| LOADER | `lot-call` | REQUEST_LOT_CALL_SIGNAL을 하나 늘린다(다음 로트 호출) |
+| LOADER | `port-state` | 누를 때마다 PORT_AVAILABLE_STATE_01을 2(고장)로, 또는 되돌린다(캐리어가 있으면 1, 없으면 0) |
+| MAIN | `material-event` | 누를 때마다 자재 01 장착(1)·해제(2). 클라이언트가 결과를 쓰기를 10초 기다린다 |
+| MAIN | `equipment-state` | 누를 때마다 EQUIPMENT_STATE 3 → 1 → 2 → 4 → 3 |
+| MAIN | `apc-button` | 누를 때마다 APC_BUTTON_STATE 1 ↔ 0. APC 레시피는 1일 때만 받는다 |
+| MAIN | `alarm` | ALM_MAIN_TEMP_HIGH 1 → 5초 → 0 |
 
 클라이언트 코드에서 본, 지켜야 할 점:
 
-- 신호 블록(PORT_MOVE_REQUEST, REQUEST_CARR_VALIDATION, REPORT_\*)은 값이 바뀌어야 이벤트로 잡히고 0은 무시된다. 예제는 이벤트 번호(1~4)나 패널 순번(1, 2)을 쓰고, 한 번만 쓰는 요청은 1초 뒤 0으로 내린다.
+- 신호 블록(PORT_MOVE_REQUEST, REQUEST_CARR_VALIDATION, REPORT_\*)은 값이 바뀌어야 이벤트로 잡히고, 대부분 0은 무시된다(예외는 아래). 예제는 이벤트 번호(1~4)나 패널 순번(1, 2)을 쓰고, 한 번만 쓰는 요청은 1초 뒤 0으로 내린다.
 - 포트 이벤트는 CARR_ID·AVAILABLE·EVENT_TYPE을 먼저 쓰고 PORT_MOVE_REQUEST를 마지막에 쓴다. LOAD_REQUEST 때 CARR_ID가 비어 있어야 캐리어가 생기지 않는다. UNLOAD_COMPLETE 때는 CARR_ID를 남겨야 클라이언트가 그 캐리어를 지운다.
 - 호스트 명령에 0으로 답할 때 HOST_CMD_TYPE과 HOST_CMD_LOT_ID는 건드리지 않는다. 클라이언트가 0을 받을 때 다시 읽는다.
 - 클라이언트는 언로더 플레이스마다 MAIN의 CIM_READED_PANELID02를 읽는다. 비어 있으면 패널로 세지 않으므로 시작할 때 `NO_READ`로 둔다.
 - 배출 예약 플래그(CARRIER_OUT_REV_FLAG_01)를 0으로 내리지 않으면 다음 예약이 막힌다.
 - 알람 항목 이름(ALM_…)은 클라이언트의 알람 ID와 같아야 한다.
-- 장치를 넘는 순서(로더 픽 → 메인 처리 → 언로더 플레이스)는 사람이 수동 실행으로 잇는다. 로트의 패널 수가 2장이 아니면 픽·플레이스 순번과 예약 수 노드를 고친다.
+- 장치를 넘는 순서(로더 픽 → 메인 처리 → 언로더 플레이스)는 사람이 수동 실행으로 잇는다. 로트의 패널 수가 2장이 아니면 픽·플레이스 노드를 고친다.
+- 클라이언트는 블록 이름이 아니라 항목 이름으로 처리를 고른다. 실제 MAP의 항목 이름이 예제와 같아야 한다.
+- 값을 가리지 않는 신호가 있다: REPORT_LOT_START·END, REPORT_PANEL_DV_DATA·REPORT_LOT_DV_DATA, REPORT_MATERIAL_EVENT, UD_TRAY_COMP_EVENT. 0을 써도 한 번 더 보고되므로, 예제는 `{블록+1}`로 값을 늘리기만 하고 0으로 내리지 않는다.
+- 존 블록은 번호 앞에 밑줄이 없다(REPORT_ZONE_START01). EES_MODE가 0이면 클라이언트가 DV 보고를 무시한다.
+- 쉼표가 든 글(DV_INFO_LIST)을 `plc.write`로 쓸 때는 항목 이름을 적는다. 항목을 비우면 블록 전체 쓰기로 보고 쉼표마다 나눈다.
+
+**링크 테스트:** `heartbeat-reply`가 링크 테스트다. 클라이언트의 PLC 드라이버는 MAP의 LinkTest 설정에 따라 정한 간격(MAP마다 1~30초)으로 NETWORK_STATE에 1을 쓰고, 설비는 0으로 되돌린다.
+클라이언트는 1을 받을 때마다 감시 시간(설정, 보통 30초)을 다시 재고, 1이 그대로 남아 시간이 지나면 경고 기록만 남긴다. 간격이 1초인 MAP이면 `hold` 노드를 0.3~0.5초로 줄인다.
+소켓·HSMS의 링크 테스트는 다른 프로토콜이라 이 에뮬레이터와 관계없다.
+
+**코드로 정해지지 않은 것**(예제는 아래처럼 정했다):
+
+- 실제 항목 이름과 글자 길이는 클라이언트 MAP에 있다. 코드가 정한 길이는 TERMINAL_WORD·OPERATOR_CALL_WORD의 38자뿐이다.
+- 바랄 EES 모드를 쓰는 블록: 예제 이름은 `EES_MODE_CIM`이다. 실제 이름으로 MAP과 `ees-mode-change`의 복사 노드를 바꾼다.
+- EES_MODE_CHG_REQUEST의 답: 클라이언트는 0과 2를 모두 답으로 받는다(2면 EES_MODE가 바랄 모드인지 보고 아니면 실패를 띄운다). 예제는 0을 바꿈, 2를 거절로 쓴다.
+- CHECK_RECIPE_WRITE의 답은 1이 아닌 값이면 되고, CHECK_RECIPE_WRITE_APC는 0만 받는다. 예제는 둘 다 0이다.
+- 패널 크기·두께를 어느 장치에 묻는지와 값의 단위는 클라이언트 설정에 있다. 예제의 OK 기준(0보다 큼)은 가짜다. REQUEST_THICKNESS는 0도 OK로 본다.
+- DV_INFO_LIST의 순서와 DV ID, 자재 값의 뜻(MATERIAL_TYPE 1 내구재·2 소모재, STATE 1 장착·2 해제, RESULT_CODE 0 OK·1 NG·2 시간 초과)은 클라이언트 설정과 상수에서 읽은 것이다.
+- 언로더 작업 완료는 마지막 플레이스와 UD_CARR_COMP_EVENT 양쪽에서 보고된다. 어느 쪽을 쓰는지는 설비에 따라 다르다.
+- 클라이언트는 설비의 일시 정지·재개 요청(EQP_CMD 5, 6)을 모두 작업 재개로 보고한다. 다른 종류는 기록만 남기고 0으로 내리지 않는다.
+- 언로더 REQUEST_PORT_STATE: 클라이언트가 3을 쓰지만 설비 답을 받는 처리가 없다. 예제는 답하지 않는다.
+- RFID_IP 3(캐리어 ID 수동 입력 창)과 0(설비가 내릴 때의 창)을 설비가 언제 쓰는지, CARRIER_CONFIRM_CHECK를 누가 1로 쓰는지는 찾지 못했다.
+- 특정 설비에만 있는 것은 넣지 않았다: 매거진 배출(M_UNLOAD_REQUEST), 트레이 완료(UD_TRAY_COMP_EVENT), 챔버 스텝(REPORT_STEP_START·END), 지그 사용 확인(REPORT_MATERIAL_EVENT), 투입 모드 바꾸기(INPUT_MODE_CHG_REQUEST), 하위 설비 레시피 확인, 자재 잔량(MATERIAL_LEVEL). 필요하면 위와 같은 모양으로 만든다.
 
 ## MAP 형식
 

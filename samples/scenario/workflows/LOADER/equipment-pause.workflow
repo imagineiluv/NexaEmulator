@@ -3,7 +3,7 @@
   "metadata": {
     "id": "equipment-pause",
     "name": "수동: 설비가 일시 정지 요청(EQP_CMD 5)",
-    "description": "설비 쪽에서 일시 정지를 요청한다(EQP_CMD_TYPE 5, EQP_CMD_REQUEST 1).\n진행 중인 작업이 있으면 클라이언트가 처리하고 EQP_CMD_REQUEST를 0으로 내린다.\n10초 안에 내려오지 않으면(작업이 없거나 조건이 맞지 않음) 설비가 직접 0으로 내린다. 재개는 type 노드 값을 6으로 바꾼다.",
+    "description": "설비 쪽에서 일시 정지를 요청한다(EQP_CMD_TYPE 5, EQP_CMD_REQUEST 1).\n진행 중인 작업이 있으면 클라이언트가 처리하고 EQP_CMD_REQUEST를 0으로 내린다.\n10초 안에 내려오지 않으면(작업이 없거나 조건이 맞지 않음) 설비가 직접 0으로 내린다. 재개는 \"설비가 재개 요청\"을 실행한다.",
     "extensions": {
       "nexa.plcemu": {
         "trigger": {

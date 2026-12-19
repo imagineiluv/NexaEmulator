@@ -34,6 +34,49 @@
     <!-- 터미널 메시지 -->
     <Block Name="TERMINAL_WORD_BLOCK" DeviceCode="D" HeadDevice="1178" Points="20"><Item Name="TERMINAL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 글 -->
     <Block Name="TERMINAL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1198" Points="1"><Item Name="TERMINAL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(확인) -->
+    <!-- 로트 시작·끝 보고(설비가 먼저 낸다. 0을 쓰면 다시 보고되므로 값을 늘리기만 한다) -->
+    <Block Name="START_LOT_ID_BLOCK" DeviceCode="D" HeadDevice="1199" Points="10"><Item Name="START_LOT_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 설비→클라이언트 시작한 로트(LOT_NO 복사) -->
+    <Block Name="REPORT_LOT_START_BLOCK" DeviceCode="D" HeadDevice="1209" Points="1"><Item Name="REPORT_LOT_START" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 로트 시작 신호(바뀔 때마다) -->
+    <Block Name="END_LOT_ID_BLOCK" DeviceCode="D" HeadDevice="1210" Points="10"><Item Name="END_LOT_ID" Offset="0" Points="10" Representation="A" /></Block> <!-- 설비→클라이언트 끝난 로트 -->
+    <Block Name="REPORT_LOT_END_BLOCK" DeviceCode="D" HeadDevice="1220" Points="1"><Item Name="REPORT_LOT_END" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 로트 끝 신호(바뀔 때마다) -->
+    <!-- 존(구역) 시작·끝. 번호는 01~30(밑줄 없이) -->
+    <Block Name="ZONE_START_PANEL_ID01_BLOCK" DeviceCode="D" HeadDevice="1221" Points="20"><Item Name="ZONE_START_PANEL_ID01" Offset="0" Points="20" Representation="A" /></Block> <!-- 설비→클라이언트 -->
+    <Block Name="REPORT_ZONE_START01_BLOCK" DeviceCode="D" HeadDevice="1241" Points="1"><Item Name="REPORT_ZONE_START01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 존 시작 신호(0은 무시) -->
+    <Block Name="ZONE_PANEL_EXIST01_BLOCK" DeviceCode="D" HeadDevice="1242" Points="1"><Item Name="ZONE_PANEL_EXIST01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 패널 있음, 0 없음(기록만) -->
+    <Block Name="ZONE_END_PANEL_ID01_BLOCK" DeviceCode="D" HeadDevice="1243" Points="20"><Item Name="ZONE_END_PANEL_ID01" Offset="0" Points="20" Representation="A" /></Block> <!-- 설비→클라이언트 -->
+    <Block Name="REPORT_ZONE_END01_BLOCK" DeviceCode="D" HeadDevice="1263" Points="1"><Item Name="REPORT_ZONE_END01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 존 끝 신호(0은 무시) -->
+    <!-- DV 데이터(0을 쓰면 다시 보고된다. EES_MODE가 0이면 클라이언트가 무시) -->
+    <Block Name="DV_INFO_LIST_BLOCK" DeviceCode="D" HeadDevice="1264" Points="40"><Item Name="DV_INFO_LIST" Offset="0" Points="40" Representation="A" /></Block> <!-- 설비→클라이언트 DV 값을 쉼표로 이은 것. 순서는 클라이언트 설정을 따른다 -->
+    <Block Name="REPORT_PANEL_DV_DATA_01_BLOCK" DeviceCode="D" HeadDevice="1304" Points="1"><Item Name="REPORT_PANEL_DV_DATA_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 패널 DV 보고 신호 -->
+    <Block Name="REPORT_LOT_DV_DATA_BLOCK" DeviceCode="D" HeadDevice="1305" Points="1"><Item Name="REPORT_LOT_DV_DATA" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 로트 DV 보고 신호 -->
+    <!-- 자재 장착·해제 -->
+    <Block Name="MATERIAL_ID_01_BLOCK" DeviceCode="D" HeadDevice="1306" Points="10"><Item Name="MATERIAL_ID_01" Offset="0" Points="10" Representation="A" /></Block> <!-- 설비→클라이언트 -->
+    <Block Name="MATERIAL_TYPE_01_BLOCK" DeviceCode="D" HeadDevice="1316" Points="1"><Item Name="MATERIAL_TYPE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 내구재, 2 소모재 -->
+    <Block Name="MATERIAL_POSITION_01_BLOCK" DeviceCode="D" HeadDevice="1317" Points="1"><Item Name="MATERIAL_POSITION_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 위치(1~5) -->
+    <Block Name="MATERIAL_PRODUCT_QTY_01_BLOCK" DeviceCode="D" HeadDevice="1318" Points="1"><Item Name="MATERIAL_PRODUCT_QTY_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 -->
+    <Block Name="MATERIAL_STATE_01_BLOCK" DeviceCode="D" HeadDevice="1319" Points="1"><Item Name="MATERIAL_STATE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 장착(KIT), 2 해제(DEKIT). 0은 무시 -->
+    <Block Name="MATERIAL_RESULT_CODE_01_BLOCK" DeviceCode="D" HeadDevice="1320" Points="1"><Item Name="MATERIAL_RESULT_CODE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 0 OK, 1 NG, 2 시간 초과 -->
+    <Block Name="RESULT_MATERIAL_EVENT_01_BLOCK" DeviceCode="D" HeadDevice="1321" Points="1"><Item Name="RESULT_MATERIAL_EVENT_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 결과를 쓸 때마다 1씩 늘린다 -->
+    <!-- APC 레시피(호스트가 레시피를 내려 준다) -->
+    <Block Name="APC_BUTTON_STATE_BLOCK" DeviceCode="D" HeadDevice="1322" Points="1"><Item Name="APC_BUTTON_STATE" Offset="0" Points="1" Representation="I" /></Block> <!-- 설비→클라이언트 1 APC 켬. 1이 아니면 클라이언트가 바로 거절한다 -->
+    <Block Name="APC_INFO_LIST_BLOCK" DeviceCode="D" HeadDevice="1323" Points="40"><Item Name="APC_INFO_LIST" Offset="0" Points="40" Representation="A" /></Block> <!-- 클라이언트→설비 APC 값 목록 -->
+    <Block Name="CHECK_RECIPE_WRITE_APC_BLOCK" DeviceCode="D" HeadDevice="1363" Points="1"><Item Name="CHECK_RECIPE_WRITE_APC" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(받음) -->
+    <Block Name="RESULT_LOT_VALIDATION_APC_BLOCK" DeviceCode="D" HeadDevice="1364" Points="1"><Item Name="RESULT_LOT_VALIDATION_APC" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1 OK, 2 NG -->
+    <!-- 작업 시작 전 확인: 패널 크기·두께(어느 장치에 묻는지는 클라이언트 설정) -->
+    <Block Name="PANEL_SIZE_X_BLOCK" DeviceCode="D" HeadDevice="1365" Points="1"><Item Name="PANEL_SIZE_X" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="PANEL_SIZE_Y_BLOCK" DeviceCode="D" HeadDevice="1366" Points="1"><Item Name="PANEL_SIZE_Y" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="REQUEST_PANELSIZE_BLOCK" DeviceCode="D" HeadDevice="1367" Points="1"><Item Name="REQUEST_PANELSIZE" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1 OK, 2 NG -->
+    <Block Name="THICKNESS_RESERVE_01_BLOCK" DeviceCode="D" HeadDevice="1368" Points="1"><Item Name="THICKNESS_RESERVE_01" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 두께 -->
+    <Block Name="REQUEST_THICKNESS_BLOCK" DeviceCode="D" HeadDevice="1369" Points="1"><Item Name="REQUEST_THICKNESS" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1 OK(0도 OK로 본다), 2 NG -->
+    <Block Name="PRODTHICK_LOADER_BLOCK" DeviceCode="D" HeadDevice="1370" Points="1"><Item Name="PRODTHICK_LOADER" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="PRODTHICK_UNLOADER_BLOCK" DeviceCode="D" HeadDevice="1371" Points="1"><Item Name="PRODTHICK_UNLOADER" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 -->
+    <Block Name="REQUEST_PRODTHICK_BLOCK" DeviceCode="D" HeadDevice="1372" Points="1"><Item Name="REQUEST_PRODTHICK" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 3 / 설비 1 OK, 2 NG -->
+    <!-- 작업자 호출 -->
+    <Block Name="OPERATOR_CALL_WORD_BLOCK" DeviceCode="D" HeadDevice="1373" Points="20"><Item Name="OPERATOR_CALL_WORD" Offset="0" Points="20" Representation="A" /></Block> <!-- 클라이언트→설비 호출 글(38자까지) -->
+    <Block Name="OPERATOR_CALL_EVENT_BLOCK" DeviceCode="D" HeadDevice="1393" Points="1"><Item Name="OPERATOR_CALL_EVENT" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 n / 설비 0(작업자 확인) -->
+    <!-- EES 모드 바꾸기 요청 -->
+    <Block Name="EES_MODE_CIM_BLOCK" DeviceCode="D" HeadDevice="1394" Points="1"><Item Name="EES_MODE_CIM" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트→설비 바랄 모드(0, 1, 2). 실제 블록 이름은 클라이언트 MAP을 따른다 -->
+    <Block Name="EES_MODE_CHG_REQUEST_BLOCK" DeviceCode="D" HeadDevice="1395" Points="1"><Item Name="EES_MODE_CHG_REQUEST" Offset="0" Points="1" Representation="I" /></Block> <!-- 클라이언트 1 / 설비 0(바꿈) 또는 2(거절). 설비는 EES_MODE를 먼저 바꾼다 -->
   </BlockMap>
   <DataGathering>
     <Scan />
