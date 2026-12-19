@@ -175,6 +175,11 @@
           <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" />
         </MenuItem.Icon>
       </MenuItem>
+      <MenuItem Header="{Binding PauseMenuText}" Click="OnTogglePauseWorkflowMenu" IsEnabled="{Binding CanPause}">
+        <MenuItem.Icon>
+          <TextBlock Style="{StaticResource Nx.Icon}" Text="{Binding PauseGlyph}" />
+        </MenuItem.Icon>
+      </MenuItem>
       <MenuItem Header="삭제…" Click="OnDeleteWorkflowMenu" Foreground="{DynamicResource Nx.Danger}" InputGestureText="Del">
         <MenuItem.Icon>
           <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" />
@@ -400,6 +405,13 @@
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74E;" />
                       <TextBlock Text="저장" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="PauseWorkflowButton" Click="OnTogglePauseWorkflow" Margin="8,0,0,0" AutomationProperties.Name="워크플로우 정지"
+                          ToolTip="돌고 있는 실행을 멈추고 자동 실행(트리거)도 멈춘다">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="PauseWorkflowIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE71A;" />
+                      <TextBlock x:Name="PauseWorkflowText" Text="정지" />
                     </StackPanel>
                   </Button>
                   <Button x:Name="RunButton" Style="{StaticResource Nx.PrimaryButton}" Click="OnRunWorkflow" Margin="8,0,0,0" Padding="16,6"

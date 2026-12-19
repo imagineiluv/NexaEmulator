@@ -136,12 +136,14 @@ namespace NexaEmulator.Desktop.ViewModels
     public sealed class WorkflowRow : ObservableObject
     {
         private WorkflowVisual _visual;
-        private string _badge = string.Empty;
+        private string _run = string.Empty;
         private string _last = string.Empty;
+        private bool _paused;
 
         public WorkflowRow(WorkflowEntry entry)
         {
             Entry = entry;
+            _paused = entry.IsPaused;
             if (!entry.IsRunnable)
             {
                 _visual = WorkflowVisual.Error;
@@ -176,31 +178,54 @@ namespace NexaEmulator.Desktop.ViewModels
             private set => Set(ref _visual, value);
         }
 
-        public string Badge
+        /// <summary>실행 중이면 실행 번호(와 예약), 아니면 정지했을 때 "정지됨".</summary>
+        public string Badge => _run.Length > 0 ? _run : _paused ? "정지됨" : string.Empty;
+
+        public bool HasBadge => Badge.Length > 0;
+
+        /// <summary>자동 실행을 멈췄다(엔진의 <see cref="WorkflowEntry.IsPaused"/>).</summary>
+        public bool IsPaused
         {
-            get => _badge;
-            private set
+            get => _paused;
+            set
             {
-                if (Set(ref _badge, value)) Raise(nameof(HasBadge));
+                if (!Set(ref _paused, value)) return;
+                Raise(nameof(Badge));
+                Raise(nameof(HasBadge));
+                Raise(nameof(PauseMenuText));
+                Raise(nameof(PauseGlyph));
             }
         }
 
-        public bool HasBadge => _badge.Length > 0;
+        /// <summary>정지·재개 메뉴. 읽지 못한 워크플로우는 돌지 않으므로 끈다.</summary>
+        public bool CanPause => Entry.IsRunnable;
+
+        public string PauseMenuText => _paused ? "재개" : "정지";
+
+        public string PauseGlyph => _paused ? IconGlyphs.Play : IconGlyphs.Stop;
+
+        private void SetRun(string run)
+        {
+            if (_run == run) return;
+            _run = run;
+            Raise(nameof(Badge));
+            Raise(nameof(HasBadge));
+        }
 
         public void Started(int runId)
         {
-            Badge = "실행 중 #" + runId;
+            SetRun("실행 중 #" + runId);
             Visual = WorkflowVisual.Running;
         }
 
         public void Queued()
         {
-            if (!_badge.Contains("예약")) Badge = (_badge.Length == 0 ? string.Empty : _badge + " · ") + "예약 1";
+            if (!_run.Contains("예약")) SetRun((_run.Length == 0 ? string.Empty : _run + " · ") + "예약 1");
         }
 
         public void Finished(bool succeeded, DateTimeOffset at, string status)
         {
-            Badge = string.Empty;
+            SetRun(string.Empty);
             Visual = succeeded ? WorkflowVisual.Succeeded : WorkflowVisual.Failed;
             _last = at.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : " " + status);
             Raise(nameof(Subtitle));
@@ -513,6 +538,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public const string Power = "";
         public const string Play = "";
         public const string Pause = "";
+        public const string Stop = "";
         public const string Clock = "";
         public const string Success = "";
         public const string Error = "";

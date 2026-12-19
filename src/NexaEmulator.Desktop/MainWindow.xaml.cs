@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
@@ -357,6 +358,7 @@ namespace NexaEmulator.Desktop
                 dotKey = device.IsListening ? "Nx.Success" : "Nx.Warning";
                 var endpoint = device.LocalEndPoint;
                 var running = runtime.Engine?.Workflows.Count(w => w.IsRunning) ?? 0;
+                UpdateWorkflowPauseButton();
                 DeviceSummaryText.Text = runtime.Name + (device.IsListening ? " 받는 중" : " 끊음") +
                                          (endpoint is null ? string.Empty : " (" + endpoint.Address + ":" + endpoint.Port + ")") +
                                          " · 클라이언트 연결 " + device.ConnectedClientCount + " · 실행 중 워크플로우 " + running;
@@ -572,6 +574,7 @@ namespace NexaEmulator.Desktop
                 foreach (var element in new UIElement[] { WorkflowNameBox, DeleteWorkflowButton, CheckButton, SaveButton, RunButton, InspectorPanel, CanvasToolbar })
                     element.IsEnabled = open;
                 CanvasToolbar.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                UpdateWorkflowPauseButton();
                 EmptyEditorText.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
                 FlowCanvas.Model = model;
                 WorkflowNameBox.Text = model?.Name ?? string.Empty;
@@ -681,6 +684,60 @@ namespace NexaEmulator.Desktop
             if (entry is null) return;
             var summary = await engine.RunAsync(entry, "수동 실행");
             if (summary != null) SetStatus(entry.Name + " 실행 #" + summary.RunId + ": " + summary.Status + (summary.Fault is null ? string.Empty : " — " + summary.Fault));
+        }
+
+        // ── 정지·재개
+
+        private WorkflowEntry? EditingEntry =>
+            _editingPath is null ? null : _device?.Engine?.Workflows.FirstOrDefault(w => PathEquals(w.FilePath, _editingPath));
+
+        /// <summary>
+        /// 머리의 정지·재개 단추. 정지했으면 "재개", 아니면 "정지"다. 정지는 돌고 있거나 자동 트리거(시작·쓰기·간격)가 있을 때만 켠다
+        /// (수동 실행 워크플로우는 돌고 있을 때만 멈출 것이 있다).
+        /// </summary>
+        private void UpdateWorkflowPauseButton()
+        {
+            var entry = EditingEntry;
+            var paused = entry?.IsPaused == true;
+            PauseWorkflowIcon.Text = paused ? IconGlyphs.Play : IconGlyphs.Stop;
+            PauseWorkflowText.Text = paused ? "재개" : "정지";
+            AutomationProperties.SetName(PauseWorkflowButton, paused ? "워크플로우 재개" : "워크플로우 정지");
+            PauseWorkflowButton.ToolTip = paused
+                ? "자동 실행(트리거)을 다시 켠다"
+                : "돌고 있는 실행을 멈추고 자동 실행(트리거)도 멈춘다";
+            PauseWorkflowButton.IsEnabled = entry != null && entry.IsRunnable &&
+                                            (paused || entry.IsRunning || entry.HasPendingRun || entry.Trigger.Kind != TriggerKind.Manual);
+        }
+
+        private void OnTogglePauseWorkflow(object sender, RoutedEventArgs e)
+        {
+            if (_editingPath != null) TogglePause(_editingPath);
+        }
+
+        private void OnTogglePauseWorkflowMenu(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is WorkflowRow row) TogglePause(row.Entry.FilePath);
+        }
+
+        private void TogglePause(string path)
+        {
+            var engine = _device?.Engine;
+            var entry = engine?.Workflows.FirstOrDefault(w => PathEquals(w.FilePath, path));
+            if (engine is null || entry is null || !entry.IsRunnable) return;
+            if (entry.IsPaused)
+            {
+                engine.Resume(path);
+                SetStatus("재개했다: " + entry.Name + " — 자동 실행을 다시 켰다.");
+            }
+            else
+            {
+                engine.Pause(path);
+                SetStatus("정지했다: " + entry.Name + " — 자동 실행을 멈췄다. 재개하면 다시 켠다.");
+            }
+
+            var row = _workflowRows.FirstOrDefault(r => PathEquals(r.Entry.FilePath, path));
+            if (row != null) row.IsPaused = entry.IsPaused;
+            UpdateWorkflowPauseButton();
         }
 
         private void OnLayout(object sender, RoutedEventArgs e)
@@ -1038,7 +1095,12 @@ namespace NexaEmulator.Desktop
                 case RunEventKind.Notice when e.Status == "예약":
                     row.Queued();
                     break;
+                case RunEventKind.Notice when e.Status == "정지" || e.Status == "재개":
+                    row.IsPaused = e.Status == "정지";
+                    break;
             }
+
+            UpdateWorkflowPauseButton();
         }
 
         private void UpdateCanvas(RunEvent e)

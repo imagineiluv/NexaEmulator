@@ -361,6 +361,96 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Pausing_cancels_the_run_and_stops_automatic_triggers_until_resumed()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            await device.StartAsync();
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var tick = new WorkflowModel("tick", "간격") { Trigger = new TriggerSpec { Kind = TriggerKind.Interval, IntervalMs = 60 } };
+                tick.AddNode(EmulatorNodeTypes.Find("log")!, 0, 0).Properties["message"] = JsonValues.String("tick");
+                tick.Save(Path.Combine(folder, "tick.workflow"));
+
+                var slow = new WorkflowModel("slow", "느린 응답")
+                {
+                    Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = "EQ01_STATUS", Item = "MODE", Op = "eq", Value = "7", AnySource = true, QueueWhileRunning = true },
+                };
+                var delay = slow.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
+                delay.SetText(delay.Type!.Properties[0], "5000");
+                var slowPath = Path.Combine(folder, "slow.workflow");
+                slow.Save(slowPath);
+
+                using var engine = new WorkflowEngine(device, folder);
+                var events = new List<RunEvent>();
+                engine.Progress += (s, e) => { lock (events) events.Add(e); };
+                engine.Reload();
+                engine.Start();
+                int Started(string id) { lock (events) return events.Count(e => e.Kind == RunEventKind.RunStarted && e.WorkflowId == id); }
+
+                // 쓰기 트리거로 돌고 있는 실행과 기억해 둔 다음 실행을 정지한다.
+                device.WriteItem("EQ01_STATUS", "MODE", "7");
+                var entry = engine.Workflows.Single(w => w.Id == "slow");
+                await TestSupport.EventuallyAsync(() => entry.IsRunning, "실행 중");
+                device.WriteItem("EQ01_STATUS", "MODE", "0");
+                device.WriteItem("EQ01_STATUS", "MODE", "7");
+                await TestSupport.EventuallyAsync(() => entry.HasPendingRun, "다음 실행을 기억한다");
+
+                engine.Pause(Path.Combine(folder, ".", "slow.workflow"));
+                Assert.True(entry.IsPaused);
+                await TestSupport.EventuallyAsync(() => !entry.IsRunning, "실행이 멈춘다");
+                await Task.Delay(200);
+                Assert.Equal(1, Started("slow"));
+                lock (events)
+                {
+                    Assert.Contains(events, e => e.Kind == RunEventKind.RunFinished && e.WorkflowId == "slow" && e.Message == "정지했다.");
+                    Assert.Contains(events, e => e.Kind == RunEventKind.Notice && e.WorkflowId == "slow" && e.Status == "정지");
+                }
+
+                // 정지한 동안에는 트리거가 와도 돌지 않는다. 다시 읽어도 정지는 남는다.
+                device.WriteItem("EQ01_STATUS", "MODE", "0");
+                device.WriteItem("EQ01_STATUS", "MODE", "7");
+                engine.Reload();
+                entry = engine.Workflows.Single(w => w.Id == "slow");
+                Assert.True(entry.IsPaused);
+                device.WriteItem("EQ01_STATUS", "MODE", "0");
+                device.WriteItem("EQ01_STATUS", "MODE", "7");
+                await Task.Delay(200);
+                Assert.Equal(1, Started("slow"));
+                Assert.False(engine.Workflows.Single(w => w.Id == "tick").IsPaused); // 다른 워크플로우는 그대로
+
+                // 간격 트리거도 정지하면 멈추고, 화면 실행은 된다.
+                var tickPath = Path.Combine(folder, "tick.workflow");
+                await TestSupport.EventuallyAsync(() => Started("tick") > 0, "간격 실행");
+                engine.Pause(tickPath);
+                await Task.Delay(150);
+                var ticks = Started("tick");
+                await Task.Delay(300);
+                Assert.Equal(ticks, Started("tick"));
+                var manual = await engine.RunAsync(engine.Workflows.Single(w => w.Id == "tick"), "수동 실행");
+                Assert.Equal(WorkflowRunStatus.Succeeded, manual!.Status);
+                Assert.Equal(ticks + 1, Started("tick"));
+
+                // 재개하면 다시 돈다. 정지한 동안 온 트리거는 실행하지 않는다.
+                engine.Resume(tickPath);
+                engine.Resume(slowPath);
+                Assert.False(entry.IsPaused);
+                await TestSupport.EventuallyAsync(() => Started("tick") > ticks + 1, "간격 실행이 다시 돈다");
+                await Task.Delay(100);
+                Assert.Equal(1, Started("slow"));
+                device.WriteItem("EQ01_STATUS", "MODE", "0");
+                device.WriteItem("EQ01_STATUS", "MODE", "7");
+                await TestSupport.EventuallyAsync(() => Started("slow") == 2, "쓰기 트리거가 다시 돈다");
+                lock (events) Assert.Contains(events, e => e.Kind == RunEventKind.Notice && e.Status == "재개");
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
         public async Task Deleting_fails_without_changing_anything_when_the_file_cannot_be_removed()
         {
             var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
