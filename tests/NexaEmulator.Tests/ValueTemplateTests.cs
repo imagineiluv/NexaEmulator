@@ -7,6 +7,7 @@ using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaFramework.Workflow.Runtime;
+using NexaLogic.Plc.Simulator;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -23,12 +24,26 @@ namespace NexaEmulator.Tests
             ["ONE"] = "7",
             ["EQ-01.QTY"] = "3",
             ["EQ-01"] = "9",
+            ["BLK.STEP"] = "10",
+            ["BLK.STEP-1"] = "5",
+            ["U16.N"] = "65535",
+            ["S16.N"] = "32767",
+        };
+
+        private static readonly Dictionary<string, ValueTemplate.WrapRange> Ranges = new Dictionary<string, ValueTemplate.WrapRange>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["REQ.SEQ"] = new ValueTemplate.WrapRange(0, 65536),
+            ["U16.N"] = new ValueTemplate.WrapRange(0, 65536),
+            ["S16.N"] = new ValueTemplate.WrapRange(-32768, 65536),
         };
 
         private static string Expand(string text) => ValueTemplate.Expand(
             text,
-            tag => Values.Keys.Any(k => k.Split('.')[0].Equals(tag, StringComparison.OrdinalIgnoreCase)),
-            (tag, item) => Values[item is null ? tag : tag + "." + item]);
+            (tag, item) => item is null
+                ? Values.Keys.Any(k => k.Split('.')[0].Equals(tag, StringComparison.OrdinalIgnoreCase))
+                : Values.ContainsKey(tag + "." + item),
+            (tag, item) => Values[item is null ? tag : tag + "." + item],
+            (tag, item) => Ranges.TryGetValue(item is null ? tag : tag + "." + item, out var range) ? range : null);
 
         [Theory]
         [InlineData("LOT-0009", "LOT-0009")]
@@ -42,7 +57,16 @@ namespace NexaEmulator.Tests
         [InlineData("{{REQ.SEQ}} = {REQ.SEQ}", "{REQ.SEQ} = 41")]
         [InlineData("}}{{", "}{")]
         [InlineData("{EQ-01.QTY+1}", "4")]   // 가운데 "-01."은 이름이다
-        [InlineData("{EQ-01}", "9")]         // "EQ" 태그가 없으니 끝의 -01도 이름이다
+        [InlineData("{EQ-01}", "9")]         // 이름 전체로 된 태그 EQ-01이 있다
+        [InlineData("{BLK.STEP-1}", "5")]    // 항목 STEP-1이 있으면 그것을 읽는다
+        [InlineData("{BLK.STEP - 1}", "9")]  // 띄우면 늘 빼기다
+        [InlineData("{BLK.STEP-2}", "8")]    // 항목 STEP-2는 없으니 빼기다
+        [InlineData("{U16.N+1%}", "0")]      // 1워드 부호 없음: 65535+1은 0으로 돈다
+        [InlineData("{U16.N+2 %}", "1")]
+        [InlineData("{S16.N+1%}", "-32768")] // 1워드 부호 있음
+        [InlineData("{REQ.SEQ+1%}", "42")]   // 넘지 않으면 그대로
+        [InlineData("{REQ.SEQ-42%}", "65535")]
+        [InlineData("{U16.N+1}", "65536")]   // %가 없으면 돌리지 않는다(쓰기에서 범위 오류)
         public void Placeholders_are_replaced_with_current_values(string template, string expected)
         {
             Assert.Equal(expected, Expand(template));
@@ -54,6 +78,7 @@ namespace NexaEmulator.Tests
         [InlineData("{}")]
         [InlineData("{.SEQ}")]
         [InlineData("{REQ.LOT_ID+1}")] // 글자에 더하기
+        [InlineData("{REQ.TEMP+1%}")]  // 범위를 모르는 항목은 돌릴 수 없다
         public void Bad_templates_fail_with_a_message(string template)
         {
             var error = Assert.Throws<FormatException>(() => Expand(template));
@@ -73,6 +98,42 @@ namespace NexaEmulator.Tests
             Assert.Contains("항목 'NOPE'가 없다", problems[1]);
             Assert.Contains("항목이 3개라", problems[2]);
             Assert.Contains("닫는 '}'가 없다", Assert.Single(ValueTemplate.Check("노드 a 값", "{EQ01_STATUS.MODE", catalog)));
+        }
+
+        [Fact]
+        public async Task Wrap_follows_the_width_and_scale_of_the_item_that_was_read()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC");
+            await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", "65535");
+            device.WriteItem("EQ01_PROCESS_DATA", "COUNT", "4294967295");
+            device.WriteItem("EQ01_PROCESS_DATA", "PRESSURE", "6553.5");
+
+            Assert.Equal("0", ValueTemplate.Expand("{EQ01_LOT_START_REQ.QTY+1%}", device));
+            Assert.Equal("65536", ValueTemplate.Expand("{EQ01_LOT_START_REQ.QTY+1}", device));
+            Assert.Equal("0", ValueTemplate.Expand("{EQ01_PROCESS_DATA.COUNT+1%}", device));       // 2워드
+            Assert.Equal("0.0", ValueTemplate.Expand("{EQ01_PROCESS_DATA.PRESSURE+0.1%}", device)); // Multiplier 0.1
+            Assert.Throws<FormatException>(() => ValueTemplate.Expand("{EQ01_LOT_START_REQ.LOT_ID+1%}", device));
+
+            // 돌린 값은 그 항목에 그대로 쓸 수 있다.
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", ValueTemplate.Expand("{EQ01_LOT_START_REQ.QTY+1%}", device));
+            Assert.Equal("0", device.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+
+            Assert.Contains("돌릴(%) 수 없다", Assert.Single(ValueTemplate.Check("노드 a 값", "{EQ01_LOT_START_REQ.LOT_ID+1%} {EQ01_LOT_START_REQ.QTY+1%}", catalog)));
+        }
+
+        [Fact]
+        public void Range_comes_from_representation_and_points()
+        {
+            ValueTemplate.WrapRange Range(McDevice device, PlcItem item) => ValueTemplate.RangeOf(new PlcBlock("BLK", device, 0, 4, new[] { item }), item)!;
+
+            var signed = Range(McDevice.D, new PlcItem("S", 0, -1, 1, ItemRepresentation.SI));
+            Assert.Equal((-32768m, 65536m), (signed.Min, signed.Size));
+            var nibble = Range(McDevice.W, new PlcItem("N", 0, 4, 4, ItemRepresentation.SI)); // 워드 비트 4개: 부호 없이 0~15
+            Assert.Equal((0m, 16m), (nibble.Min, nibble.Size));
+            var bits = Range(McDevice.B, new PlcItem("BITS", 0, -1, 16, ItemRepresentation.SI)); // 비트 장치 16점 = 한 워드
+            Assert.Equal((-32768m, 65536m), (bits.Min, bits.Size));
+            Assert.Null(ValueTemplate.RangeOf(new PlcBlock("BLK", McDevice.D, 0, 2, Array.Empty<PlcItem>()), new PlcItem("H", 0, -1, 2, ItemRepresentation.H)));
         }
 
         /// <summary>요청 블록의 값을 응답에 돌려준다(쓰기 트리거 + 자리표시).</summary>

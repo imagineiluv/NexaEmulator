@@ -91,7 +91,7 @@ namespace NexaEmulator.Workflows
         public static IReadOnlyList<NodeTypeInfo> All { get; } = new[]
         {
             new NodeTypeInfo("plc.write", "값 쓰기", "항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 항목 순서대로 쓴다. 값을 비우면 빈 글자를 쓴다(글자 항목 지우기). " +
-                "값에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다(중괄호 글자는 {{ }}).",
+                "값에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다. {태그.항목+1%}는 항목 폭을 넘으면 돌아간다(65535+1은 0). 중괄호 글자는 {{ }}.",
                 typeof(PlcWriteNode), new[] { "out" },
                 new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Text, false),
                     new NodePropertyInfo("value", "값(비우면 빈 글자, {태그.항목}은 그 값)", NodePropertyKind.Text, false) }),

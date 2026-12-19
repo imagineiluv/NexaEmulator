@@ -65,7 +65,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "REPORT_PANEL_DV_DATA_01_BLOCK",
-          "value": "{REPORT_PANEL_DV_DATA_01_BLOCK+1}"
+          "value": "{REPORT_PANEL_DV_DATA_01_BLOCK+1%}"
         },
         "ports": [
           {
@@ -102,7 +102,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "REPORT_LOT_DV_DATA_BLOCK",
-          "value": "{REPORT_LOT_DV_DATA_BLOCK+1}"
+          "value": "{REPORT_LOT_DV_DATA_BLOCK+1%}"
         },
         "ports": [
           {

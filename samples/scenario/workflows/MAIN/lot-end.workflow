@@ -40,7 +40,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "REPORT_LOT_END_BLOCK",
-          "value": "{REPORT_LOT_END_BLOCK+1}"
+          "value": "{REPORT_LOT_END_BLOCK+1%}"
         },
         "ports": [
           {

@@ -14,14 +14,17 @@ namespace NexaEmulator.Workflows
     /// <list type="bullet">
     /// <item><c>{태그.항목}</c>: 그 항목의 지금 값. <c>{태그}</c>는 항목이 하나뿐인 블록.</item>
     /// <item><c>{태그.항목+1}</c>, <c>{태그.항목-2}</c>: 값에 수를 더하거나 뺀다(값이 수여야 한다).</item>
+    /// <item><c>{태그.항목+1%}</c>: 더한 값이 읽은 항목의 폭(I·SI, 워드·비트 수)을 넘으면 돌아간다. 1워드 I는 65535+1이 0, SI는 32767+1이 -32768.</item>
     /// <item><c>{{</c>, <c>}}</c>: 중괄호 글자 자체.</item>
     /// </list>
+    /// 끝의 "-숫자"는 이름일 수도 있다. 그 이름 전체로 된 항목·태그가 있으면 그것을 읽고(<c>{BLK.STEP-1}</c>은 항목 STEP-1),
+    /// 없으면 더하기로 읽는다. 늘 빼기로 읽게 하려면 <c>{BLK.STEP - 1}</c>처럼 띄운다.
     /// 예: 응답 LOT_ID에 <c>{EQ01_LOT_START_REQ.LOT_ID}</c>, 순번에 <c>{EQ01_LOT_START_REQ.SEQ+1}</c>.
     /// </summary>
     public static class ValueTemplate
     {
-        // 끝의 +수·-수만 더하기로 읽는다. "EQ-01.QTY+1"은 EQ-01.QTY와 +1이다(가운데 "-01."은 끝이 아니라 이름이다).
-        private static readonly Regex OffsetPattern = new Regex(@"^(?<ref>.+?)\s*(?<sign>[+-])\s*(?<num>\d+(?:\.\d+)?)$", RegexOptions.CultureInvariant);
+        // 끝의 +수·-수(와 돌아가기 %)만 더하기로 읽는다. "EQ-01.QTY+1"은 EQ-01.QTY와 +1이다(가운데 "-01."은 끝이 아니라 이름이다).
+        private static readonly Regex OffsetPattern = new Regex(@"^(?<ref>.+?)\s*(?<sign>[+-])\s*(?<num>\d+(?:\.\d+)?)\s*(?<wrap>%)?$", RegexOptions.CultureInvariant);
 
         /// <summary>자리표시나 중괄호 이스케이프가 있는지(없으면 글을 그대로 쓴다).</summary>
         public static bool HasBraces(string? text) => text != null && text.IndexOfAny(new[] { '{', '}' }) >= 0;
@@ -78,14 +81,26 @@ namespace NexaEmulator.Workflows
         public static string Expand(string text, PlcDevice device)
         {
             if (device is null) throw new ArgumentNullException(nameof(device));
-            return Expand(text, tag => device.Catalog.FindBlock(tag) != null, (tag, item) => device.ReadItem(tag, item));
+            var catalog = device.Catalog;
+            return Expand(text, (tag, item) => Has(catalog, tag, item), (tag, item) => device.ReadItem(tag, item), (tag, item) => RangeOf(catalog, tag, item));
         }
 
         /// <param name="hasTag">그 이름의 태그(블록)가 있는지. 이름이 "-숫자"로 끝나 더하기와 헷갈릴 때 고른다.</param>
         /// <param name="read">태그·항목(비우면 null)의 지금 값.</param>
         public static string Expand(string text, Func<string, bool> hasTag, Func<string, string?, string> read)
         {
+            if (hasTag is null) throw new ArgumentNullException(nameof(hasTag));
+            return Expand(text, (tag, item) => item is null && hasTag(tag), read, null);
+        }
+
+        /// <param name="has">태그(항목이 null)나 태그의 그 항목이 있는지. 이름이 "-숫자"로 끝나 더하기와 헷갈릴 때 고른다.</param>
+        /// <param name="read">태그·항목(비우면 null)의 지금 값.</param>
+        /// <param name="range">돌아가기(<c>%</c>)에 쓸 그 항목의 값 범위. 정수 항목이 아니면 null.</param>
+        public static string Expand(string text, Func<string, string?, bool> has, Func<string, string?, string> read, Func<string, string?, WrapRange?>? range)
+        {
             if (text is null) throw new ArgumentNullException(nameof(text));
+            if (has is null) throw new ArgumentNullException(nameof(has));
+            if (read is null) throw new ArgumentNullException(nameof(read));
             if (!HasBraces(text)) return text;
             var result = new StringBuilder();
             foreach (var segment in Parse(text))
@@ -96,11 +111,63 @@ namespace NexaEmulator.Workflows
                     continue;
                 }
 
-                var placeholder = segment.Placeholder.Resolve(hasTag);
-                result.Append(placeholder.Apply(read(placeholder.Tag, placeholder.Item)));
+                var placeholder = segment.Placeholder.Resolve(has);
+                var value = read(placeholder.Tag, placeholder.Item);
+                result.Append(placeholder.Apply(value, placeholder.Wrap ? range?.Invoke(placeholder.Tag, placeholder.Item) : null));
             }
 
             return result.ToString();
+        }
+
+        private static bool Has(TagCatalog catalog, string tag, string? item)
+        {
+            var block = catalog.FindBlock(tag);
+            return block != null && (item is null || block.FindItem(item) != null);
+        }
+
+        private static WrapRange? RangeOf(TagCatalog catalog, string tag, string? item)
+        {
+            var block = catalog.FindBlock(tag);
+            if (block is null) return null;
+            var found = item is null ? (block.Items.Count == 1 ? block.Items[0] : null) : block.FindItem(item);
+            return found is null ? null : RangeOf(block, found);
+        }
+
+        /// <summary>
+        /// 항목 값이 도는 범위. 정수(I·SI)만: 워드 항목은 워드 수×16비트(최대 64), 비트 장치·워드 비트 항목은 점(비트) 수다.
+        /// 16의 배수가 아닌 비트 수는 부호 없이 본다. Multiplier를 곱한 값으로 돌려준다. 정수 항목이 아니면 null.
+        /// </summary>
+        public static WrapRange? RangeOf(PlcBlock block, PlcItem item)
+        {
+            if (block is null) throw new ArgumentNullException(nameof(block));
+            if (item is null) throw new ArgumentNullException(nameof(item));
+            if (item.Representation != ItemRepresentation.I && item.Representation != ItemRepresentation.SI) return null;
+            if (!(item.Multiplier > 0) || double.IsInfinity(item.Multiplier)) return null;
+            var signed = item.Representation == ItemRepresentation.SI;
+            int bits;
+            if (block.IsBitDevice || item.IsWordBit)
+            {
+                bits = item.Points;
+                if (bits % 16 != 0) signed = false;
+            }
+            else
+            {
+                bits = item.Points * 16;
+            }
+
+            var size = 1m;
+            for (var i = 0; i < Math.Min(bits, 64); i++) size *= 2;
+            decimal multiplier;
+            try
+            {
+                multiplier = (decimal)item.Multiplier;
+            }
+            catch (OverflowException)
+            {
+                return null;
+            }
+
+            return new WrapRange((signed ? -size / 2 : 0) * multiplier, size * multiplier);
         }
 
         /// <summary>글 조각 또는 자리표시 하나.</summary>
@@ -121,15 +188,39 @@ namespace NexaEmulator.Workflows
             internal static Segment Of(Placeholder placeholder) => new Segment(null, placeholder);
         }
 
+        /// <summary>돌아가기(<c>%</c>)의 값 범위: <see cref="Min"/>부터 <see cref="Size"/>개(Multiplier를 곱한 단위).</summary>
+        public sealed class WrapRange
+        {
+            public WrapRange(decimal min, decimal size)
+            {
+                if (size <= 0) throw new ArgumentOutOfRangeException(nameof(size));
+                Min = min;
+                Size = size;
+            }
+
+            public decimal Min { get; }
+
+            public decimal Size { get; }
+
+            /// <summary>범위 안으로 돌린 값.</summary>
+            public decimal Wrap(decimal value)
+            {
+                var shifted = (value - Min) % Size;
+                if (shifted < 0) shifted += Size;
+                return Min + shifted;
+            }
+        }
+
         /// <summary><c>{태그.항목+수}</c> 하나.</summary>
         public sealed class Placeholder
         {
-            private Placeholder(string source, string tag, string? item, decimal? offset, Placeholder? whole)
+            private Placeholder(string source, string tag, string? item, decimal? offset, bool wrap, Placeholder? whole)
             {
                 Source = source;
                 Tag = tag;
                 Item = item;
                 Offset = offset;
+                Wrap = wrap;
                 Whole = whole;
             }
 
@@ -144,7 +235,10 @@ namespace NexaEmulator.Workflows
             /// <summary>더할 수(빼기는 음수). 없으면 null.</summary>
             public decimal? Offset { get; }
 
-            /// <summary>끝의 "-숫자"를 더하기로 읽지 않았을 때의 해석(이름이 "EQ-01"처럼 끝나는 태그).</summary>
+            /// <summary>더한 값을 항목 폭에 맞춰 돌린다(끝의 <c>%</c>).</summary>
+            public bool Wrap { get; }
+
+            /// <summary>끝의 "-숫자"를 더하기로 읽지 않았을 때의 해석(이름이 "EQ-01"이나 항목 "STEP-1"처럼 끝날 때).</summary>
             private Placeholder? Whole { get; }
 
             public override string ToString() => "{" + Source + "}";
@@ -153,36 +247,50 @@ namespace NexaEmulator.Workflows
             {
                 var source = inner.Trim();
                 if (source.Length == 0) throw new FormatException("{} 안이 비어 있다. {태그.항목}처럼 쓴다.");
-                var whole = Reference(source, source, null, null);
+                var whole = Reference(source, source, null, false, null);
                 var match = OffsetPattern.Match(source);
                 if (!match.Success) return whole;
                 var number = decimal.Parse(match.Groups["num"].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
                 var offset = match.Groups["sign"].Value == "-" ? -number : number;
-                return Reference(source, match.Groups["ref"].Value.Trim(), offset, whole);
+                return Reference(source, match.Groups["ref"].Value.Trim(), offset, match.Groups["wrap"].Success, whole);
             }
 
-            private static Placeholder Reference(string source, string reference, decimal? offset, Placeholder? whole)
+            private static Placeholder Reference(string source, string reference, decimal? offset, bool wrap, Placeholder? whole)
             {
                 var dot = reference.IndexOf('.');
                 var tag = (dot < 0 ? reference : reference.Substring(0, dot)).Trim();
                 var item = dot < 0 ? null : reference.Substring(dot + 1).Trim();
                 if (tag.Length == 0) throw new FormatException("{" + source + "}에 태그 이름이 없다.");
-                return new Placeholder(source, tag, string.IsNullOrEmpty(item) ? null : item, offset, whole);
+                return new Placeholder(source, tag, string.IsNullOrEmpty(item) ? null : item, offset, wrap, whole);
             }
 
-            /// <summary>더하기로 읽은 태그가 없고 끝까지 이름으로 읽은 태그가 있으면 그쪽을 쓴다.</summary>
-            public Placeholder Resolve(Func<string, bool> hasTag)
+            /// <summary>
+            /// 끝까지 이름으로 읽은 태그·항목(<c>{BLK.STEP-1}</c>의 항목 STEP-1, <c>{EQ-01}</c>의 태그 EQ-01)이 있으면 먼저 그것을 쓰고,
+            /// 없으면 끝의 +수·-수를 더하기로 읽는다.
+            /// </summary>
+            /// <param name="has">태그(항목이 null)나 태그의 그 항목이 있는지.</param>
+            public Placeholder Resolve(Func<string, string?, bool> has)
             {
-                if (Whole != null && !hasTag(Tag) && hasTag(Whole.Tag)) return Whole;
+                if (has is null) throw new ArgumentNullException(nameof(has));
+                if (Whole != null && has(Whole.Tag, Whole.Item)) return Whole;
                 return this;
             }
 
             /// <summary>읽은 값에 더하기를 한다. 더하기가 없으면 값 그대로.</summary>
-            public string Apply(string value)
+            /// <param name="range">돌아가기(<c>%</c>)를 적었으면 그 항목의 값 범위. 없으면(정수 항목이 아니면) 실패한다.</param>
+            public string Apply(string value, WrapRange? range = null)
             {
                 if (Offset is null) return value;
                 var offset = Offset.Value;
                 var text = value.Trim();
+                if (Wrap)
+                {
+                    if (range is null) throw new FormatException(ToString() + ": 정수(I·SI) 항목이 아니라 폭에 맞춰 돌릴(%) 수 없다.");
+                    if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var current))
+                        throw new FormatException(ToString() + ": 값 '" + value + "'이 수가 아니라 " + Sign(offset) + "를 할 수 없다.");
+                    return range.Wrap(current + offset).ToString(CultureInfo.InvariantCulture);
+                }
+
                 if (offset == decimal.Truncate(offset) &&
                     long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer))
                 {
@@ -229,7 +337,7 @@ namespace NexaEmulator.Workflows
                 yield break;
             }
 
-            foreach (var placeholder in segments.Where(s => s.Placeholder != null).Select(s => s.Placeholder!.Resolve(t => catalog.FindBlock(t) != null)))
+            foreach (var placeholder in segments.Where(s => s.Placeholder != null).Select(s => s.Placeholder!.Resolve((t, i) => Has(catalog, t, i))))
             {
                 var block = catalog.FindBlock(placeholder.Tag);
                 if (block is null)
@@ -238,6 +346,8 @@ namespace NexaEmulator.Workflows
                     yield return where + ": " + placeholder + "의 블록 " + block.Name + "에 항목 '" + placeholder.Item + "'가 없다.";
                 else if (placeholder.Item is null && block.Items.Count != 1)
                     yield return where + ": " + placeholder + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 {" + placeholder.Tag + ".항목}처럼 적어야 한다.";
+                else if (placeholder.Wrap && RangeOf(catalog, placeholder.Tag, placeholder.Item) is null)
+                    yield return where + ": " + placeholder + "의 항목은 정수(I·SI)가 아니라 폭에 맞춰 돌릴(%) 수 없다.";
             }
         }
     }

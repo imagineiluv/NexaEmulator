@@ -212,7 +212,7 @@ namespace NexaEmulator.Tests
             Assert.Equal("timeout", Port("wait_both"));
             Assert.Contains("REPLY ← EQ01_LOT_START_REQ.REQ (0)", run.Single(e => e.NodeId == "echo").Message);
             Assert.Equal("로트 ID가 맞다: LOT-0001. 값에 {태그.항목}을 넣으면 지금 값으로 바뀐다.", run.Single(e => e.NodeId == "lot_same").Message);
-            Assert.Equal("참고 워크플로우가 끝났다. COUNT 70000, 하나 더하면 70001, 중괄호 글자는 { }.", run.Single(e => e.NodeId == "done").Message);
+            Assert.Equal("참고 워크플로우가 끝났다. COUNT 70000, 하나 더하면 70001, 폭에 맞춰 돌리면 70001, 중괄호 글자는 { }.", run.Single(e => e.NodeId == "done").Message);
             Assert.DoesNotContain(run, e => skipped.Contains(e.NodeId));
         }
 

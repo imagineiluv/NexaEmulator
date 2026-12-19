@@ -40,7 +40,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "REPORT_ZONE_START01_BLOCK",
-          "value": "{REPORT_ZONE_START01_BLOCK+1}"
+          "value": "{REPORT_ZONE_START01_BLOCK+1%}"
         },
         "ports": [
           {
@@ -115,7 +115,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "REPORT_ZONE_END01_BLOCK",
-          "value": "{REPORT_ZONE_END01_BLOCK+1}"
+          "value": "{REPORT_ZONE_END01_BLOCK+1%}"
         },
         "ports": [
           {

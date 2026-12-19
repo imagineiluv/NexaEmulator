@@ -21,7 +21,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "UD_CARR_COMP_EVENT_01_BLOCK",
-          "value": "{UD_CARR_COMP_EVENT_01_BLOCK+1}"
+          "value": "{UD_CARR_COMP_EVENT_01_BLOCK+1%}"
         },
         "ports": [
           {

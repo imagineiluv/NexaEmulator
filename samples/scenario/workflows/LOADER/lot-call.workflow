@@ -20,7 +20,7 @@
         "joinPolicy": "all",
         "properties": {
           "tag": "REQUEST_LOT_CALL_SIGNAL_BLOCK",
-          "value": "{REQUEST_LOT_CALL_SIGNAL_BLOCK+1}"
+          "value": "{REQUEST_LOT_CALL_SIGNAL_BLOCK+1%}"
         },
         "ports": [
           {
