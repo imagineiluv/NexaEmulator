@@ -161,7 +161,7 @@ namespace NexaEmulator.Tests
             Assert.Contains(broken.Warnings, w => w.Contains("MISSING"));
         }
 
-        /// <summary>값 글자는 클라이언트 PLC 드라이버가 같은 워드를 읽어 클라이언트에 준 글자와 같다(README의 표).</summary>
+        /// <summary>값 글자는 클라이언트가 같은 워드에서 받는 글자와 같다(README의 표).</summary>
         [Theory]
         [InlineData(ItemRepresentation.I, "65535", 1, new ushort[] { 0xFFFF })]
         [InlineData(ItemRepresentation.I, "70000", 2, new ushort[] { 0x1170, 0x0001 })]

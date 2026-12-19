@@ -81,7 +81,7 @@ namespace NexaEmulator.Tests
             Assert.Equal("0101", device.ReadItem("WB", "NIB"));
             Assert.Equal("0,0101", device.ReadBlock(device.RequireBlock("WB")));
 
-            // 비트 장치: 클라이언트 PLC 드라이버에 B200..B203 = 1,0,1,1을 주면 P0=1, P1_3=011로 읽혔다.
+            // 비트 장치: B200..B203 = 1,0,1,1이면 클라이언트는 P0=1, P1_3=011로 받는다.
             device.WriteBlock(device.RequireBlock("BB"), "1,011");
             Assert.Equal(new ushort[] { 0x000D }, await client.ReadWordsAsync(McTestClient.B, 0x200, 1));
             Assert.Equal("1,011", device.ReadBlock(device.RequireBlock("BB")));

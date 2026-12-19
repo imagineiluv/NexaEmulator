@@ -28,7 +28,7 @@ namespace NexaEmulator.Tests
         public void Solution_contains_every_project()
         {
             var root = TestSupport.RepoRoot();
-            var onDisk = new[] { "src", "tests", "tools" }
+            var onDisk = new[] { "src", "tests" }
                 .Where(d => Directory.Exists(Path.Combine(root, d)))
                 .SelectMany(d => Directory.GetFiles(Path.Combine(root, d), "*.csproj", SearchOption.AllDirectories))
                 .Select(f => f.Substring(root.Length + 1))

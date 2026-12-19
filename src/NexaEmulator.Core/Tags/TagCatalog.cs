@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace NexaEmulator.Tags
 {
-    /// <summary>클라이언트 IOConfig.json의 IO 태그 하나. 클라이언트는 IOName으로 클라이언트 PLC 드라이버 블록(args[0])을 읽고 쓴다.</summary>
+    /// <summary>클라이언트 IOConfig.json의 IO 태그 하나. 클라이언트는 IOName으로 MAP 블록(args[0])을 읽고 쓴다.</summary>
     public sealed class IoTag
     {
         public IoTag(string ioName, string driverName, string blockName, string? dataType, string? initValue, string? comment, bool readOnly)

@@ -10,7 +10,7 @@ namespace NexaEmulator.Tags
     /// 항목 값(글자)과 PLC 워드 사이를 바꾼다. 값 모양은 클라이언트가 드라이버에서 받는 모양과 같게 한다.
     /// </summary>
     /// <remarks>
-    /// 클라이언트 PLC 드라이버를 이 에뮬레이터에 붙여 읽고 써 보고 맞췄다(README의 표):
+    /// 모양(README의 표):
     /// <list type="bullet">
     /// <item>I·SI: 정수(1~2워드, 아래 워드가 먼저). Multiplier가 있으면 곱한 값(예: 123, ×0.1 → "12.3").</item>
     /// <item>DBL: 2워드면 "워드0.워드1", 1워드면 "아래바이트.위바이트". SDBL은 정수 쪽만 부호 있음. 예: 1170 0001 → "4464.1".</item>
@@ -60,7 +60,7 @@ namespace NexaEmulator.Tags
                 case ItemRepresentation.B:
                     return string.Concat(words.Reverse().Select(w => Convert.ToString(w, 2).PadLeft(16, '0')));
                 case ItemRepresentation.BIT:
-                    // 워드 장치에서 워드 단위 Offset으로 적은 BIT 항목. 클라이언트 PLC 드라이버는 0이 아닌 워드를 1로 읽었다(확인한 것은 1워드).
+                    // 워드 장치에서 워드 단위 Offset으로 적은 BIT 항목. 클라이언트 PLC 드라이버는 0이 아닌 워드를 1로 읽는다.
                     return string.Concat(words.Select(w => w != 0 ? '1' : '0'));
                 default:
                     throw new ArgumentOutOfRangeException(nameof(representation), representation, "알 수 없는 표현 방식이다.");

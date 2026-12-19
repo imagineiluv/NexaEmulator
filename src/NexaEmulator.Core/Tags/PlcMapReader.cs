@@ -25,7 +25,6 @@ namespace NexaEmulator.Tags
     /// PLC 드라이버 설정(MAP) XML에서 블록과 항목을 읽는다.
     /// </summary>
     /// <remarks>
-    /// 형식은 클라이언트 PLC 드라이버의 MAP 검사기로 확인했다.
     /// <code>
     /// &lt;PLCDriver&gt;
     ///   &lt;ItemGroupCollection&gt;
@@ -45,7 +44,7 @@ namespace NexaEmulator.Tags
     /// <item>HeadDevice는 장치 진법으로 읽는다: W·B·X·Y·SB·SW는 16진, D·M·L·R·ZR 등은 10진.</item>
     /// <item>Offset·Points는 10진이다. 워드 장치의 비트 항목은 "워드:비트"로 적는다(예: 0:10 = 첫 워드의 비트 10, 0:16 = 둘째 워드의 비트 0).</item>
     /// <item>값은 속성이든 자식 요소든 받는다(이름의 대소문자는 가리지 않는다).</item>
-    /// <item>클라이언트 PLC 드라이버와 다르게 동작할 곳은 경고로 남긴다(예: Points="0:1"인 비트 항목은 클라이언트에서 빈 값으로 읽힌다).</item>
+    /// <item>클라이언트에서 다르게 읽힐 곳은 경고로 남긴다(예: Points="0:1"인 비트 항목은 클라이언트에서 빈 값으로 읽힌다).</item>
     /// </list>
     /// </remarks>
     public static class PlcMapReader
@@ -236,7 +235,7 @@ namespace NexaEmulator.Tags
                     return null;
                 }
 
-                // 클라이언트 PLC 드라이버: 비트 수는 Points의 비트 쪽, 없으면 워드 쪽×16.
+                // 비트 수는 Points의 비트 쪽, 없으면 워드 쪽×16.
                 points = bitPoints >= 0 ? bitPoints : wordPoints * 16;
                 if (pointsText != null && bitPoints < 0)
                     warnings.Add(label + "'워드:비트' Offset에는 Points도 '워드:비트'로 적어야 한다(MAP 검사 오류).");

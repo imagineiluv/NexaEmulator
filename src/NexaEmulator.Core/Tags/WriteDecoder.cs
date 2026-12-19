@@ -26,7 +26,7 @@ namespace NexaEmulator.Tags
 
         public string Type => Item.RepresentationText;
 
-        /// <summary>쓴 값(클라이언트가 드라이버에서 받는 모양). 항목의 일부만 썼으면 null.</summary>
+        /// <summary>쓴 값(클라이언트가 받는 모양). 항목의 일부만 썼으면 null.</summary>
         public string? Value { get; }
 
         public bool IsComplete => Value != null;

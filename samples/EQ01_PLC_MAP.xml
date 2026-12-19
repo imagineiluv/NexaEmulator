@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   가짜 예제다. 실제 클라이언트 MAP 파일이 아니다.
-  형식은 클라이언트 PLC 드라이버의 MAP 검사기로 확인했다(오류 0).
+  MAP 검사에서 오류 0이다.
   - Block은 ItemGroupCollection의 ItemGroup을 이름으로 가리킨다.
   - HeadDevice: W B X Y SB SW는 16진, D M L R ZR은 10진.
   - Offset·Points는 10진. 워드 장치의 비트는 Offset="워드:비트", Points="워드:비트".

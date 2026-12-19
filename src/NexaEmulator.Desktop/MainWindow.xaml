@@ -773,7 +773,7 @@
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
               </Grid>
               <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextWrapping="Wrap"
-                         Text="값 칸을 고치면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓴다(클라이언트가 읽는다). 값은 클라이언트가 드라이버에서 받는 모양이다(Multiplier 적용)." />
+                         Text="값 칸을 고치면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓴다(클라이언트가 읽는다). 값은 클라이언트가 받는 모양이다(Multiplier 적용)." />
             </DockPanel>
             <Border DockPanel.Dock="Bottom" x:Name="TagWarningsCard" Style="{StaticResource Nx.Card}" Margin="0,12,0,0" Padding="14,10"
                     Background="{DynamicResource Nx.SurfaceAlt}">
