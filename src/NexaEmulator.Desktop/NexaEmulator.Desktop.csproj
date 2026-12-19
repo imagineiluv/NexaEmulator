@@ -88,6 +88,7 @@
     <Compile Include="SettingsWindow.xaml.cs">
       <DependentUpon>SettingsWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="AccessibleName.cs" />
     <Compile Include="Controls\WorkflowCanvas.cs" />
     <Compile Include="FolderPicker.cs" />
     <Compile Include="ThemeManager.cs" />

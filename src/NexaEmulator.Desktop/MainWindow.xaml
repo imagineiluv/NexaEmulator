@@ -8,40 +8,93 @@
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
   <Window.Resources>
-    <!-- 상태 점 색 -->
-    <Style x:Key="DeviceDot" TargetType="Ellipse">
-      <Setter Property="Width" Value="8" />
-      <Setter Property="Height" Value="8" />
-      <Setter Property="Fill" Value="{DynamicResource Nx.Success}" />
+    <!-- 상태 표시: 색만으로 구분하지 않도록 모양(✓ ⏸ ✕ ! ▶)을 같이 쓰고, 읽어 주는 이름과 풍선 도움말을 단다. -->
+    <Style x:Key="StatusGlyph" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Width" Value="14" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="DeviceStatus" TargetType="TextBlock" BasedOn="{StaticResource StatusGlyph}">
+      <Setter Property="Text" Value="&#xE73E;" />
+      <Setter Property="Foreground" Value="{DynamicResource Nx.Success}" />
+      <Setter Property="ToolTip" Value="받는 중" />
+      <Setter Property="AutomationProperties.Name" Value="받는 중" />
       <Style.Triggers>
         <DataTrigger Binding="{Binding State}" Value="{x:Static vm:DeviceState.Suspended}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Warning}" />
+          <Setter Property="Text" Value="&#xE769;" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
+          <Setter Property="ToolTip" Value="끊음(새 접속을 막았다)" />
+          <Setter Property="AutomationProperties.Name" Value="끊음" />
         </DataTrigger>
         <DataTrigger Binding="{Binding State}" Value="{x:Static vm:DeviceState.Failed}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Danger}" />
+          <Setter Property="Text" Value="&#xE711;" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Danger}" />
+          <Setter Property="ToolTip" Value="시작하지 못했다" />
+          <Setter Property="AutomationProperties.Name" Value="시작하지 못함" />
         </DataTrigger>
       </Style.Triggers>
     </Style>
 
-    <Style x:Key="WorkflowDot" TargetType="Ellipse">
-      <Setter Property="Width" Value="8" />
-      <Setter Property="Height" Value="8" />
-      <Setter Property="Fill" Value="{DynamicResource Nx.TextSubtle}" />
+    <Style x:Key="WorkflowStatus" TargetType="TextBlock" BasedOn="{StaticResource StatusGlyph}">
+      <Setter Property="Text" Value="&#x25CB;" />
+      <Setter Property="FontFamily" Value="Segoe UI Symbol" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Foreground" Value="{DynamicResource Nx.TextSubtle}" />
+      <Setter Property="ToolTip" Value="아직 돌지 않았다" />
+      <Setter Property="AutomationProperties.Name" Value="대기" />
       <Style.Triggers>
+        <!-- 앞의 것이 먼저 깔리고 뒤의 것이 덮는다: 정지 → 실행 결과 → 오류 순. -->
+        <DataTrigger Binding="{Binding IsPaused}" Value="True">
+          <Setter Property="Text" Value="&#xE769;" />
+          <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+          <Setter Property="ToolTip" Value="정지됨(자동 실행 안 함)" />
+          <Setter Property="AutomationProperties.Name" Value="정지됨" />
+        </DataTrigger>
         <DataTrigger Binding="{Binding Visual}" Value="{x:Static vm:WorkflowVisual.Running}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Accent}" />
+          <Setter Property="Text" Value="&#xE768;" />
+          <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
+          <Setter Property="ToolTip" Value="실행 중" />
+          <Setter Property="AutomationProperties.Name" Value="실행 중" />
         </DataTrigger>
         <DataTrigger Binding="{Binding Visual}" Value="{x:Static vm:WorkflowVisual.Succeeded}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Success}" />
+          <Setter Property="Text" Value="&#xE73E;" />
+          <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Success}" />
+          <Setter Property="ToolTip" Value="마지막 실행 성공" />
+          <Setter Property="AutomationProperties.Name" Value="성공" />
         </DataTrigger>
         <DataTrigger Binding="{Binding Visual}" Value="{x:Static vm:WorkflowVisual.Failed}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Danger}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Visual}" Value="{x:Static vm:WorkflowVisual.Error}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Danger}" />
+          <Setter Property="Text" Value="&#xE711;" />
+          <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Danger}" />
+          <Setter Property="ToolTip" Value="마지막 실행 실패" />
+          <Setter Property="AutomationProperties.Name" Value="실패" />
         </DataTrigger>
         <DataTrigger Binding="{Binding Visual}" Value="{x:Static vm:WorkflowVisual.Warning}">
-          <Setter Property="Fill" Value="{DynamicResource Nx.Warning}" />
+          <Setter Property="Text" Value="!" />
+          <Setter Property="FontFamily" Value="Segoe UI" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
+          <Setter Property="ToolTip" Value="경고가 있다(카드 아래 글)" />
+          <Setter Property="AutomationProperties.Name" Value="경고" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Visual}" Value="{x:Static vm:WorkflowVisual.Error}">
+          <Setter Property="Text" Value="!" />
+          <Setter Property="FontFamily" Value="Segoe UI" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Danger}" />
+          <Setter Property="ToolTip" Value="오류가 있어 실행하지 않는다(카드 아래 글)" />
+          <Setter Property="AutomationProperties.Name" Value="오류" />
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -239,9 +292,9 @@
           <Border Margin="14,0,0,0" Padding="2" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Nx.Border}"
                   Background="{DynamicResource Nx.SurfaceAlt}">
             <StackPanel Orientation="Horizontal">
-              <RadioButton x:Name="LightThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE706;" GroupName="Theme"
+              <RadioButton x:Name="LightThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE706;" AutomationProperties.Name="밝은 화면" GroupName="Theme"
                            ToolTip="밝은 화면" Checked="OnThemeChecked" />
-              <RadioButton x:Name="DarkThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE708;" GroupName="Theme"
+              <RadioButton x:Name="DarkThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE708;" AutomationProperties.Name="어두운 화면" GroupName="Theme"
                            ToolTip="어두운 화면" Checked="OnThemeChecked" />
             </StackPanel>
           </Border>
@@ -285,15 +338,15 @@
                   </Grid.ColumnDefinitions>
                   <StackPanel>
                     <StackPanel Orientation="Horizontal">
-                      <Ellipse Style="{StaticResource DeviceDot}" Margin="0,0,8,0" />
+                      <TextBlock Style="{StaticResource DeviceStatus}" Margin="0,0,6,0" />
                       <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" />
                     </StackPanel>
                     <TextBlock Text="{Binding Endpoint}" FontFamily="{StaticResource Nx.MonoFont}" FontSize="12"
-                               Foreground="{DynamicResource Nx.TextMuted}" Margin="16,4,0,6" />
-                    <Border Style="{StaticResource Nx.Pill}" Margin="16,0,0,0">
+                               Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,6" />
+                    <Border Style="{StaticResource Nx.Pill}" Margin="20,0,0,0">
                       <TextBlock Text="{Binding ConnectionText}" FontSize="11" Foreground="{DynamicResource Nx.TextMuted}" />
                     </Border>
-                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}" TextWrapping="Wrap" FontSize="12" Margin="16,6,0,0"
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}" TextWrapping="Wrap" FontSize="12" Margin="20,6,0,0"
                                Visibility="{Binding HasError, Converter={StaticResource Nx.BoolToVisibility}}" />
                   </StackPanel>
                   <Button Grid.Column="1" Style="{StaticResource Nx.IconButton}" VerticalAlignment="Top" Content="{Binding SuspendGlyph}"
@@ -323,15 +376,15 @@
                   <DataTemplate>
                     <StackPanel>
                       <DockPanel>
-                        <Ellipse DockPanel.Dock="Left" Style="{StaticResource WorkflowDot}" Margin="0,0,8,0" />
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource WorkflowStatus}" Margin="0,0,6,0" />
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                       </DockPanel>
-                      <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource Nx.TextMuted}" Margin="16,4,0,0"
+                      <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
-                      <TextBlock Text="{Binding Problem}" FontSize="12" Foreground="{DynamicResource Nx.Danger}" Margin="16,4,0,0" TextWrapping="Wrap"
+                      <TextBlock Text="{Binding Problem}" FontSize="12" Foreground="{DynamicResource Nx.Danger}" Margin="20,4,0,0" TextWrapping="Wrap"
                                  MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding Problem}"
                                  Visibility="{Binding HasProblem, Converter={StaticResource Nx.BoolToVisibility}}" />
-                      <Border Style="{StaticResource Nx.Pill}" Margin="16,6,0,0" Background="{DynamicResource Nx.Accent}" BorderThickness="0"
+                      <Border Style="{StaticResource Nx.Pill}" Margin="20,6,0,0" Background="{DynamicResource Nx.Accent}" BorderThickness="0"
                               Visibility="{Binding HasBadge, Converter={StaticResource Nx.BoolToVisibility}}">
                         <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Nx.AccentText}" />
                       </Border>
@@ -430,7 +483,7 @@
                   </Button>
                 </StackPanel>
                 <StackPanel>
-                  <TextBox x:Name="WorkflowNameBox" Style="{StaticResource Nx.TitleBox}" TextChanged="OnWorkflowNameChanged" HorizontalAlignment="Left"
+                  <TextBox x:Name="WorkflowNameBox" AutomationProperties.Name="워크플로우 이름" Style="{StaticResource Nx.TitleBox}" TextChanged="OnWorkflowNameChanged" HorizontalAlignment="Left"
                            MinWidth="240" ToolTip="워크플로우 이름(눌러서 고친다)" />
                   <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
@@ -785,7 +838,7 @@
           <DockPanel Margin="20,16,20,18">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <Grid DockPanel.Dock="Left" Width="300">
-                <TextBox x:Name="TagSearchBox" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
+                <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
                 <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="12" Margin="11,0,0,0" HorizontalAlignment="Left"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
                 <TextBlock x:Name="TagSearchHint" Text="IOName, 블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
@@ -799,7 +852,7 @@
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" x:Name="TagWarningsIcon" Style="{StaticResource Nx.Icon}" Text="&#xE946;" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource Nx.TextMuted}" />
-                <TextBox x:Name="TagWarningsBox" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
+                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="MAP·IOConfig 경고" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
                          Background="Transparent" Padding="0" />
               </DockPanel>
             </Border>
@@ -861,7 +914,7 @@
 
               <StackPanel Orientation="Horizontal">
                 <Grid Width="260" Margin="0,0,12,0">
-                  <TextBox x:Name="CommSearchBox" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
+                  <TextBox x:Name="CommSearchBox" AutomationProperties.Name="통신 기록 검색" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
                   <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="12" Margin="11,0,0,0" HorizontalAlignment="Left"
                              Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
                   <TextBlock x:Name="CommSearchHint" Text="주소, 태그, HEX 검색…" Margin="31,0,0,0" VerticalAlignment="Center"

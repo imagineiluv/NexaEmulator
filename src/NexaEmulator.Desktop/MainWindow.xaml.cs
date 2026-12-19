@@ -493,6 +493,7 @@ namespace NexaEmulator.Desktop
         {
             // 접어 둬도 켜져 있는 것이 보이게 도구 줄 단추에 적는다.
             FaultToggleText.Text = faults.IsActive ? "통신 이상 켜짐" : "통신 이상";
+            AutomationProperties.SetName(FaultToggleButton, FaultToggleText.Text);
             if (faults.IsActive) FaultToggleIcon.SetResourceReference(TextBlock.ForegroundProperty, "Nx.Warning");
             else FaultToggleIcon.ClearValue(TextBlock.ForegroundProperty);
             if (faults.IsActive) FaultCard.Visibility = Visibility.Visible;
@@ -1531,6 +1532,7 @@ namespace NexaEmulator.Desktop
         {
             PauseCommIcon.Text = _commPaused ? IconGlyphs.Play : IconGlyphs.Pause;
             PauseCommText.Text = _commPaused ? "다시 보기" + (_commPending.Count > 0 ? " (" + _commPending.Count + "줄 대기)" : string.Empty) : "일시정지";
+            AutomationProperties.SetName(PauseCommButton, PauseCommText.Text);
         }
 
         private void OnExportComm(object sender, RoutedEventArgs e)
