@@ -62,6 +62,12 @@ namespace NexaEmulator.Runtime
 
         public IReadOnlyList<DeviceRuntime> Devices { get; }
 
+        /// <summary>원격 제어 서버(설정의 remote가 켜져 있고 포트를 열었으면). 못 열었으면 null이고 <see cref="RemoteError"/>에 이유.</summary>
+        public RemoteControlServer? Remote { get; private set; }
+
+        /// <summary>원격 제어를 켜려 했는데 못 켰을 때 이유.</summary>
+        public string? RemoteError { get; private set; }
+
         /// <summary>
         /// 장치를 차례로 띄운다. 장치 하나의 실패는 그 장치의 <see cref="DeviceRuntime.Error"/>에 담고 나머지를 띄운다.
         /// 그래도 예외가 나가면(설정이 비었거나 하는 등) 이미 띄운 장치를 모두 닫은 뒤 던진다. 포트가 열린 채 남지 않는다.
@@ -89,7 +95,21 @@ namespace NexaEmulator.Runtime
                 throw;
             }
 
-            return new EmulatorHost(settings, devices);
+            var host = new EmulatorHost(settings, devices);
+            if (settings.Remote is RemoteSettings remote && remote.Enabled)
+            {
+                try
+                {
+                    host.Remote = RemoteControlServer.Start(host, remote.Port);
+                }
+                catch (SocketException ex)
+                {
+                    // 장치는 그대로 돌린다(원격 제어만 못 쓴다).
+                    host.RemoteError = "원격 제어 포트 127.0.0.1:" + remote.Port + "를 열지 못했다: " + ex.Message;
+                }
+            }
+
+            return host;
         }
 
         /// <summary>
@@ -99,6 +119,9 @@ namespace NexaEmulator.Runtime
         public async ValueTask DisposeAsync()
         {
             if (System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+            // 원격 요청이 닫는 장치를 건드리지 않게 먼저 닫는다.
+            Remote?.Dispose();
 
             // 엔진을 먼저 모두 멈춘다. 장치끼리 기다리는 시간이 쌓이지 않게 함께 기다린다.
             var engines = Devices.Where(d => d.Engine != null).Select(d => d.Engine!).ToList();

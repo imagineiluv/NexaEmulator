@@ -89,6 +89,9 @@ logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\l
   keepDays: 14                      # 이보다 오래된 날짜 파일은 지운다. 0이면 지우지 않는다
   intervalRuns: false               # true면 간격 트리거 워크플로우의 진행도 모두 남긴다
   reads: false                      # true면 클라이언트 읽기도 남긴다(요청 블록마다 한 줄)
+remote:                             # 생략하면 원격 제어를 켜지 않는다(아래 "원격 제어")
+  port: 8790                        # 127.0.0.1에서만 받는다. 0이면 빈 포트
+  enabled: true
 ```
 
 - 키는 위 이름 그대로(대소문자까지) 쓴다. 모르는 키나 틀린 값이 있으면 몇 행 몇 열인지 알려 주고 띄우지 않는다.
@@ -190,7 +193,38 @@ expectations:
 - then 값의 `{태그.항목}`은 when이 참이 된 순간의 값으로 바뀐다(요청 값을 돌려주는지 볼 때).
 - 장치 메모리가 바뀔 때마다(클라이언트·워크플로우 쓰기) 바로 보고, 그 사이에도 50ms마다 본다. 장치를 띄운 뒤부터 본다(시작 워크플로우가 먼저 쓴 값은 then만 쓴 기대로 본다).
 - when·then 기대가 모두 정해지면 timeout 전에 끝난다. never만 있으면 timeout(또는 `--seconds`, 둘 중 짧은 것)까지 본다.
-- 클라이언트 쪽은 실제 클라이언트 프로그램, 시험용 클라이언트(`tools\MCProtocolTestSet`), 또는 워크플로우로 흉내 낸다.
+- 클라이언트 쪽은 실제 클라이언트 프로그램, 시험용 클라이언트(`tools\MCProtocolTestSet`), 원격 제어(아래), 또는 워크플로우로 흉내 낸다.
+
+### 원격 제어(HTTP, JSON)
+
+스크립트·시험 도구가 띄운 장치를 다루게 한다. 설정에 `remote:`를 적거나 콘솔 모드에 `--remote 8790`을 주면 켜진다(화면도 설정의 `remote`를 따른다). **127.0.0.1에서만 받고 인증은 없다.** 브라우저가 다른 사이트에서 보낸 요청(Origin 헤더, 127.0.0.1·localhost가 아닌 Host, JSON이 아닌 본문)은 거절한다. http.sys를 쓰지 않아 관리자 권한이나 URL 예약이 필요 없다. 포트를 못 열면 장치는 그대로 돌고 경고만 낸다.
+
+| 요청 | 하는 일 |
+| --- | --- |
+| `GET /api` | 경로 목록 |
+| `GET /api/status` | 버전, 장치마다 받는 중·주소·클라이언트 수·통신 이상·워크플로우 수 |
+| `GET /api/devices/{장치}/tags` | 모든 블록·항목과 지금 값(태그 값 목록과 같다) |
+| `GET /api/devices/{장치}/tags/{태그}[/{항목}]` | 블록의 항목 값들, 또는 항목 하나 |
+| `PUT /api/devices/{장치}/tags/{태그}/{항목}` | `{"value": "1"}` 항목 하나 쓰기(에뮬레이터 쓰기) |
+| `PUT /api/devices/{장치}/tags/{태그}` | `{"values": {"REQ": "1", "QTY": 25}}` 한 블록의 여러 항목을 한 번에 |
+| `GET /api/devices/{장치}/workflows` | 워크플로우 id·이름·트리거·실행 중·정지 |
+| `POST /api/devices/{장치}/workflows/{id}/run` | 실행(202). `?wait=true`면 끝날 때까지 기다려 상태를 돌려준다 |
+| `POST /api/devices/{장치}/workflows/{id}/pause`, `/resume` | 정지·재개(화면의 정지와 같다) |
+| `GET`·`PUT`·`DELETE /api/devices/{장치}/faults` | 통신 이상 보기·넣기·모두 끄기. `{"scope": "writes", "tag": "EQ01_LOT_START_REPLY", "delayMs": 0, "response": "errorEndCode", "endCode": "C05B", "count": 2, "disconnectEverySeconds": 0}` |
+| `POST /api/devices/{장치}/disconnect`, `/suspend`, `/resume` | 클라이언트 연결 끊기, 연결 끊고 새 접속 막기, 다시 받기 |
+| `GET`·`PUT /api/devices/{장치}/snapshot` | 메모리 상태(태그 탭 "상태 저장"과 같은 JSON) 받기·되돌리기 |
+
+```powershell
+$api = "http://127.0.0.1:8790/api/devices/EQ01_PLC"
+Invoke-RestMethod "$api/tags/EQ01_LOT_START_REPLY"
+Invoke-RestMethod "$api/tags/EQ01_LOT_START_REQ/REQ" -Method Put -ContentType application/json -Body '{"value": 1}'
+Invoke-RestMethod "$api/workflows/reference/run?wait=true" -Method Post
+Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body '{"scope": "reads", "delayMs": 3000}'
+```
+
+- 장치·태그·워크플로우 이름은 경로에 URL 인코딩해 넣는다. 장치 이름은 대소문자를 가리지 않는다.
+- 값은 글자나 숫자(`1.5E3`처럼 적은 그대로), true/false는 1/0. 틀리면 400과 `{"error": "이유"}`, 없는 이름은 404.
+- 바꾼 것은 화면의 장치 알림과 콘솔에 `원격: …`으로 남는다. 쓰기는 통신 기록 파일에도 에뮬레이터 쓰기로 남는다.
 
 ## 워크플로우
 
@@ -441,7 +475,7 @@ expectations:
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험(`Testing`) |
+| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험(`Testing`), 원격 제어 |
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·32·48·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |

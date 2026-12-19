@@ -37,6 +37,7 @@ namespace NexaEmulator.Desktop
 
         /// <summary>읽은 파일의 logs 절. 이 창은 고치지 않고 저장할 때 그대로 적는다.</summary>
         private LogSettings? _logs;
+        private RemoteSettings? _remote;
 
         /// <param name="path">고칠 설정 파일. null이거나 읽지 못하면 새 설정으로 시작한다.</param>
         /// <param name="folder">새 설정을 저장할 때 처음 보일 폴더.</param>
@@ -93,6 +94,7 @@ namespace NexaEmulator.Desktop
             _folder = Path.GetDirectoryName(path)!;
             _hasComments = HasOwnComments(text);
             _logs = settings.Logs?.Clone();
+            _remote = settings.Remote?.Clone();
             SetRows(settings.Devices);
             return true;
         }
@@ -102,6 +104,7 @@ namespace NexaEmulator.Desktop
             _path = null;
             _hasComments = false;
             _logs = null;
+            _remote = null;
             SetRows(new[] { NewDevice("EQ01_PLC", 5000, "0.0.0.0", null) });
         }
 
@@ -301,6 +304,7 @@ namespace NexaEmulator.Desktop
         {
             Devices = _rows.Select(r => r.ToSettings()).ToList(),
             Logs = _logs?.Clone(),
+            Remote = _remote?.Clone(),
             BaseDirectory = baseDirectory ?? BaseDirectory,
         };
 

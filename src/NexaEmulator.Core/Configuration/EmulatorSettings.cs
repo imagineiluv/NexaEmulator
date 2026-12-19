@@ -60,6 +60,9 @@ namespace NexaEmulator.Configuration
         /// <summary>진행·통신 기록 파일. 생략하면 기본값(<see cref="LogSettings"/>).</summary>
         public LogSettings? Logs { get; set; }
 
+        /// <summary>127.0.0.1 원격 제어(HTTP, JSON). 생략하면 켜지 않는다.</summary>
+        public RemoteSettings? Remote { get; set; }
+
         /// <summary>이 설정을 읽은 파일의 폴더. 상대 경로를 풀 때 쓴다.</summary>
         [YamlIgnore]
         public string BaseDirectory { get; set; } = Environment.CurrentDirectory;
@@ -101,6 +104,7 @@ namespace NexaEmulator.Configuration
             if (Devices.Any(d => d is null)) throw new InvalidDataException("devices에 빈 항목(- 만 있는 줄)이 있다.");
             foreach (var device in Devices) device.Validate();
             Logs?.Validate();
+            Remote?.Validate();
             var twice = Devices.GroupBy(d => d.Name.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (twice != null) throw new InvalidDataException("장치 이름 '" + twice.Key + "'이 두 번 나온다.");
         }
@@ -195,6 +199,27 @@ namespace NexaEmulator.Configuration
         }
 
         public LogSettings Clone() => (LogSettings)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// 원격 제어: 이 PC(127.0.0.1)에서만 받는 HTTP 서버. 스크립트·시험 도구가 태그를 읽고 쓰고, 워크플로우·통신 이상·스냅숏을 다룬다. 인증은 없다.
+    /// </summary>
+    public sealed class RemoteSettings
+    {
+        public const int DefaultPort = 8790;
+
+        /// <summary>false면 켜지 않는다(remote 칸을 지우지 않고 끌 때).</summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>받을 포트(127.0.0.1). 0이면 빈 포트를 고른다.</summary>
+        public int Port { get; set; } = DefaultPort;
+
+        public void Validate()
+        {
+            if (Port < 0 || Port > 65535) throw new InvalidDataException("remote.port " + Port + "는 0~65535 안이어야 한다(0이면 빈 포트).");
+        }
+
+        public RemoteSettings Clone() => (RemoteSettings)MemberwiseClone();
     }
 
     /// <summary>에뮬레이터가 흉내 내는 설비 PLC 하나. 클라이언트 PLC 드라이버 설정의 IP·포트로 이 장치가 받는다.</summary>

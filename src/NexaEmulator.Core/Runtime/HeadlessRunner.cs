@@ -36,7 +36,7 @@ namespace NexaEmulator.Runtime
     public sealed class HeadlessOptions
     {
         public const string Usage =
-            "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check] [--verbose] [--seconds N]\n" +
+            "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check] [--verbose] [--seconds N] [--remote 포트]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
             "        NexaEmulator.Console.exe --version\n" +
             "\n" +
@@ -49,6 +49,7 @@ namespace NexaEmulator.Runtime
             "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다.\n" +
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4.\n" +
             "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML.\n" +
+            "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
             "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
@@ -77,6 +78,9 @@ namespace NexaEmulator.Runtime
 
         /// <summary>기대 시험 결과 파일(JUnit XML 또는 .trx).</summary>
         public string? ReportPath { get; set; }
+
+        /// <summary>원격 제어 포트(127.0.0.1). 주면 설정의 remote보다 앞선다.</summary>
+        public int? RemotePort { get; set; }
 
         /// <summary>명령줄 인자를 읽는다. 틀리면 이유를 담은 <see cref="ArgumentException"/>.</summary>
         public static HeadlessOptions Parse(IReadOnlyList<string> args)
@@ -112,6 +116,12 @@ namespace NexaEmulator.Runtime
                     case "--expect":
                         if (i + 1 >= args.Count) throw new ArgumentException("--expect 뒤에 기대 파일을 적는다(예: --expect lot.expect.yaml).");
                         options.ExpectPath = args[++i];
+                        break;
+                    case "--remote":
+                        if (i + 1 >= args.Count) throw new ArgumentException("--remote 뒤에 포트를 적는다(예: --remote 8790).");
+                        if (!int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port > 65535)
+                            throw new ArgumentException("--remote '" + args[i] + "'는 0~65535 포트가 아니다.");
+                        options.RemotePort = port;
                         break;
                     case "--report":
                         if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
@@ -173,6 +183,7 @@ namespace NexaEmulator.Runtime
                 }
             }
 
+            if (options.RemotePort is int remotePort) settings.Remote = new RemoteSettings { Port = remotePort };
             console.Write(null, null, BuildInfo.ProductLine + " · 설정 " + path);
             EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
             EmulatorLog.Logged += onLog;
@@ -196,6 +207,13 @@ namespace NexaEmulator.Runtime
 
                 var failed = Report(host, console);
                 if (logFiles != null) console.Write(null, null, "기록 파일 " + logFiles.Folder);
+                if (host.Remote != null)
+                {
+                    console.Write(null, null, "원격 제어 " + host.Remote.BaseUrl + " (127.0.0.1만, 인증 없음)");
+                    host.Remote.Acted += (s, e) => console.Write(e.Device, null, "원격: " + e.Text, e.Timestamp);
+                }
+
+                if (host.RemoteError != null) console.Write(null, "경고", host.RemoteError);
                 if (host.Devices.All(d => d.Device is null))
                 {
                     console.Write(null, "오류", "띄운 장치가 없어 끝낸다.");

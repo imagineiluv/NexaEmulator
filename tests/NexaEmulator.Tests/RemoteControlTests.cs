@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using NexaEmulator.Configuration;
+using NexaEmulator.Runtime;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    /// <summary>127.0.0.1 원격 제어(HTTP, JSON). 요청은 HTTP/1.1을 그대로 써서 보낸다(머리를 마음대로 넣어 보려고).</summary>
+    public class RemoteControlTests
+    {
+        [Fact]
+        public async Task Status_tags_read_and_write_over_http()
+        {
+            await using var host = await StartAsync();
+            var remote = host.Remote!;
+            var actions = new List<RemoteActionEventArgs>();
+            remote.Acted += (s, e) => { lock (actions) actions.Add(e); };
+            Assert.Equal("127.0.0.1", remote.LocalEndPoint.Address.ToString());
+
+            var (code, help) = await SendAsync(remote, "GET", "/api");
+            Assert.Equal(200, code);
+            Assert.StartsWith("NexaEmulator ", help.RootElement.GetProperty("product").GetString());
+            Assert.Contains(help.RootElement.GetProperty("endpoints").EnumerateArray(), e => e.GetString()!.StartsWith("PUT    /api/devices/{장치}/tags/{태그}/{항목}"));
+
+            var (_, status) = await SendAsync(remote, "GET", "/api/status");
+            var device = status.RootElement.GetProperty("devices").EnumerateArray().Single();
+            Assert.Equal("EQ01_PLC", device.GetProperty("name").GetString());
+            Assert.True(device.GetProperty("listening").GetBoolean());
+            Assert.Equal(4, device.GetProperty("workflows").GetInt32());
+            Assert.False(device.GetProperty("faults").GetProperty("active").GetBoolean());
+
+            JsonDocument item;
+            (code, item) = await SendAsync(remote, "PUT", "/api/devices/eq01_plc/tags/EQ01_LOT_START_REQ/QTY", "{\"value\": 25}");
+            Assert.Equal(200, code);
+            Assert.Equal("25", item.RootElement.GetProperty("value").GetString());
+            Assert.Equal("LOT_START_REQ", item.RootElement.GetProperty("block").GetString());
+            Assert.Equal("25", host.Devices[0].Device!.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+
+            JsonDocument block;
+            (code, block) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ", "{\"values\": {\"LOT_ID\": \"LOT-7\", \"QTY\": \"3\"}}");
+            Assert.Equal(200, code);
+            Assert.Equal("LOT-7", block.RootElement.GetProperty("values").GetProperty("LOT_ID").GetString());
+            Assert.Equal("3", block.RootElement.GetProperty("values").GetProperty("QTY").GetString());
+
+            JsonDocument list;
+            (code, list) = await SendAsync(remote, "GET", "/api/devices/EQ01_PLC/tags");
+            Assert.Equal(200, code);
+            Assert.Contains(list.RootElement.GetProperty("tags").EnumerateArray(), t => t.GetProperty("block").GetString() == "LOT_START_REQ" && t.GetProperty("item").GetString() == "LOT_ID" && t.GetProperty("value").GetString() == "LOT-7");
+
+            // 이름은 URL 인코딩한다.
+            (code, item) = await SendAsync(remote, "GET", "/api/devices/EQ01_PLC/tags/" + Uri.EscapeDataString("EQ01_LOT_START_REQ") + "/LOT_ID");
+            Assert.Equal("LOT-7", item.RootElement.GetProperty("value").GetString());
+
+            lock (actions)
+            {
+                Assert.Equal(2, actions.Count);
+                Assert.Equal("EQ01_PLC", actions[0].Device);
+                Assert.Equal("태그 EQ01_LOT_START_REQ.QTY에 썼다: 25", actions[0].Text);
+                Assert.Equal("태그 EQ01_LOT_START_REQ에 썼다: LOT_ID=LOT-7, QTY=3", actions[1].Text);
+            }
+        }
+
+        [Fact]
+        public async Task Workflows_run_pause_resume_faults_and_snapshot()
+        {
+            await using var host = await StartAsync();
+            var remote = host.Remote!;
+            var device = host.Devices[0].Device!;
+            var actions = new List<RemoteActionEventArgs>();
+            remote.Acted += (s, e) => { lock (actions) actions.Add(e); };
+
+            var (code, workflows) = await SendAsync(remote, "GET", "/api/devices/EQ01_PLC/workflows");
+            Assert.Equal(200, code);
+            var reference = workflows.RootElement.GetProperty("workflows").EnumerateArray().Single(w => w.GetProperty("id").GetString() == "reference");
+            Assert.Equal("참고: 워크플로우 기능 모음", reference.GetProperty("name").GetString());
+            Assert.StartsWith("수동", reference.GetProperty("trigger").GetString());
+
+            JsonDocument run;
+            (code, run) = await SendAsync(remote, "POST", "/api/devices/EQ01_PLC/workflows/reference/run?wait=true");
+            Assert.Equal(200, code);
+            Assert.Equal("Succeeded", run.RootElement.GetProperty("status").GetString());
+            Assert.True(run.RootElement.GetProperty("runId").GetInt32() > 0);
+
+            (code, run) = await SendAsync(remote, "POST", "/api/devices/EQ01_PLC/workflows/" + Uri.EscapeDataString("참고: 워크플로우 기능 모음") + "/run");
+            Assert.Equal(202, code);
+            Assert.True(run.RootElement.GetProperty("accepted").GetBoolean());
+
+            JsonDocument paused;
+            (code, paused) = await SendAsync(remote, "POST", "/api/devices/EQ01_PLC/workflows/alive-toggle/pause");
+            Assert.Equal(200, code);
+            Assert.True(paused.RootElement.GetProperty("paused").GetBoolean());
+            Assert.True(host.Devices[0].Engine!.Workflows.Single(w => w.Id == "alive-toggle").IsPaused);
+            (code, paused) = await SendAsync(remote, "POST", "/api/devices/EQ01_PLC/workflows/alive-toggle/resume");
+            Assert.False(paused.RootElement.GetProperty("paused").GetBoolean());
+
+            JsonDocument faults;
+            (code, faults) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/faults",
+                "{\"scope\": \"writes\", \"tag\": \"EQ01_LOT_START_REPLY\", \"response\": \"errorEndCode\", \"endCode\": \"C05B\", \"count\": 2}");
+            Assert.Equal(200, code);
+            Assert.True(faults.RootElement.GetProperty("active").GetBoolean());
+            Assert.Equal("writes", faults.RootElement.GetProperty("scope").GetString());
+            Assert.Equal("errorEndCode", faults.RootElement.GetProperty("response").GetString());
+            Assert.Equal("C05B", faults.RootElement.GetProperty("endCode").GetString());
+            Assert.Equal(FaultResponse.ErrorEndCode, device.Faults.Response);
+            Assert.Equal("EQ01_LOT_START_REPLY", device.Faults.Tag);
+
+            // GET으로 받은 것을 그대로 다시 넣어도 된다.
+            (code, faults) = await SendAsync(remote, "GET", "/api/devices/EQ01_PLC/faults");
+            (code, _) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/faults", faults.RootElement.GetRawText());
+            Assert.Equal(200, code);
+
+            (code, faults) = await SendAsync(remote, "DELETE", "/api/devices/EQ01_PLC/faults");
+            Assert.Equal(200, code);
+            Assert.False(faults.RootElement.GetProperty("active").GetBoolean());
+            Assert.False(device.Faults.IsActive);
+
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", "41");
+            JsonDocument snapshot;
+            (code, snapshot) = await SendAsync(remote, "GET", "/api/devices/EQ01_PLC/snapshot");
+            Assert.Equal(200, code);
+            var saved = snapshot.RootElement.GetRawText();
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", "0");
+            JsonDocument applied;
+            (code, applied) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/snapshot", saved);
+            Assert.Equal(200, code);
+            Assert.Contains(applied.RootElement.GetProperty("written").EnumerateArray(), b => b.GetString() == "LOT_START_REQ");
+            Assert.Empty(applied.RootElement.GetProperty("problems").EnumerateArray());
+            Assert.Equal("41", device.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+
+            lock (actions)
+            {
+                Assert.Contains(actions, a => a.Text == "워크플로우 실행: 참고: 워크플로우 기능 모음");
+                Assert.Contains(actions, a => a.Text == "워크플로우 정지: 살아 있음 비트 토글");
+                Assert.Contains(actions, a => a.FaultsChanged && a.Text.StartsWith("통신 이상을 켰다: 쓰기(EQ01_LOT_START_REPLY): 오류 C05B 응답 (앞 2번)"));
+                Assert.Contains(actions, a => a.FaultsChanged && a.Text == "통신 이상을 모두 껐다.");
+                Assert.Contains(actions, a => a.Text.StartsWith("메모리 스냅숏에서 블록 "));
+            }
+        }
+
+        [Theory]
+        [InlineData("GET", "/nope", null, 404, "/api로 시작한다")]
+        [InlineData("GET", "/api/devices/NOPE/tags", null, 404, "장치 'NOPE'가 없다. 있는 장치: EQ01_PLC")]
+        [InlineData("GET", "/api/devices/EQ01_PLC/tags/NOPE", null, 404, "태그(블록) 'NOPE'가 없다")]
+        [InlineData("GET", "/api/devices/EQ01_PLC/tags/EQ01_STATUS/NOPE", null, 404, "NOPE")]
+        [InlineData("POST", "/api/status", null, 405, "GET만 받는다")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/tags/EQ01_STATUS/MODE", "{\"val\": 1}", 400, "본문에 value가 없다")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/tags/EQ01_STATUS/MODE", "{bad", 400, "본문 JSON을 읽지 못했다")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/tags/EQ01_STATUS/MODE", "{\"value\": \"abc\"}", 400, "abc")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/faults", "{\"delayMs\": 999999}", 400, "응답 지연은 0~60000ms다.")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/faults", "{\"scope\": \"some\"}", 400, "scope 'some'는 all, reads, writes 중 하나다.")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/faults", "{\"delay\": 1}", 400, "모르는 키 'delay'")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/faults", "{\"tag\": \"NOPE\"}", 404, "'NOPE'가 없다")]
+        [InlineData("POST", "/api/devices/EQ01_PLC/workflows/nope/run", null, 404, "워크플로우 'nope'가 없다")]
+        [InlineData("PUT", "/api/devices/EQ01_PLC/snapshot", "{\"blocks\": 3}", 400, null)]
+        public async Task Bad_requests_get_a_status_and_a_reason(string method, string path, string? body, int expected, string? message)
+        {
+            await using var host = await StartAsync();
+            var (code, json) = await SendAsync(host.Remote!, method, path, body);
+            Assert.Equal(expected, code);
+            var error = json.RootElement.GetProperty("error").GetString()!;
+            if (message != null) Assert.Contains(message, error);
+        }
+
+        /// <summary>브라우저가 다른 사이트에서 보내는 요청(Origin, 다른 Host, JSON이 아닌 본문)은 받지 않는다.</summary>
+        [Fact]
+        public async Task Browser_style_requests_are_refused()
+        {
+            await using var host = await StartAsync();
+            var remote = host.Remote!;
+            var (code, json) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_STATUS/MODE", "{\"value\": 2}", "Origin: http://example.com\r\n");
+            Assert.Equal(403, code);
+            Assert.Contains("Origin", json.RootElement.GetProperty("error").GetString());
+
+            (code, json) = await SendAsync(remote, "GET", "/api/status", null, null, "evil.example:" + remote.LocalEndPoint.Port);
+            Assert.Equal(403, code);
+            Assert.Contains("Host 'evil.example:", json.RootElement.GetProperty("error").GetString());
+
+            (code, json) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_STATUS/MODE", "{\"value\": 2}", null, null, "text/plain");
+            Assert.Equal(415, code);
+            Assert.NotEqual("2", host.Devices[0].Device!.ReadItem("EQ01_STATUS", "MODE"));
+
+            (code, _) = await SendAsync(remote, "GET", "/api/status", null, null, "localhost:" + remote.LocalEndPoint.Port);
+            Assert.Equal(200, code);
+        }
+
+        [Fact]
+        public async Task Remote_is_off_unless_set_and_a_busy_port_leaves_the_devices_running()
+        {
+            var settings = Settings();
+            settings.Remote = null;
+            await using (var host = await EmulatorHost.StartAsync(settings))
+            {
+                Assert.Null(host.Remote);
+                Assert.Null(host.RemoteError);
+            }
+
+            var busy = new TcpListener(System.Net.IPAddress.Loopback, 0);
+            busy.Start();
+            try
+            {
+                settings = Settings();
+                settings.Remote = new RemoteSettings { Port = ((System.Net.IPEndPoint)busy.LocalEndpoint).Port };
+                await using var host = await EmulatorHost.StartAsync(settings);
+                Assert.Null(host.Remote);
+                Assert.StartsWith("원격 제어 포트 127.0.0.1:", host.RemoteError);
+                Assert.NotNull(host.Devices[0].Device);
+            }
+            finally
+            {
+                busy.Stop();
+            }
+
+            settings = EmulatorSettings.Parse("devices:\n  - name: A\n    mapFile: a.xml\nremote:\n  port: 8791\n");
+            Assert.Equal(8791, settings.Remote!.Port);
+            Assert.True(settings.Remote.Enabled);
+            Assert.Contains("remote.port 70000", Assert.Throws<InvalidDataException>(() => EmulatorSettings.Parse("devices: []\nremote:\n  port: 70000\n")).Message);
+            Assert.Contains("remote:", settings.ToYaml());
+
+            settings = EmulatorSettings.Parse("devices:\n  - name: A\n    listenAddress: 127.0.0.1\n    port: 8790\n    mapFile: a.xml\nremote:\n  port: 8790\n");
+            Assert.Contains(SettingsChecker.Check(settings), f => f.Level == CheckLevel.Warning && f.Message == "원격 제어(remote.port 8790)와 포트가 같다. 원격 제어를 켜지 못한다.");
+        }
+
+        [Fact]
+        public void Console_remote_option_parses()
+        {
+            Assert.Equal(8790, HeadlessOptions.Parse(new[] { "a.yaml", "--remote", "8790" }).RemotePort);
+            Assert.Contains("0~65535", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--remote", "x" })).Message);
+            Assert.Contains("--remote P", HeadlessOptions.Usage);
+        }
+
+        private static EmulatorSettings Settings()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            settings.Devices[0].Port = 0;
+            settings.Logs = new LogSettings { Enabled = false };
+            settings.Remote = new RemoteSettings { Port = 0 };
+            return settings;
+        }
+
+        private static async Task<EmulatorHost> StartAsync()
+        {
+            var host = await EmulatorHost.StartAsync(Settings());
+            Assert.Null(host.RemoteError);
+            Assert.NotNull(host.Remote);
+            return host;
+        }
+
+        private static async Task<(int Status, JsonDocument Json)> SendAsync(RemoteControlServer remote, string method, string path, string? body = null,
+            string? extraHeaders = null, string? hostHeader = null, string contentType = "application/json")
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync("127.0.0.1", remote.LocalEndPoint.Port);
+            var stream = client.GetStream();
+            var bytes = body is null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(body);
+            var head = method + " " + path + " HTTP/1.1\r\n" +
+                       "Host: " + (hostHeader ?? "127.0.0.1:" + remote.LocalEndPoint.Port.ToString(CultureInfo.InvariantCulture)) + "\r\n" +
+                       (bytes.Length > 0 ? "Content-Type: " + contentType + "\r\nContent-Length: " + bytes.Length.ToString(CultureInfo.InvariantCulture) + "\r\n" : string.Empty) +
+                       (extraHeaders ?? string.Empty) + "\r\n";
+            var headBytes = Encoding.ASCII.GetBytes(head);
+            await stream.WriteAsync(headBytes, 0, headBytes.Length);
+            await stream.WriteAsync(bytes, 0, bytes.Length);
+
+            var response = new MemoryStream();
+            await stream.CopyToAsync(response); // 서버는 응답 뒤 닫는다(Connection: close).
+            var text = Encoding.UTF8.GetString(response.ToArray());
+            var split = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            Assert.True(split > 0, "응답 머리가 없다: " + text);
+            var statusLine = text.Substring(0, text.IndexOf("\r\n", StringComparison.Ordinal));
+            Assert.StartsWith("HTTP/1.1 ", statusLine);
+            Assert.Contains("Content-Type: application/json; charset=utf-8", text.Substring(0, split));
+            var status = int.Parse(statusLine.Substring(9, 3), CultureInfo.InvariantCulture);
+            return (status, JsonDocument.Parse(text.Substring(split + 4)));
+        }
+    }
+}

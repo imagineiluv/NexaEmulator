@@ -311,8 +311,32 @@ namespace NexaEmulator.Desktop
             // 띄울 때 쓰지 못한 IOConfig 초기값·메모리 상태(태그 탭 아래에도 보인다).
             var skipped = _host.Devices.SelectMany(d => d.InitValues.Problems.Concat(d.Snapshot.Problems).Select(p => d.Name + ": " + p)).ToList();
             if (skipped.Count > 0) Notify(NoticeLevel.Warning, "띄울 때 쓰지 못한 값이 " + skipped.Count + "개 있다", string.Join(Environment.NewLine, skipped));
+            WatchRemote(_host);
             if (_devices.Count > 0) DeviceList.SelectedIndex = 0;
             UpdateStatusBar();
+        }
+
+        /// <summary>원격 제어로 바꾼 것을 장치 알림에 남기고, 통신 이상이 바뀌었으면 카드를 다시 그린다.</summary>
+        private void WatchRemote(EmulatorHost host)
+        {
+            if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어를 켜지 못했다", host.RemoteError);
+            if (!(host.Remote is RemoteControlServer remote)) return;
+            Notify(NoticeLevel.Info, "원격 제어 " + remote.BaseUrl + " (127.0.0.1만, 인증 없음)");
+            remote.Acted += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_host != host) return;
+                var runtime = host.Devices.FirstOrDefault(d => d.Name == e.Device);
+                if (runtime is null)
+                {
+                    SetStatus("원격: " + e.Text);
+                    return;
+                }
+
+                AddNotice(runtime, "원격: " + e.Text);
+                if (e.FaultsChanged && _device == runtime) ShowFaults();
+                if (_devices.FirstOrDefault(r => r.Runtime == runtime) is DeviceRow row) row.Refresh();
+                UpdateStatusBar();
+            }));
         }
 
         private async Task StopAsync()

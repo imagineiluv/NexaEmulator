@@ -65,6 +65,13 @@ namespace NexaEmulator.Configuration
                 }
             }
 
+            if (settings.Remote is RemoteSettings remote && remote.Enabled && remote.Port != 0)
+            {
+                // 장치를 먼저 띄우므로 원격 제어가 포트를 못 연다(127.0.0.1이나 0.0.0.0으로 받는 장치만 겹친다).
+                foreach (var device in enabled.Where(d => d.Port == remote.Port && ((d.ListenAddress ?? string.Empty).Trim() == "0.0.0.0" || (d.ListenAddress ?? string.Empty).Trim() == "127.0.0.1")))
+                    findings.Add(new SettingsFinding(device, CheckLevel.Warning, "원격 제어(remote.port " + remote.Port + ")와 포트가 같다. 원격 제어를 켜지 못한다."));
+            }
+
             foreach (var device in settings.Devices) findings.AddRange(CheckDevice(settings, device));
             return findings;
         }
