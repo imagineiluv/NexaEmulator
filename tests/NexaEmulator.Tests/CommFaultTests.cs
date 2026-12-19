@@ -75,6 +75,61 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Tag_faults_also_catch_multi_block_and_random_requests_that_touch_the_tag()
+        {
+            await using var device = await StartAsync();
+            var notices = new List<FaultInjectedEventArgs>();
+            device.FaultInjected += (s, e) => { lock (notices) notices.Add(e); };
+            using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
+            device.WriteItem("EQ01_LOT_START_REQ", "QTY", "25");
+            device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Tag = "EQ01_LOT_START_REQ", Response = FaultResponse.ErrorEndCode, EndCode = 0xC056 });
+
+            byte[] Blocks(params byte[][] specs) => new[] { (byte)specs.Length, (byte)0 }.Concat(specs.SelectMany(s => s)).ToArray();
+
+            // 다중 블록 읽기(0406): 응답 블록(D2100)만 읽으면 그대로, 요청 블록(D2011)이 끼면 오류 응답.
+            var (endCode, body) = await client.ExchangeAsync(0x0406, 0x0000, Blocks(McTestClient.DeviceSpec(McTestClient.D, 2100, 2)));
+            Assert.Equal(0, endCode);
+            Assert.Equal(4, body.Length);
+            (endCode, body) = await client.ExchangeAsync(0x0406, 0x0000, Blocks(McTestClient.DeviceSpec(McTestClient.D, 2100, 2), McTestClient.DeviceSpec(McTestClient.D, 2011, 1)));
+            Assert.Equal(0xC056, endCode);
+            Assert.Equal(new byte[] { 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x06, 0x04, 0x00, 0x00 }, body);
+
+            // 비트 블록: 신호 블록(B1A0~)을 워드로 읽는 블록도 겹치면 고른다.
+            device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Tag = "EQ01_SIGNAL", Response = FaultResponse.ErrorEndCode, EndCode = 0xC056 });
+            var bitBlock = new byte[] { 0, 1 }.Concat(McTestClient.DeviceSpec(McTestClient.B, 0x190, 2)).ToArray();
+            Assert.Equal(0xC056, (await client.ExchangeAsync(0x0406, 0x0000, bitBlock)).EndCode);
+
+            // 랜덤 읽기(0403): 2워드 점(D2010~2011)이 요청 블록과 겹친다.
+            device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Tag = "EQ01_LOT_START_REQ", Response = FaultResponse.ErrorEndCode, EndCode = 0xC056 });
+            var random = new byte[] { 1, 1 }.Concat(McTestClient.DeviceSpec(McTestClient.D, 2100, 0).Take(4)).Concat(McTestClient.DeviceSpec(McTestClient.D, 2010, 0).Take(4)).ToArray();
+            Assert.Equal(0xC056, (await client.ExchangeAsync(0x0403, 0x0000, random)).EndCode);
+
+            // 비트 단위 랜덤 쓰기(1402)와 다중 블록 쓰기(1406): 쓰기는 메모리에 들어가지 않는다.
+            device.SetFaults(new CommFaults { Scope = FaultScope.Writes, Tag = "EQ01_SIGNAL", Response = FaultResponse.ErrorEndCode, EndCode = 0xC05B });
+            var setBit = new byte[] { 1 }.Concat(McTestClient.DeviceSpec(McTestClient.B, 0x1A1, 0).Take(4)).Concat(new byte[] { 1 }).ToArray();
+            Assert.Equal(0xC05B, (await client.ExchangeAsync(0x1402, 0x0001, setBit)).EndCode);
+            Assert.Equal("0", device.ReadItem("EQ01_SIGNAL", "BUSY"));
+            device.SetFaults(new CommFaults { Scope = FaultScope.Writes, Tag = "EQ01_LOT_START_REQ", Response = FaultResponse.ErrorEndCode, EndCode = 0xC05B });
+            var multiWrite = Blocks(McTestClient.DeviceSpec(McTestClient.D, 2100, 1).Concat(new byte[] { 5, 0 }).ToArray(),
+                                    McTestClient.DeviceSpec(McTestClient.D, 2011, 1).Concat(new byte[] { 9, 0 }).ToArray());
+            Assert.Equal(0xC05B, (await client.ExchangeAsync(0x1406, 0x0000, multiWrite)).EndCode);
+            Assert.Equal("25", device.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+            Assert.Equal("0", device.ReadItem("EQ01_LOT_START_REPLY", "REPLY"));
+
+            lock (notices)
+            {
+                Assert.Equal(new[]
+                {
+                    "오류 C056 응답: 0406 0000 D2100×2 외 1곳",
+                    "오류 C056 응답: 0406 0000 B190×32점",
+                    "오류 C056 응답: 0403 0000 D2100×1 외 1곳",
+                    "오류 C05B 응답: 1402 0001 B1A1×1점",
+                    "오류 C05B 응답: 1406 0000 D2100×1 외 1곳",
+                }, notices.Select(n => n.Message));
+            }
+        }
+
+        [Fact]
         public async Task No_response_drops_the_request_and_later_requests_still_answer()
         {
             await using var device = await StartAsync();
@@ -177,6 +232,12 @@ namespace NexaEmulator.Tests
 
             device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Tag = "EQ01_LOT_START_REQ", Response = FaultResponse.ErrorEndCode, EndCode = 0xC056 });
             Assert.Equal("D00000FF03FF00" + "0016" + "C056" + "00FF03FF00" + "0401" + "0000", await ExchangeAsync(read));
+
+            // ASCII 다중 블록 읽기(0406): 워드 블록 2개 중 하나(D2011)가 요청 블록과 겹친다.
+            const string blocks = "500000FF03FF00" + "0028" + "0010" + "0406" + "0000" + "02" + "00" + "D*" + "002100" + "0002" + "D*" + "002011" + "0001";
+            Assert.Equal("D00000FF03FF00" + "0016" + "C056" + "00FF03FF00" + "0406" + "0000", await ExchangeAsync(blocks));
+            device.SetFaults(new CommFaults());
+            Assert.StartsWith("D00000FF03FF00" + "0010" + "0000", await ExchangeAsync(blocks));
         }
 
         [Fact]

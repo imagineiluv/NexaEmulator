@@ -329,6 +329,30 @@ namespace NexaEmulator.Runtime
         }
     }
 
+    /// <summary>요청이 읽거나 쓰는 장치 구간 하나. <see cref="Count"/>는 워드 장치면 워드, 비트 장치면 점이다(<see cref="PlcBlock.Overlaps(McDevice, int, int)"/>와 같다).</summary>
+    internal readonly struct DeviceRange
+    {
+        public DeviceRange(McDevice device, int head, int count)
+        {
+            Device = device;
+            Head = head;
+            Count = count;
+        }
+
+        public McDevice Device { get; }
+
+        public int Head { get; }
+
+        public int Count { get; }
+
+        /// <summary>워드 단위로 적은 구간. 비트 장치면 한 워드가 16점이다.</summary>
+        public static DeviceRange Words(McDevice device, int head, int words) =>
+            new DeviceRange(device, head, McDeviceInfo.IsBitDevice(device) ? words * 16 : words);
+
+        public override string ToString() =>
+            DeviceAddress.Format(Device, Head) + "×" + Count.ToString(CultureInfo.InvariantCulture) + (McDeviceInfo.IsBitDevice(Device) ? "점" : string.Empty);
+    }
+
     /// <summary>MC 3E 요청 프레임 하나(바이너리 또는 ASCII). 이상 응답을 만들고 주소로 고를 만큼만 읽는다.</summary>
     internal sealed class McRequest
     {
@@ -362,6 +386,12 @@ namespace NexaEmulator.Runtime
         /// <summary>워드 단위 접근(하위 명령 0000). 비트 장치면 한 점이 16비트다.</summary>
         public bool WordUnit { get; private set; }
 
+        /// <summary>
+        /// 요청이 읽거나 쓰는 장치 구간들: 일괄(0401·1401)은 하나, 랜덤(0403·1402)은 장치마다, 다중 블록(0406·1406)은 블록마다.
+        /// Q/L 형식(하위 명령 0000·0001)만 읽는다. 그 밖의 명령이나 읽지 못한 프레임은 비어 있다.
+        /// </summary>
+        public IReadOnlyList<DeviceRange> Ranges { get; private set; } = Array.Empty<DeviceRange>();
+
         public bool IsRead => (Command & 0xFF00) == 0x0400;
 
         public bool IsWrite => (Command & 0xFF00) == 0x1400;
@@ -378,6 +408,7 @@ namespace NexaEmulator.Runtime
         {
             var text = Command.ToString("X4", CultureInfo.InvariantCulture) + " " + Subcommand.ToString("X4", CultureInfo.InvariantCulture);
             if (Device != null) text += " " + DeviceAddress.Format(Device.Value, Head) + "×" + Points.ToString(CultureInfo.InvariantCulture) + (WordUnit ? string.Empty : "점");
+            else if (Ranges.Count > 0) text += " " + Ranges[0] + (Ranges.Count > 1 ? " 외 " + (Ranges.Count - 1).ToString(CultureInfo.InvariantCulture) + "곳" : string.Empty);
             return (IsAscii ? "ASCII " : string.Empty) + text;
         }
 
@@ -483,6 +514,11 @@ namespace NexaEmulator.Runtime
                 request.Head = raw[p + 6] | (raw[p + 7] << 8) | (raw[p + 8] << 16);
                 request.Points = raw[p + 10] | (raw[p + 11] << 8);
                 request.WordUnit = request.Subcommand == 0x0000;
+                request.Ranges = new[] { request.BatchRange() };
+            }
+            else if (length >= 6)
+            {
+                request.Ranges = BinaryRanges(request.Command, request.Subcommand, raw, p + 6, p + length);
             }
 
             return request;
@@ -527,10 +563,141 @@ namespace NexaEmulator.Runtime
                     request.Head = head;
                     request.Points = points;
                     request.WordUnit = request.Subcommand == 0x0000;
+                    request.Ranges = new[] { request.BatchRange() };
                 }
+            }
+            else if (payload.Length >= 12)
+            {
+                request.Ranges = AsciiRanges(request.Command, request.Subcommand, payload);
             }
 
             return request;
+        }
+
+        /// <summary>일괄 읽기·쓰기의 구간. 워드 단위로 비트 장치를 읽으면 한 점이 16비트다.</summary>
+        private DeviceRange BatchRange() =>
+            WordUnit ? DeviceRange.Words(Device!.Value, Head, Points) : new DeviceRange(Device!.Value, Head, Points);
+
+        /// <summary>
+        /// 바이너리 랜덤·다중 블록 명령의 장치 구간. <paramref name="at"/>은 하위 명령 뒤, <paramref name="end"/>는 프레임 끝이다.
+        /// 장치 하나는 머리 번호(3) + 장치 코드(1)다. 프레임이 짧거나 장치 코드를 모르면 거기까지만 돌려준다.
+        /// </summary>
+        private static IReadOnlyList<DeviceRange> BinaryRanges(ushort command, ushort subcommand, byte[] raw, int at, int end)
+        {
+            var ranges = new List<DeviceRange>();
+            bool Spec(int offset, out McDevice device, out int head)
+            {
+                device = default;
+                head = 0;
+                if (offset + 4 > end) return false;
+                head = raw[offset] | (raw[offset + 1] << 8) | (raw[offset + 2] << 16);
+                return McDeviceInfo.TryFromBinaryCode(raw[offset + 3], out device);
+            }
+
+            int Points(int offset) => offset + 2 <= end ? raw[offset] | (raw[offset + 1] << 8) : -1;
+
+            if (command == 0x1402 && subcommand == 0x0001)
+            {
+                // 비트 단위 랜덤 쓰기: 점수(1), 장치마다 장치(4) + 켜기·끄기(1).
+                if (at + 1 > end) return ranges;
+                var count = raw[at++];
+                for (var i = 0; i < count && Spec(at, out var device, out var head); i++, at += 5) ranges.Add(new DeviceRange(device, head, 1));
+                return ranges;
+            }
+
+            if (subcommand != 0x0000 || at + 2 > end) return ranges;
+            int first = raw[at], second = raw[at + 1];
+            at += 2;
+            switch (command)
+            {
+                case 0x0403:
+                case 0x1402:
+                    // 랜덤 읽기·워드 단위 랜덤 쓰기: 워드 점수(1), 2워드 점수(1), 장치마다 장치(4) [+ 쓸 값 2·4바이트].
+                    var write = command == 0x1402;
+                    for (var i = 0; i < first + second; i++)
+                    {
+                        if (!Spec(at, out var device, out var head)) break;
+                        var words = i < first ? 1 : 2;
+                        ranges.Add(DeviceRange.Words(device, head, words));
+                        at += 4 + (write ? words * 2 : 0);
+                    }
+
+                    break;
+                case 0x0406:
+                case 0x1406:
+                    // 다중 블록 읽기·쓰기: 워드 블록 수(1), 비트 블록 수(1), 블록마다 장치(4) + 점수(2, 워드) [+ 쓸 값].
+                    for (var i = 0; i < first + second; i++)
+                    {
+                        if (!Spec(at, out var device, out var head)) break;
+                        var points = Points(at + 4);
+                        if (points < 0) break;
+                        ranges.Add(DeviceRange.Words(device, head, points));
+                        at += 6 + (command == 0x1406 ? points * 2 : 0);
+                    }
+
+                    break;
+            }
+
+            return ranges;
+        }
+
+        /// <summary>ASCII 랜덤·다중 블록 명령의 장치 구간. 장치 하나는 장치 코드(2) + 머리 번호(6)이고 수는 16진이다.</summary>
+        private static IReadOnlyList<DeviceRange> AsciiRanges(ushort command, ushort subcommand, string payload)
+        {
+            var ranges = new List<DeviceRange>();
+            int Hex(int offset, int width) =>
+                offset + width <= payload.Length && int.TryParse(payload.Substring(offset, width), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value) ? value : -1;
+            bool Spec(int offset, out McDevice device, out int head)
+            {
+                device = default;
+                head = 0;
+                if (offset + 8 > payload.Length || !McDeviceInfo.TryFromAsciiCode(payload.Substring(offset, 2), out device)) return false;
+                var style = McDeviceInfo.UsesHexNumberInAscii(device) ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
+                return int.TryParse(payload.Substring(offset + 2, 6), style, CultureInfo.InvariantCulture, out head);
+            }
+
+            var at = 12;
+            if (command == 0x1402 && subcommand == 0x0001)
+            {
+                // 비트 단위 랜덤 쓰기: 점수(2), 장치마다 장치(8) + 켜기·끄기(2).
+                var count = Hex(at, 2);
+                at += 2;
+                for (var i = 0; i < count && Spec(at, out var device, out var head); i++, at += 10) ranges.Add(new DeviceRange(device, head, 1));
+                return ranges;
+            }
+
+            int first = Hex(at, 2), second = Hex(at + 2, 2);
+            if (subcommand != 0x0000 || first < 0 || second < 0) return ranges;
+            at += 4;
+            switch (command)
+            {
+                case 0x0403:
+                case 0x1402:
+                    var write = command == 0x1402;
+                    for (var i = 0; i < first + second; i++)
+                    {
+                        if (!Spec(at, out var device, out var head)) break;
+                        var words = i < first ? 1 : 2;
+                        ranges.Add(DeviceRange.Words(device, head, words));
+                        at += 8 + (write ? words * 4 : 0);
+                    }
+
+                    break;
+                case 0x0406:
+                case 0x1406:
+                    for (var i = 0; i < first + second; i++)
+                    {
+                        if (!Spec(at, out var device, out var head)) break;
+                        var points = Hex(at + 8, 4);
+                        if (points < 0) break;
+                        ranges.Add(DeviceRange.Words(device, head, points));
+                        at += 12 + (command == 0x1406 ? points * 4 : 0);
+                    }
+
+                    break;
+            }
+
+            return ranges;
         }
 
         private static bool IsBatch(ushort command, ushort subcommand) =>

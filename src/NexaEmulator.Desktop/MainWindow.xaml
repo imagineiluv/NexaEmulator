@@ -1244,7 +1244,7 @@
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="태그" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultTagBox" Width="200" AutomationProperties.Name="통신 이상 태그"
-                             ToolTip="이 태그(블록)와 주소가 겹치는 일괄 읽기·쓰기(0401·1401)만 고른다. 비우면 주소로 고르지 않는다." />
+                             ToolTip="이 태그(블록)와 주소가 겹치는 읽기·쓰기만 고른다: 일괄(0401·1401), 랜덤(0403·1402), 다중 블록(0406·1406). 랜덤·다중 블록은 적힌 장치 중 하나라도 겹치면 고른다. 비우면 주소로 고르지 않는다." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="지연(ms)" Style="{StaticResource Nx.FormLabel}" />

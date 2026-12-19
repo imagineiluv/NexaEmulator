@@ -44,7 +44,10 @@ namespace NexaEmulator.Runtime
 
         public FaultScope Scope { get; set; }
 
-        /// <summary>이 태그(블록)와 주소가 겹치는 일괄 읽기·쓰기(0401·1401)만 고른다. 비우면 주소로 고르지 않는다.</summary>
+        /// <summary>
+        /// 이 태그(블록)와 주소가 겹치는 읽기·쓰기만 고른다: 일괄(0401·1401), 랜덤(0403·1402), 다중 블록(0406·1406).
+        /// 랜덤·다중 블록은 요청에 적힌 장치 중 하나라도 겹치면 고른다. 비우면 주소로 고르지 않는다.
+        /// </summary>
         public string? Tag { get; set; }
 
         /// <summary>고른 요청의 응답을 이만큼 늦게 보낸다(ms). 쓰기는 바로 메모리에 들어가고 응답만 늦다.</summary>
@@ -166,10 +169,9 @@ namespace NexaEmulator.Runtime
             if (Faults.Scope == FaultScope.Reads && !request.IsRead) return false;
             if (Faults.Scope == FaultScope.Writes && !request.IsWrite) return false;
             if (Block is null) return true;
-            if (request.Device is null) return false;
-            var device = request.Device.Value;
-            var points = request.WordUnit && McDeviceInfo.IsBitDevice(device) ? request.Points * 16 : request.Points;
-            return Block.Overlaps(device, request.Head, points);
+            foreach (var range in request.Ranges)
+                if (Block.Overlaps(range.Device, range.Head, range.Count)) return true;
+            return false;
         }
     }
 }
