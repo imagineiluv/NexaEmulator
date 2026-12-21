@@ -16,8 +16,8 @@ namespace NexaEmulator.Tests
     }
 
     /// <summary>
-    /// 화면 부품 시험용 STA 스레드 하나. 프로그램과 같은 리소스(App.xaml)를 올린다.
-    /// 메인 창은 사용자 폴더의 설정을 읽고 쓰므로 여기서 띄우지 않는다.
+    /// 화면 부품 시험용 STA 스레드 하나. 프로그램과 같은 색·부품 스타일을 올린다.
+    /// 메인 창은 사용자 폴더의 설정을 읽고 쓰고 장치를 띄우므로 여기서 열지 않는다.
     /// </summary>
     public sealed class WpfThread : IDisposable
     {
@@ -81,7 +81,7 @@ namespace NexaEmulator.Tests
             }
         }
 
-        /// <summary>스레드를 끝낸다. 남겨 두면 시험이 끝난 뒤에도 시험 프로그램이 끝나지 않는다.</summary>
+        /// <summary>스레드를 끝낸다.</summary>
         public void Dispose()
         {
             _ui?.InvokeShutdown();
@@ -94,8 +94,14 @@ namespace NexaEmulator.Tests
             try
             {
                 if (Application.ResourceAssembly is null) Application.ResourceAssembly = typeof(App).Assembly;
-                var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                app.InitializeComponent();
+                // App을 만들면 StartupUri 때문에 메인 창이 떠서 사용자의 마지막 설정을 바꾸고 장치를 띄운다. 리소스만 올린다.
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                foreach (var theme in new[] { "Light", "Controls" })
+                {
+                    var uri = new Uri($"/NexaEmulator;component/Themes/{theme}.xaml", UriKind.Relative);
+                    app.Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(uri));
+                }
+
                 _ui = Dispatcher.CurrentDispatcher;
             }
             catch (Exception ex)

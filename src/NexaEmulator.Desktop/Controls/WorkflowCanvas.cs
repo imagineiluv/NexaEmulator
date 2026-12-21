@@ -129,6 +129,24 @@ namespace NexaEmulator.Desktop.Controls
             SelectionChanged?.Invoke(this, nodeId);
         }
 
+        /// <summary>
+        /// 메뉴를 연 카드의 노드를 먼저 고른다(메뉴가 그 노드에 쓴다). 단추를 누를 때 고르면 카드를 새로 그리므로,
+        /// 뗄 때 메뉴를 열 카드가 이미 없어져 메뉴가 열리지 않는다.
+        /// </summary>
+        protected override void OnContextMenuOpening(ContextMenuEventArgs e)
+        {
+            var at = e.OriginalSource as DependencyObject;
+            while (at != null && !(at is NodeCard) && at != this)
+            {
+                at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at);
+            }
+
+            // 먼저 포커스를 옮겨 오른쪽 칸 글 상자의 입력을 지금 고른 노드에 넣게 한다.
+            Focus();
+            if (at is NodeCard card) Select(card.NodeId);
+            base.OnContextMenuOpening(e);
+        }
+
         /// <summary>노드 카드가 둘러싼 ScrollViewer 안에 보이도록 스크롤한다. 크기가 바뀐 뒤에 해야 해서 한 박자 늦춘다.</summary>
         public void ScrollToNode(string nodeId)
         {
@@ -352,12 +370,6 @@ namespace NexaEmulator.Desktop.Controls
             card.MouseLeftButtonDown += OnNodeMouseDown;
             card.MouseMove += OnNodeMouseMove;
             card.MouseLeftButtonUp += OnNodeMouseUp;
-            // 오른쪽 단추로 누른 노드를 먼저 고른다(메뉴가 그 노드에 쓴다).
-            card.MouseRightButtonDown += (s, e) =>
-            {
-                Focus();
-                if (_selected != node.Id) Select(node.Id);
-            };
             SetLeft(card, node.X);
             SetTop(card, node.Y);
             Children.Add(card);
