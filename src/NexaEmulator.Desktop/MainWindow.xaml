@@ -267,11 +267,13 @@
       <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="Cell" TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
@@ -967,7 +969,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="워크플로우" Width="180">
+                  <DataGridTemplateColumn Header="워크플로우" Width="1.2*" MinWidth="110">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Workflow}" Style="{StaticResource Cell}" FontWeight="SemiBold" />
@@ -990,7 +992,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="노드" Width="130">
+                  <DataGridTemplateColumn Header="노드" Width="*" MinWidth="80">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Node}" Style="{StaticResource MonoCell}" />
@@ -1004,10 +1006,10 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="내용" Width="*">
+                  <DataGridTemplateColumn Header="내용" Width="4*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
-                        <TextBlock Text="{Binding Message}" Style="{StaticResource MutedCell}" ToolTip="{Binding Message}" />
+                        <TextBlock Text="{Binding Message}" Style="{StaticResource MutedCell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
@@ -1095,12 +1097,12 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="200" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="160" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="140" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="100" ElementStyle="{StaticResource MonoCell}" />
-                  <DataGridTextColumn Header="표현" Binding="{Binding Representation}" IsReadOnly="True" Width="90" ElementStyle="{StaticResource MutedCell}" />
-                  <DataGridTextColumn Header="값 (눌러서 고친다)" Binding="{Binding Value, UpdateSourceTrigger=LostFocus}" Width="*"
+                  <DataGridTextColumn x:Name="TagIoNameColumn" Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="1.3*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="1.3*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="*" MinWidth="80" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="SizeToCells" MinWidth="90" ElementStyle="{StaticResource MonoCell}" />
+                  <DataGridTextColumn Header="표현" Binding="{Binding Representation}" IsReadOnly="True" Width="SizeToCells" MinWidth="80" ElementStyle="{StaticResource MutedCell}" />
+                  <DataGridTextColumn Header="값 (눌러서 고친다)" Binding="{Binding Value, UpdateSourceTrigger=LostFocus}" Width="1.5*" MinWidth="130"
                                       ElementStyle="{StaticResource MonoCell}" EditingElementStyle="{StaticResource Nx.CellEditor}" />
                 </DataGrid.Columns>
               </DataGrid>
@@ -1133,10 +1135,10 @@
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" ElementStyle="{StaticResource MonoCell}" />
                     <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" ElementStyle="{StaticResource MutedCell}" />
-                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="220" ElementStyle="{StaticResource Cell}" />
-                    <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" Width="180" ElementStyle="{StaticResource MutedCell}" />
-                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="1.5*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                    <DataGridTextColumn x:Name="WatchIoNameColumn" Header="IOName" Binding="{Binding IoNames}" Width="1.2*" MinWidth="90" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
                     <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" ElementStyle="{StaticResource MutedCell}" />
                   </DataGrid.Columns>
                 </DataGrid>
@@ -1338,17 +1340,17 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="주소" Width="150">
+                  <DataGridTemplateColumn Header="주소" Width="SizeToCells" MinWidth="110">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Address}" Style="{StaticResource MonoCell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="태그" Width="190">
+                  <DataGridTemplateColumn Header="태그" Width="*" MinWidth="110">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
-                        <TextBlock Text="{Binding Tags}" Style="{StaticResource Cell}" ToolTip="{Binding Tags}" />
+                        <TextBlock Text="{Binding Tags}" Style="{StaticResource Cell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
@@ -1359,7 +1361,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="데이터 미리보기" Width="*">
+                  <DataGridTemplateColumn Header="데이터 미리보기" Width="2*" MinWidth="130">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Preview}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
@@ -1403,15 +1405,15 @@
                           <DataGridTemplateColumn Header="항목" Width="1.2*">
                             <DataGridTemplateColumn.CellTemplate>
                               <DataTemplate>
-                                <StackPanel Orientation="Horizontal">
+                                <DockPanel ToolTip="{Binding ItemToolTip}">
                                   <Ellipse Style="{StaticResource ToneDot}" />
-                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" ToolTip="{Binding Block}" />
-                                </StackPanel>
+                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" desktop:TrimmedToolTip.IsEnabled="False" />
+                                </DockPanel>
                               </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                           </DataGridTemplateColumn>
-                          <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="90" ElementStyle="{StaticResource MonoCell}" />
-                          <DataGridTextColumn Header="타입" Binding="{Binding Type}" Width="80" ElementStyle="{StaticResource MutedCell}" />
+                          <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="SizeToCells" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
+                          <DataGridTextColumn Header="타입" Binding="{Binding Type}" Width="SizeToCells" MinWidth="70" ElementStyle="{StaticResource MutedCell}" />
                           <DataGridTextColumn Header="값" Binding="{Binding Value}" Width="1.5*" ElementStyle="{StaticResource MonoCell}" />
                         </DataGrid.Columns>
                       </DataGrid>

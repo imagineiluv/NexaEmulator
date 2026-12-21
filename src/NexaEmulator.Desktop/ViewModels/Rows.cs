@@ -681,6 +681,8 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Block { get; }
 
+        public string ItemToolTip => Block + "." + Item;
+
         public string Address { get; }
 
         public string Type { get; }

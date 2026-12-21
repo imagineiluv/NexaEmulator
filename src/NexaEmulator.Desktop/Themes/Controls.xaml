@@ -676,6 +676,30 @@
 
   <!-- ───────── 표 ───────── -->
 
+  <!-- 열 너비를 끄는 손잡이. 두 번 누르면 내용에 맞춘다. DataGrid가 PART_ 이름으로 찾는다. -->
+  <Style x:Key="Nx.GridHeaderGripper" TargetType="Thumb">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Cursor" Value="SizeWE" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Border Background="Transparent">
+            <Border x:Name="Line" Width="2" HorizontalAlignment="Center" Background="{DynamicResource Nx.Accent}" Visibility="Hidden" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="Nx.GridHeader" TargetType="DataGridColumnHeader">
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
     <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
@@ -684,10 +708,31 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="DataGridColumnHeader">
-          <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,0,1"
-                  Padding="12,9">
-            <ContentPresenter VerticalAlignment="Center" />
-          </Border>
+          <Grid>
+            <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,0,1"
+                    Padding="12,9">
+              <DockPanel LastChildFill="True">
+                <Path x:Name="SortArrow" DockPanel.Dock="Right" Data="M0,4 L4,0 L8,4 Z" Fill="{DynamicResource Nx.TextMuted}" Margin="4,0,0,0"
+                      VerticalAlignment="Center" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5" />
+                <ContentPresenter VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+            <Thumb x:Name="PART_LeftHeaderGripper" HorizontalAlignment="Left" Style="{StaticResource Nx.GridHeaderGripper}" />
+            <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right" Style="{StaticResource Nx.GridHeaderGripper}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="SortDirection" Value="Ascending">
+              <Setter TargetName="SortArrow" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="SortDirection" Value="Descending">
+              <Setter TargetName="SortArrow" Property="Visibility" Value="Visible" />
+              <Setter TargetName="SortArrow" Property="RenderTransform">
+                <Setter.Value>
+                  <RotateTransform Angle="180" />
+                </Setter.Value>
+              </Setter>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -738,6 +783,7 @@
     <Setter Property="HeadersVisibility" Value="Column" />
     <Setter Property="RowHeight" Value="34" />
     <Setter Property="CanUserResizeRows" Value="False" />
+    <Setter Property="MinColumnWidth" Value="52" />
     <Setter Property="SelectionMode" Value="Single" />
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource Nx.GridHeader}" />
     <Setter Property="CellStyle" Value="{StaticResource Nx.GridCell}" />

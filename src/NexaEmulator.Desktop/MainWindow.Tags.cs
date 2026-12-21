@@ -28,6 +28,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             var watch = _device != null && _tagWatches.TryGetValue(_device, out var w) ? w : null;
             UpdateWatchSummary();
+            UpdateIoNameColumns();
             if (device is null)
             {
                 ShowTagWarnings(_device?.Error ?? string.Empty, _device?.Error != null);
@@ -51,6 +52,13 @@ namespace NexaEmulator.Desktop
             else
                 ShowTagWarnings(summary + " 경고 " + warnings.Count + "개" + Environment.NewLine + string.Join(Environment.NewLine, warnings), true);
             RefreshTagValues();
+        }
+
+        /// <summary>IOConfig 없이 MAP만 쓰면 IOName 열은 늘 비므로 숨긴다. 값 기록은 모든 장치의 값이라 한 장치라도 있으면 보인다.</summary>
+        private void UpdateIoNameColumns()
+        {
+            TagIoNameColumn.Visibility = _device?.Device?.Catalog.IoTags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            WatchIoNameColumn.Visibility = _host?.Devices.Any(d => d.Device?.Catalog.IoTags.Count > 0) == true ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ShowTagWarnings(string text, bool warning)
