@@ -83,6 +83,7 @@
     <Compile Include="Runtime\McRelay.cs" />
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Runtime\RemoteControlServer.cs" />
+    <Compile Include="Runtime\ServiceAccess.cs" />
     <Compile Include="Tags\ItemCodec.cs" />
     <Compile Include="Tags\PlcBlock.cs" />
     <Compile Include="Tags\PlcMapReader.cs" />

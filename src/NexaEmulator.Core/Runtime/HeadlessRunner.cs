@@ -102,7 +102,7 @@ namespace NexaEmulator.Runtime
             "  --ascii       ASCII 3E 프레임으로 보낸다(기본 바이너리).  --timeout S  응답 하나를 기다리는 초. 기본 5.\n" +
             "\n" +
             "  Windows 서비스(관리자 권한):\n" +
-            "  --install-service    이 설정 파일로 도는 서비스를 만든다(자동 시작, 지연, 실패하면 다시 띄움). 콘솔 줄은 기록 폴더의 service-날짜.log.\n" +
+            "  --install-service    이 설정 파일로 도는 서비스를 만든다(LocalService 계정, 자동 시작, 지연, 실패하면 다시 띄움). 콘솔 줄은 기록 폴더의 service-날짜.log.\n" +
             "  --uninstall-service  서비스를 멈추고 지운다.\n" +
             "  --service-name N     서비스 이름. 기본 NexaEmulator. 설정 파일마다 다른 이름으로 여럿 둘 수 있다.\n" +
             "  --service            서비스 관리자가 띄울 때 쓰는 모드(직접 쓰지 않는다).\n" +
