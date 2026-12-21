@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
@@ -60,30 +61,11 @@ namespace NexaEmulator.Desktop
 
         // ── 트리거
 
-        private void FillTriggerTags()
-        {
-            var catalog = EditingCatalog;
-            TriggerTagBox.ItemsSource = catalog is null
-                ? new List<string>()
-                : catalog.IoTags.Select(t => t.IoName).Concat(catalog.Blocks.Select(b => b.Name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        }
-
-        private void FillTriggerItems()
-        {
-            var block = EditingCatalog?.FindBlock(TriggerTagBox.Text);
-            var items = new List<string> { string.Empty };
-            if (block != null) items.AddRange(block.Items.Select(i => i.Name));
-            var text = TriggerItemBox.Text;
-            TriggerItemBox.ItemsSource = items;
-            TriggerItemBox.Text = text;
-        }
-
         private void ShowTrigger()
         {
             var trigger = _editing?.Trigger ?? new TriggerSpec();
             TriggerKindBox.SelectedItem = TriggerKindBox.Items.Cast<Choice<TriggerKind>>().First(c => c.Value == trigger.Kind);
             TriggerTagBox.Text = trigger.Tag ?? string.Empty;
-            FillTriggerItems();
             TriggerItemBox.Text = trigger.Item ?? string.Empty;
             TriggerOpBox.SelectedItem = TriggerOpBox.Items.Cast<Choice<string>>().FirstOrDefault(c => c.Value == Condition.Normalize(trigger.Op));
             TriggerValueBox.Text = trigger.Value ?? string.Empty;
@@ -109,6 +91,14 @@ namespace NexaEmulator.Desktop
             TriggerIntervalBox.IsEnabled = kind == TriggerKind.Interval;
             TriggerQueueBox.IsEnabled = write || kind == TriggerKind.Manual;
         }
+
+        /// <summary>태그 칸에서 항목 줄을 고르면 항목 칸도 채운다. 트리거에는 두 값이 한 번에 들어간다.</summary>
+        private void OnTriggerTagPicked(object sender, TagPickedEventArgs e) =>
+            TriggerItemBox.Text = ItemFor(e.Match, TriggerItemBox.Text);
+
+        /// <summary>태그를 고른 뒤 항목 칸에 둘 글: 고른 항목, 없으면 새 블록에도 있는 지금 항목, 아니면 빈 글.</summary>
+        private static string ItemFor(TagMatch match, string current) =>
+            match.Item != null ? match.Item.Name : match.Block.FindItem(current) != null ? current : string.Empty;
 
         private void OnTriggerChanged(object sender, RoutedEventArgs e)
         {
@@ -191,8 +181,15 @@ namespace NexaEmulator.Desktop
                     foreach (var property in node.Type.Properties)
                     {
                         var row = new PropertyRow(property, node.GetText(property.Name));
+                        row.CatalogSource = () => EditingCatalog;
                         row.PropertyChanged += OnPropertyRowChanged;
                         _properties.Add(row);
+                    }
+
+                    foreach (var row in _properties.Where(r => r.Info.TagProperty != null))
+                    {
+                        var tag = _properties.First(r => r.Info.Name == row.Info.TagProperty);
+                        row.BlockSource = () => tag.Value;
                     }
                 }
 
@@ -299,6 +296,17 @@ namespace NexaEmulator.Desktop
             if (_loading || node is null || !(NodeJoinBox.SelectedItem is Choice<WorkflowJoinPolicy> choice) || choice.Value == node.JoinPolicy) return;
             node.JoinPolicy = choice.Value;
             MarkDirty();
+        }
+
+        /// <summary>노드의 태그 칸에서 골랐다. 항목 줄이면 항목 칸을 채우고, 블록 줄이면(항목이 여럿이면) 항목 칸으로 넘어간다.</summary>
+        private void OnTagPicked(object sender, TagPickedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.DataContext is PropertyRow row) || row.Info.Kind != NodePropertyKind.Tag) return;
+            var item = _properties.FirstOrDefault(r => r.Info.TagProperty == row.Info.Name);
+            if (item is null) return;
+            item.Value = ItemFor(e.Match, item.Value);
+            if (e.Match.Item is null && e.Match.Block.Items.Count > 1 && PropertyItems.ItemContainerGenerator.ContainerFromItem(item) is FrameworkElement container)
+                Dispatcher.BeginInvoke(new Action(() => container.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))));
         }
 
         private void OnPropertyRowChanged(object? sender, PropertyChangedEventArgs e)

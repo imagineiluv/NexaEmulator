@@ -138,7 +138,9 @@ namespace NexaEmulator.Desktop
             FlowCanvas.NodeMoved += (s, e) => MarkDirty();
             FlowCanvas.ZoomChanged += (s, e) => ZoomText.Text = (FlowCanvas.Zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
             FlowCanvas.KeyDown += OnCanvasKeyDown;
-            TriggerTagBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => FillTriggerItems()));
+            TriggerTagBox.CatalogSource = () => EditingCatalog;
+            TriggerItemBox.CatalogSource = () => EditingCatalog;
+            TriggerItemBox.BlockSource = () => TriggerTagBox.Text;
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
             PreviewKeyDown += OnWindowKeyDown;
             EmulatorLog.Logged += OnEmulatorLog;

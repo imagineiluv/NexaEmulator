@@ -23,13 +23,18 @@ namespace NexaEmulator.Workflows
         Operator,
         /// <summary>조건 묶기(all 모두, any 하나라도). 비우면 all.</summary>
         Match,
+        /// <summary>태그(블록 이름이나 IOName). 글자처럼 저장하고, 편집 화면이 고르는 목록을 보인다.</summary>
+        Tag,
+        /// <summary>블록의 항목. 어느 태그 칸의 항목인지는 <see cref="NodePropertyInfo.TagProperty"/>.</summary>
+        Item,
     }
 
     /// <summary>노드 속성 하나의 설명. 편집 화면이 이것으로 입력 칸을 만든다.</summary>
     public sealed class NodePropertyInfo
     {
-        public NodePropertyInfo(string name, string displayName, NodePropertyKind kind, bool required, string? defaultValue = null)
+        public NodePropertyInfo(string name, string displayName, NodePropertyKind kind, bool required, string? defaultValue = null, string? tagProperty = null)
         {
+            TagProperty = tagProperty;
             Name = name;
             DisplayName = displayName;
             Kind = kind;
@@ -46,6 +51,9 @@ namespace NexaEmulator.Workflows
         public bool Required { get; }
 
         public string? DefaultValue { get; }
+
+        /// <summary>항목 속성이면 그 항목이 든 블록을 적는 속성 이름(item → tag, fromItem → fromTag).</summary>
+        public string? TagProperty { get; }
     }
 
     /// <summary>에뮬레이터가 제공하는 노드 종류 하나.</summary>
@@ -82,8 +90,8 @@ namespace NexaEmulator.Workflows
     {
         public const string InputPort = "in";
 
-        private static readonly NodePropertyInfo Tag = new NodePropertyInfo("tag", "태그(IOName 또는 블록)", NodePropertyKind.Text, true);
-        private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false);
+        private static readonly NodePropertyInfo Tag = new NodePropertyInfo("tag", "태그(IOName 또는 블록)", NodePropertyKind.Tag, true);
+        private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목(하나뿐이면 비워도 됨)", NodePropertyKind.Item, false, null, "tag");
         private static readonly NodePropertyInfo Op = new NodePropertyInfo("op", "비교", NodePropertyKind.Operator, true, "eq");
         private static readonly NodePropertyInfo Value = new NodePropertyInfo("value", "값({태그.항목}은 그 값)", NodePropertyKind.Text, true);
         private static readonly NodePropertyInfo Also = new NodePropertyInfo("also", "함께 볼 조건(;로 나눔. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0)", NodePropertyKind.Text, false);
@@ -96,7 +104,7 @@ namespace NexaEmulator.Workflows
             new NodeTypeInfo("plc.write", "값 쓰기", "항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 항목 순서대로 쓴다. 값을 비우면 빈 글자를 쓴다(글자 항목 지우기). " +
                 "값에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다. {태그.항목+1%}는 항목 폭을 넘으면 돌아간다(65535+1은 0). 중괄호 글자는 {{ }}.",
                 typeof(PlcWriteNode), new[] { "out" },
-                new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Text, false),
+                new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Item, false, null, "tag"),
                     new NodePropertyInfo("value", "값(비우면 빈 글자, {태그.항목}은 그 값)", NodePropertyKind.Text, false) }),
             new NodeTypeInfo("plc.wait", "값 기다리기", "항목 값이 조건을 만족할 때까지 기다린다. 시간이 지나면 timeout 포트로 나간다. " +
                 "함께 볼 조건을 적으면 그 조건들과 묶어서(모두 또는 하나라도) 같은 순간에 만족할 때까지 기다린다.",
@@ -110,10 +118,10 @@ namespace NexaEmulator.Workflows
                 typeof(PlcCopyNode), new[] { "out" },
                 new[]
                 {
-                    new NodePropertyInfo("fromTag", "읽을 태그", NodePropertyKind.Text, true),
-                    new NodePropertyInfo("fromItem", "읽을 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false),
-                    new NodePropertyInfo("tag", "쓸 태그", NodePropertyKind.Text, true),
-                    new NodePropertyInfo("item", "쓸 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Text, false),
+                    new NodePropertyInfo("fromTag", "읽을 태그", NodePropertyKind.Tag, true),
+                    new NodePropertyInfo("fromItem", "읽을 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Item, false, null, "fromTag"),
+                    new NodePropertyInfo("tag", "쓸 태그", NodePropertyKind.Tag, true),
+                    new NodePropertyInfo("item", "쓸 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Item, false, null, "tag"),
                 }),
             new NodeTypeInfo("delay", "기다리기", "정한 시간만큼 기다린다.",
                 typeof(DelayNode), new[] { "out" },

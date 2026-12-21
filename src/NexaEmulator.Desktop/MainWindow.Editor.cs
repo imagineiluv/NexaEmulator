@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
+using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
@@ -36,7 +37,6 @@ namespace NexaEmulator.Desktop
                 EmptyEditorText.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
                 FlowCanvas.Model = model;
                 WorkflowNameBox.Text = model?.Name ?? string.Empty;
-                FillTriggerTags();
                 ShowTrigger();
                 ShowWorkflowInfo();
                 ShowSelectedNode();
@@ -113,7 +113,7 @@ namespace NexaEmulator.Desktop
         /// <summary>글 상자에 남아 있는 입력을 모델에 넣는다(포커스를 잃기 전에 저장을 누른 경우).</summary>
         private void CommitPendingEdits()
         {
-            if (Keyboard.FocusedElement is TextBox box) box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            if (!TagPicker.CommitFocused(Keyboard.FocusedElement as DependencyObject) && Keyboard.FocusedElement is TextBox box) box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
             ApplyNodeLabel();
             ApplyTrigger();
         }

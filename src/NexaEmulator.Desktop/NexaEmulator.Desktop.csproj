@@ -61,6 +61,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Controls\TagPicker.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -136,6 +140,9 @@
     <Compile Include="AccessibleName.cs" />
     <Compile Include="Controls\NoticeBar.xaml.cs">
       <DependentUpon>NoticeBar.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\TagPicker.xaml.cs">
+      <DependentUpon>TagPicker.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\WorkflowCanvas.cs" />
     <Compile Include="FieldError.cs" />

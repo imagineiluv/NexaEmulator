@@ -89,6 +89,7 @@
     <Compile Include="Tags\EditorCatalog.cs" />
     <Compile Include="Tags\NameSuggest.cs" />
     <Compile Include="Tags\TagCatalog.cs" />
+    <Compile Include="Tags\TagSearch.cs" />
     <Compile Include="Tags\WriteDecoder.cs" />
     <Compile Include="Testing\CommLogReplay.cs" />
     <Compile Include="Testing\ExpectationFile.cs" />
