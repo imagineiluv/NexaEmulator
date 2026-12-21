@@ -18,18 +18,18 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public IReadOnlyList<FieldFix> Fixes { get; }
 
-        /// <summary>칸 하나(<paramref name="property"/>)의 경고들. 고치기는 지금 글 <paramref name="value"/>에서 없는 이름만 바꾼 글이다.</summary>
-        public static IReadOnlyList<FieldWarning> For(IEnumerable<TagProblem> problems, string property, string value) =>
-            problems.Where(p => p.Property == property).Select(p => new FieldWarning(p.Message, Fix(p, value))).ToList();
+        /// <summary>칸 하나(<paramref name="property"/>)의 경고들. 고치기는 지금 글 <paramref name="value"/>에서 없는 이름만 바꾼 글이다. <paramref name="nodeTag"/>는 항목만 적은 줄의 블록(노드의 태그).</summary>
+        public static IReadOnlyList<FieldWarning> For(IEnumerable<TagProblem> problems, string property, string value, string? nodeTag = null) =>
+            problems.Where(p => p.Property == property).Select(p => new FieldWarning(p.Message, Fix(p, value, nodeTag))).ToList();
 
-        private static IReadOnlyList<FieldFix> Fix(TagProblem problem, string value)
+        private static IReadOnlyList<FieldFix> Fix(TagProblem problem, string value, string? nodeTag)
         {
             if (!(problem.Missing is Tags.MissingName missing)) return Array.Empty<FieldFix>();
-            return missing.Suggestions.Select(name => new FieldFix(problem.Property!, name, Replace(problem.Property!, value, missing, name)))
+            return missing.Suggestions.Select(name => new FieldFix(problem.Property!, name, Replace(problem.Property!, value, nodeTag, missing, name)))
                 .Where(f => f.Value != value).ToList();
         }
 
-        private static string Replace(string property, string value, Tags.MissingName missing, string name)
+        private static string Replace(string property, string value, string? nodeTag, Tags.MissingName missing, string name)
         {
             (string, string?) Rename(string tag, string? item)
             {
@@ -48,6 +48,8 @@ namespace NexaEmulator.Desktop.ViewModels
                 case "also":
                 case "while":
                     return ConditionList.Rewrite(value, Rename);
+                case "writes":
+                    return WriteList.Rewrite(value, nodeTag, Rename);
                 default:
                     return ValueTemplate.Rewrite(value, Rename);
             }

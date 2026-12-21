@@ -109,6 +109,7 @@
     <Compile Include="Workflows\WorkflowFolderWatch.cs" />
     <Compile Include="Workflows\WorkflowHistory.cs" />
     <Compile Include="Workflows\WorkflowModel.cs" />
+    <Compile Include="Workflows\WriteList.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

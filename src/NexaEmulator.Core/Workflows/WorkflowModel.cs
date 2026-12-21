@@ -82,6 +82,9 @@ namespace NexaEmulator.Workflows
                     if (ConditionList.NormalizeMatch(value) == ConditionList.All) Properties.Remove(property.Name);
                     else Properties[property.Name] = JsonValues.String(ConditionList.Any);
                     break;
+                case NodePropertyKind.Writes:
+                    Properties[property.Name] = JsonValues.String(value.Replace("\r\n", "\n"));
+                    break;
                 default:
                     Properties[property.Name] = JsonValues.String(text ?? string.Empty);
                     break;
@@ -110,6 +113,21 @@ namespace NexaEmulator.Workflows
             }
         }
 
+        /// <summary>쓸 값 목록을 앞의 두 줄과 남은 수로.</summary>
+        private string WritesSummary()
+        {
+            try
+            {
+                var tag = GetText("tag").Trim();
+                var entries = WriteList.Combine(tag, GetText("item"), GetText("value"), GetText("writes"));
+                return string.Join(", ", entries.Take(2).Select(e => (e.Tag is null ? tag + "." : string.Empty) + e)) + (entries.Count > 2 ? " 외 " + (entries.Count - 2) + "개" : string.Empty);
+            }
+            catch (FormatException)
+            {
+                return GetText("writes").Trim();
+            }
+        }
+
         /// <summary>캔버스에 보일 짧은 설명.</summary>
         public string Summary()
         {
@@ -118,6 +136,7 @@ namespace NexaEmulator.Workflows
                 case "plc.write":
                     var item = GetText("item");
                     var value = GetText("value");
+                    if (GetText("writes").Trim().Length > 0) return WritesSummary();
                     return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item) + " ← " + (value.Length == 0 ? "(빈 값)" : value);
                 case "plc.wait":
                     return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + AlsoSummary() +
@@ -310,6 +329,8 @@ namespace NexaEmulator.Workflows
             var errors = new List<string>();
             var trigger = Trigger.Problem();
             if (trigger != null) errors.Add(trigger);
+            errors.AddRange(Nodes.Where(n => n.TypeId == "plc.write" && n.GetText("tag").Trim().Length == 0 && n.GetText("writes").Trim().Length == 0)
+                .Select(n => "쓸 태그나 쓸 값 목록을 적어야 한다. (" + n.Id + ")"));
 
             WorkflowCompilationResult result;
             try
@@ -367,7 +388,15 @@ namespace NexaEmulator.Workflows
                 if (node.TypeId != "plc.copy") AddAll(node, "value", ValueTemplate.Find("노드 " + node.Id + " 값", node.GetText("value"), catalog));
                 if (node.GetText("also").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)
                     AddAll(node, "also", ConditionList.Find("노드 " + node.Id + " 함께 볼 조건", node.GetText("also"), node.GetText("match"), catalog));
-                if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0)
+                var writes = node.TypeId == "plc.write" && node.GetText("writes").Trim().Length > 0;
+                if (writes)
+                {
+                    if (node.GetText("tag").Trim().Length == 0 && (node.GetText("item").Trim().Length > 0 || node.GetText("value").Trim().Length > 0))
+                        Add(node, "tag", "항목이나 값을 적었으면 쓸 태그도 적어야 한다.");
+                    AddAll(node, "writes", WriteList.Find("노드 " + node.Id + " 쓸 값 목록", node.GetText("tag"), node.GetText("item"), node.GetText("value"), node.GetText("writes"), catalog));
+                }
+
+                if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0 && (!writes || node.GetText("item").Trim().Length > 0))
                 {
                     var block = catalog.FindBlock(node.GetText("tag"));
                     var item = node.GetText("item");

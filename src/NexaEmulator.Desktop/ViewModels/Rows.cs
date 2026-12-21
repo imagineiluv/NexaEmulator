@@ -301,7 +301,10 @@ namespace NexaEmulator.Desktop.ViewModels
         /// <summary>태그·항목을 고르는 칸(<see cref="Controls.TagPicker"/>).</summary>
         public bool IsTag => Info.Kind == NodePropertyKind.Tag || Info.Kind == NodePropertyKind.Item;
 
-        public bool IsText => !IsChoice && !IsTag;
+        /// <summary>한 줄에 하나씩 적는 목록 칸.</summary>
+        public bool IsLines => Info.Kind == NodePropertyKind.Writes;
+
+        public bool IsText => !IsChoice && !IsTag && !IsLines;
 
         /// <summary>고를 태그 목록을 주는 함수(화면이 넣는다).</summary>
         public Func<TagCatalog?>? CatalogSource { get; set; }

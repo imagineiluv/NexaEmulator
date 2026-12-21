@@ -27,6 +27,8 @@ namespace NexaEmulator.Workflows
         Tag,
         /// <summary>블록의 항목. 어느 태그 칸의 항목인지는 <see cref="NodePropertyInfo.TagProperty"/>.</summary>
         Item,
+        /// <summary>쓸 값 목록(<see cref="WriteList"/>). 한 줄에 하나.</summary>
+        Writes,
     }
 
     /// <summary>노드 속성 하나의 설명. 편집 화면이 이것으로 입력 칸을 만든다.</summary>
@@ -102,10 +104,12 @@ namespace NexaEmulator.Workflows
         public static IReadOnlyList<NodeTypeInfo> All { get; } = new[]
         {
             new NodeTypeInfo("plc.write", "값 쓰기", "항목에 값을 쓴다. 항목을 비우면 블록 전체에 쉼표로 이은 값을 항목 순서대로 쓴다. 값을 비우면 빈 글자를 쓴다(글자 항목 지우기). " +
+                "여러 항목은 \"쓸 값 목록\"에 한 줄씩 적는다. 블록마다 한 번에 쓰고, 블록은 적은 순서대로 쓴다. 데이터를 먼저, 요청·완료 비트는 마지막에 적는다. " +
                 "값에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로 바뀐다. {태그.항목+1%}는 항목 폭을 넘으면 돌아간다(65535+1은 0). 중괄호 글자는 {{ }}.",
                 typeof(PlcWriteNode), new[] { "out" },
-                new[] { Tag, new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Item, false, null, "tag"),
-                    new NodePropertyInfo("value", "값(비우면 빈 글자, {태그.항목}은 그 값)", NodePropertyKind.Text, false) }),
+                new[] { new NodePropertyInfo("tag", "태그(블록)", NodePropertyKind.Tag, false), new NodePropertyInfo("item", "항목(비우면 블록 전체)", NodePropertyKind.Item, false, null, "tag"),
+                    new NodePropertyInfo("value", "값(비우면 빈 글자, {태그.항목}은 그 값)", NodePropertyKind.Text, false),
+                    new NodePropertyInfo("writes", "쓸 값 목록(한 줄에 하나. 예: LOT_START_REPLY.RESULT = 1. 태그를 정했으면 RESULT = 1)", NodePropertyKind.Writes, false) }),
             new NodeTypeInfo("plc.wait", "값 기다리기", "항목 값이 조건을 만족할 때까지 기다린다. 시간이 지나면 timeout 포트로 나간다. " +
                 "함께 볼 조건을 적으면 그 조건들과 묶어서(모두 또는 하나라도) 같은 순간에 만족할 때까지 기다린다.",
                 typeof(PlcWaitNode), new[] { "matched", "timeout" },
@@ -384,9 +388,13 @@ namespace NexaEmulator.Workflows
 
         protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
-            var tag = Text(context, "tag");
+            var tag = OptionalText(context, "tag");
             var item = OptionalText(context, "item");
             var template = OptionalText(context, "value") ?? string.Empty;
+            var writes = OptionalText(context, "writes");
+            if (writes != null)
+                return Task.FromResult<(string?, string)>((null, WriteList.Write(Run.Device, tag, WriteList.Combine(tag, item, template, writes), Expand)));
+            if (tag is null) throw new InvalidOperationException("쓸 태그나 쓸 값 목록이 없다.");
             var value = Expand(template);
             var shown = Shown(value, template);
             var block = Run.Device.RequireBlock(tag);

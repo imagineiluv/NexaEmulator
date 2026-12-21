@@ -39,7 +39,7 @@ namespace NexaEmulator.Desktop
             var problems = _editing != null && EditingCatalog is TagCatalog catalog ? _editing.FindTagProblems(catalog) : Array.Empty<TagProblem>();
             var nodeId = _shownNode?.Id;
             var ofNode = nodeId is null ? new List<TagProblem>() : problems.Where(p => p.NodeId == nodeId).ToList();
-            foreach (var row in _properties) row.Warnings = FieldWarning.For(ofNode, row.Info.Name, row.Value);
+            foreach (var row in _properties) row.Warnings = FieldWarning.For(ofNode, row.Info.Name, row.Value, _shownNode?.GetText("tag"));
 
             var ofTrigger = problems.Where(p => p.NodeId is null).ToList();
             TriggerTagWarnings.ItemsSource = FieldWarning.For(ofTrigger, "tag", TriggerTagBox.Text);
