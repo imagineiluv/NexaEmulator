@@ -3,7 +3,7 @@
   "metadata": {
     "id": "reference",
     "name": "참고: 워크플로우 기능 모음",
-    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로, {태그.항목+1%}는 더한 값이 항목 폭을 넘으면 돌아간 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 여러 조건(아래 줄 ①~⑤): 값 확인을 true로 이으면 '그리고', false로 이으면 '또는'. 노드 하나에 \"함께 볼 조건\"(;로 나눔)과 \"조건 묶기\"(모두·하나라도)를 적으면 여러 태그를 한 번에 본다. 값 기다리기에 적으면 묶은 조건이 같은 순간에 맞을 때까지 기다린다. 쓰기 트리거에도 같은 칸이 있다.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 반복(flow.repeat)·호출(flow.call) 노드로 부른다. 변수·무작위·반복·호출은 '참고: 변수·무작위·반복·호출'(reference-flow)을 본다.",
+    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로, {태그.항목+1%}는 더한 값이 항목 폭을 넘으면 돌아간 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 여러 조건(아래 줄 ①~⑤): 노드 하나에 \"함께 볼 조건\"(;로 나눔)과 \"조건 묶기\"(모두·하나라도)를 적으면 여러 태그를 한 번에 본다(①③④). 갈래마다 다른 일을 하려면 값 확인을 이어 붙인다. false로 이으면 '또는'(②), true로 이으면 '그리고'다. 값 기다리기에 적으면 묶은 조건이 같은 순간에 맞을 때까지 기다린다. 쓰기 트리거에도 같은 칸이 있다.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 반복(flow.repeat)·호출(flow.call) 노드로 부른다. 변수·무작위·반복·호출은 '참고: 변수·무작위·반복·호출'(reference-flow)을 본다.",
     "extensions": {
       "nexa.plcemu": {
         "trigger": {
@@ -574,10 +574,11 @@
         ]
       },
       {
-        "id": "and_mode",
+        "id": "and_run",
         "typeId": "plc.check",
         "joinPolicy": "all",
         "properties": {
+          "also": "EQ01_STATUS.RUN = 1",
           "item": "MODE",
           "op": "eq",
           "tag": "EQ01_STATUS",
@@ -599,36 +600,11 @@
         ]
       },
       {
-        "id": "and_run",
-        "typeId": "plc.check",
-        "joinPolicy": "all",
-        "properties": {
-          "item": "RUN",
-          "op": "eq",
-          "tag": "EQ01_STATUS",
-          "value": "1"
-        },
-        "ports": [
-          {
-            "id": "in",
-            "direction": "input"
-          },
-          {
-            "id": "true",
-            "direction": "output"
-          },
-          {
-            "id": "false",
-            "direction": "output"
-          }
-        ]
-      },
-      {
         "id": "and_ok",
         "typeId": "log",
         "joinPolicy": "all",
         "properties": {
-          "message": "MODE=2 그리고 RUN=1이다. 값 확인을 true 포트로 이어 붙이면 '그리고'가 된다."
+          "message": "MODE=2 그리고 RUN=1이다. 조건 묶기가 모두이면 함께 볼 조건까지 다 맞아야 true로 나간다."
         },
         "ports": [
           {
@@ -1283,29 +1259,7 @@
           "portId": "out"
         },
         "to": {
-          "nodeId": "and_mode",
-          "portId": "in"
-        }
-      },
-      {
-        "id": "e33",
-        "from": {
-          "nodeId": "and_mode",
-          "portId": "true"
-        },
-        "to": {
           "nodeId": "and_run",
-          "portId": "in"
-        }
-      },
-      {
-        "id": "e34",
-        "from": {
-          "nodeId": "and_mode",
-          "portId": "false"
-        },
-        "to": {
-          "nodeId": "and_ng",
           "portId": "in"
         }
       },
@@ -1591,13 +1545,6 @@
         },
         "label": "여러 조건 ④ 함께 볼 조건(하나라도), 합치기(any)"
       },
-      "and_mode": {
-        "position": {
-          "x": 40,
-          "y": 800
-        },
-        "label": "여러 조건 ① 이어 붙이기(그리고): MODE=2?"
-      },
       "and_ng": {
         "position": {
           "x": 580,
@@ -1615,9 +1562,9 @@
       "and_run": {
         "position": {
           "x": 310,
-          "y": 735
+          "y": 800
         },
-        "label": "① 그리고 RUN=1? (true로 잇는다)"
+        "label": "여러 조건 ① 한 노드에서 그리고: MODE=2, RUN=1?"
       },
       "any_no": {
         "position": {

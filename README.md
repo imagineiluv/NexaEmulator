@@ -359,7 +359,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `lot-start-reply` | REQ = 1 | LOT 시작 요청에 응답한다(수량이 0이면 NG). |
 | `reference-flow` | 수동 | **참고: 변수·무작위·반복·호출.** 변수 정하기, 무작위 수, 변수로 글 만들기, `reference-flow-step`을 3번 반복·한 번 호출·조건(`$i <= 2`)이 참인 동안 반복, 변수 확인, 20% 확률 갈림을 한 번씩 쓴다. |
 | `reference-flow-step` | 수동 | `reference-flow`가 부르는 쪽. 합계 변수에 1을 더하고 차례를 COUNT에 쓴다. 혼자 돌리면 `$total`이 없어 실패한다. |
-| `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`, 여러 조건(이어 붙인 그리고·또는, 함께 볼 조건 모두·하나라도, 함께 기다리기)을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
+| `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`, 여러 조건(이어 붙인 또는, 함께 볼 조건 모두·하나라도, 함께 기다리기)을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
 
 **`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.
 
