@@ -367,13 +367,13 @@
             </StackPanel>
           </Button>
           <Button x:Name="EditSettingsButton" AutomationProperties.Name="설정 편집" Click="OnEditSettings" Margin="8,0,0,0"
-                  ToolTip="설정을 만들거나 고친다(장치·주소·포트·MAP·IOConfig·워크플로우 폴더)">
+                  ToolTip="설정을 만들거나 고친다(장치·주소·포트·MAP·워크플로우 폴더)">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE713;" />
               <TextBlock Text="설정 편집" />
             </StackPanel>
           </Button>
-          <Button x:Name="RestartButton" AutomationProperties.Name="다시 시작" Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·IOConfig·워크플로우를 다시 읽고 장치를 다시 띄운다">
+          <Button x:Name="RestartButton" AutomationProperties.Name="다시 시작" Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·워크플로우를 다시 읽고 장치를 다시 띄운다">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE72C;" />
               <TextBlock Text="다시 시작" />
@@ -890,7 +890,7 @@
                       <TextBlock Text="언제 실행할지 정한다." Style="{StaticResource Nx.Muted}" />
                       <TextBlock Text="종류" Style="{StaticResource Nx.FieldLabel}" />
                       <ComboBox x:Name="TriggerKindBox" SelectionChanged="OnTriggerChanged" />
-                      <TextBlock Text="태그(IOName 또는 블록)" Style="{StaticResource Nx.FieldLabel}" />
+                      <TextBlock x:Name="TriggerTagLabel" Text="태그(블록)" Style="{StaticResource Nx.FieldLabel}" />
                       <controls:TagPicker x:Name="TriggerTagBox" Committed="OnTriggerChanged" Picked="OnTriggerTagPicked" AutomationProperties.Name="트리거 태그" />
                       <ItemsControl x:Name="TriggerTagWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="항목" Style="{StaticResource Nx.FieldLabel}" />
@@ -1097,7 +1097,7 @@
                 <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
                 <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                <TextBlock x:Name="TagSearchHint" Text="IOName, 블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
+                <TextBlock x:Name="TagSearchHint" Text="블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
               </Grid>
               <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextWrapping="Wrap"
@@ -1108,7 +1108,7 @@
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" x:Name="TagWarningsIcon" Style="{StaticResource Nx.Icon}" Text="&#xE946;" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource Nx.TextMuted}" />
-                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="MAP·IOConfig 경고" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
+                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="태그 경고" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
                          Background="Transparent" Padding="0" />
               </DockPanel>
             </Border>

@@ -279,7 +279,10 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public NodePropertyInfo Info { get; }
 
-        public string DisplayName => Info.DisplayName + (Info.Required ? " *" : string.Empty);
+        public string DisplayName => Info.DisplayName + (Info.Required ? " *" : string.Empty) + Note;
+
+        /// <summary>풍선 도움말 끝에 붙일 말(IOConfig를 쓰는 장치의 태그 칸: IOName도 된다).</summary>
+        public string Note { get; set; } = string.Empty;
 
         /// <summary>두 칸 양식 왼쪽에 쓰는 짧은 이름. 띄어쓰기가 든 괄호 설명은 떼고(풍선 도움말에 남는다), "(ms)" 같은 단위는 둔다.</summary>
         public string Label

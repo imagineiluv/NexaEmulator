@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
+using NexaEmulator.Workflows;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -22,7 +23,7 @@ namespace NexaEmulator.Tests
             Assert.True(device.Enabled);
             Assert.Equal(Path.GetDirectoryName(path), settings.BaseDirectory);
             Assert.True(File.Exists(settings.Resolve(device.MapFile)));
-            Assert.True(File.Exists(settings.Resolve(device.IoConfigFile)));
+            Assert.Null(device.IoConfigFile); // 기본 예제는 MAP만 쓴다
             Assert.True(Directory.Exists(settings.Resolve(device.WorkflowFolder)));
         }
 
@@ -91,7 +92,8 @@ namespace NexaEmulator.Tests
         [Fact]
         public void Checker_reads_the_sample_files_and_finds_no_errors()
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator-ioconfig.yaml"));
+            Assert.True(File.Exists(settings.Resolve(settings.Devices[0].IoConfigFile)));
             var findings = SettingsChecker.Check(settings);
 
             Assert.DoesNotContain(findings, f => f.Level == CheckLevel.Error);
@@ -101,9 +103,28 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
-        public void Checker_reports_missing_files_wrong_driver_and_shared_ports()
+        public void Map_only_sample_has_no_findings_about_ioconfig_and_its_workflows_use_block_names()
         {
             var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var findings = SettingsChecker.Check(settings);
+            Assert.DoesNotContain(findings, f => f.Level > CheckLevel.Info || f.Message.Contains("IOConfig") || f.Message.Contains("IO 태그"));
+
+            // 같은 워크플로우가 두 예제에서 모두 경고 없이 읽힌다.
+            foreach (var catalog in new[]
+            {
+                TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null),
+                TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), TestSupport.Sample("IOConfig.json"), "EQ01_PLC"),
+            })
+            {
+                foreach (var file in Directory.GetFiles(TestSupport.Sample("workflows", "EQ01_PLC"), "*.workflow"))
+                    Assert.Empty(WorkflowModel.Load(file).CheckTags(catalog));
+            }
+        }
+
+        [Fact]
+        public void Checker_reports_missing_files_wrong_driver_and_shared_ports()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator-ioconfig.yaml"));
             var first = settings.Devices[0];
             first.IoDriverName = "EQ99_PLC";
             var second = new DeviceSettings { Name = "EQ02_PLC", ListenAddress = "0.0.0.0", Port = first.Port, MapFile = "nope.xml", WorkflowFolder = "nope-folder" };

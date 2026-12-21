@@ -290,7 +290,7 @@ namespace NexaEmulator.Tests
 
         private static EmulatorSettings Settings()
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator-ioconfig.yaml"));
             settings.Devices[0].Port = 0;
             settings.Logs = new LogSettings { Enabled = false };
             settings.Remote = new RemoteSettings { Port = 0 };

@@ -41,7 +41,7 @@ namespace NexaEmulator.Desktop
                 foreach (var item in block.Items) _tags.Add(new TagRow(block, item, ioTags) { Pinned = watch?.IsPinned(item) == true });
             }
 
-            var summary = "MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그.";
+            var summary = "MAP " + device.Catalog.Blocks.Count + "블록" + (device.Catalog.IoTags.Count > 0 ? ", IOConfig " + device.Catalog.IoTags.Count + "태그." : ".");
             var initValues = _device!.InitValues;
             var snapshot = _device.Snapshot;
             if (initValues.Written.Count > 0) summary += " 띄울 때 IOConfig 초기값 " + initValues.Written.Count + "개를 썼다.";
@@ -57,7 +57,9 @@ namespace NexaEmulator.Desktop
         /// <summary>IOConfig 없이 MAP만 쓰면 IOName 열은 늘 비므로 숨긴다. 값 기록은 모든 장치의 값이라 한 장치라도 있으면 보인다.</summary>
         private void UpdateIoNameColumns()
         {
-            TagIoNameColumn.Visibility = _device?.Device?.Catalog.IoTags.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var hasIoNames = _device?.Device?.Catalog.IoTags.Count > 0;
+            TagIoNameColumn.Visibility = hasIoNames ? Visibility.Visible : Visibility.Collapsed;
+            TagSearchHint.Text = hasIoNames ? "블록, IOName, 항목, 주소 검색…" : "블록, 항목, 주소 검색…";
             WatchIoNameColumn.Visibility = _host?.Devices.Any(d => d.Device?.Catalog.IoTags.Count > 0) == true ? Visibility.Visible : Visibility.Collapsed;
         }
 

@@ -26,6 +26,9 @@ namespace NexaEmulator.Desktop
         private TagCatalog? EditingCatalog =>
             _device is null || _host is null ? null : _editorCatalog.Get(_host.Settings, _device.Settings) ?? _device.Device?.Catalog;
 
+        /// <summary>IOConfig가 있어 IOName으로도 블록을 가리킬 수 있는지. 없으면 화면에서 IOName을 말하지 않는다.</summary>
+        private bool UsesIoNames => EditingCatalog?.IoTags.Count > 0;
+
         private readonly EditorCatalog _editorCatalog = new EditorCatalog();
 
         // ── 칸 아래 경고
@@ -74,6 +77,7 @@ namespace NexaEmulator.Desktop
             TriggerIntervalBox.Text = trigger.IntervalMs.ToString(CultureInfo.InvariantCulture);
             TriggerAnySourceBox.IsChecked = trigger.AnySource;
             TriggerQueueBox.IsChecked = trigger.QueueWhileRunning;
+            TriggerTagLabel.Text = UsesIoNames ? "태그(블록 또는 IOName)" : "태그(블록)";
             EnableTriggerFields(trigger.Kind);
             ShowFieldWarnings();
         }
@@ -182,6 +186,7 @@ namespace NexaEmulator.Desktop
                     {
                         var row = new PropertyRow(property, node.GetText(property.Name));
                         row.CatalogSource = () => EditingCatalog;
+                        if (row.Info.Kind == NodePropertyKind.Tag && UsesIoNames) row.Note = " · IOName도 된다";
                         row.PropertyChanged += OnPropertyRowChanged;
                         _properties.Add(row);
                     }

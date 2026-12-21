@@ -11,16 +11,16 @@
   "graph": {
     "nodes": [
       { "id": "mode", "typeId": "plc.write", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_STATUS", "item": "MODE", "value": "1" },
+        "properties": { "tag": "EQ_STATUS", "item": "MODE", "value": "1" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "out", "direction": "output" } ] },
       { "id": "run", "typeId": "plc.write", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_STATUS", "item": "RUN", "value": "1" },
+        "properties": { "tag": "EQ_STATUS", "item": "RUN", "value": "1" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "out", "direction": "output" } ] },
       { "id": "ready", "typeId": "plc.write", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_SIGNAL", "item": "READY", "value": "1" },
+        "properties": { "tag": "EQ_SIGNAL", "item": "READY", "value": "1" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "out", "direction": "output" } ] },
       { "id": "temp", "typeId": "plc.write", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_PROCESS_DATA", "item": "TEMPERATURE", "value": "255E-1" },
+        "properties": { "tag": "PROCESS_DATA", "item": "TEMPERATURE", "value": "255E-1" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "out", "direction": "output" } ] }
     ],
     "edges": [

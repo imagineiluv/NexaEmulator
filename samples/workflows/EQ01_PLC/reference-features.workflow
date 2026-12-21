@@ -39,7 +39,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "BUSY",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "1"
         },
         "ports": [
@@ -59,7 +59,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "TEMPERATURE",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "1.25E3"
         },
         "ports": [
@@ -79,7 +79,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "PRESSURE",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "1.5"
         },
         "ports": [
@@ -99,7 +99,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COUNT",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "70000"
         },
         "ports": [
@@ -137,7 +137,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "RUN",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "1"
         },
         "ports": [
@@ -157,7 +157,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "LOT_ID",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "value": "LOT-0001"
         },
         "ports": [
@@ -196,7 +196,7 @@
         "properties": {
           "item": "COUNT",
           "op": "ge",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "70000"
         },
         "ports": [
@@ -220,7 +220,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "MODE",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "2"
         },
         "ports": [
@@ -259,7 +259,7 @@
         "properties": {
           "item": "LOT_ID",
           "op": "eq",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "value": "LOT-0001"
         },
         "ports": [
@@ -282,7 +282,7 @@
         "typeId": "log",
         "joinPolicy": "all",
         "properties": {
-          "message": "로트 ID가 맞다: {EQ01_LOT_START_REQ.LOT_ID}. 값에 {{태그.항목}}을 넣으면 지금 값으로 바뀐다."
+          "message": "로트 ID가 맞다: {LOT_START_REQ.LOT_ID}. 값에 {{태그.항목}}을 넣으면 지금 값으로 바뀐다."
         },
         "ports": [
           {
@@ -318,7 +318,7 @@
         "typeId": "plc.write",
         "joinPolicy": "any",
         "properties": {
-          "tag": "EQ01_LOT_START_REPLY",
+          "tag": "LOT_START_REPLY",
           "value": "1,1"
         },
         "ports": [
@@ -339,7 +339,7 @@
         "properties": {
           "item": "REQ",
           "op": "eq",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "timeoutMs": 3000,
           "value": "1"
         },
@@ -400,9 +400,9 @@
         "joinPolicy": "any",
         "properties": {
           "fromItem": "REQ",
-          "fromTag": "EQ01_LOT_START_REQ",
+          "fromTag": "LOT_START_REQ",
           "item": "REPLY",
-          "tag": "EQ01_LOT_START_REPLY"
+          "tag": "LOT_START_REPLY"
         },
         "ports": [
           {
@@ -420,7 +420,7 @@
         "typeId": "plc.write",
         "joinPolicy": "all",
         "properties": {
-          "tag": "EQ01_LOT_START_REPLY",
+          "tag": "LOT_START_REPLY",
           "value": "0,0"
         },
         "ports": [
@@ -441,7 +441,7 @@
         "properties": {
           "item": "ALARM_CODE",
           "op": "ne",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "0"
         },
         "ports": [
@@ -483,7 +483,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COMPLETE",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "1"
         },
         "ports": [
@@ -503,7 +503,7 @@
         "joinPolicy": "any",
         "properties": {
           "item": "BUSY",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "0"
         },
         "ports": [
@@ -541,7 +541,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COMPLETE",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "0"
         },
         "ports": [
@@ -560,7 +560,7 @@
         "typeId": "log",
         "joinPolicy": "any",
         "properties": {
-          "message": "참고 워크플로우가 끝났다. COUNT {EQ01_PROCESS_DATA.COUNT}, 하나 더하면 {EQ01_PROCESS_DATA.COUNT+1}, 폭에 맞춰 돌리면 {EQ01_PROCESS_DATA.COUNT+1%}, 중괄호 글자는 {{ }}."
+          "message": "참고 워크플로우가 끝났다. COUNT {PROCESS_DATA.COUNT}, 하나 더하면 {PROCESS_DATA.COUNT+1}, 폭에 맞춰 돌리면 {PROCESS_DATA.COUNT+1%}, 중괄호 글자는 {{ }}."
         },
         "ports": [
           {
@@ -578,10 +578,10 @@
         "typeId": "plc.check",
         "joinPolicy": "all",
         "properties": {
-          "also": "EQ01_STATUS.RUN = 1",
+          "also": "EQ_STATUS.RUN = 1",
           "item": "MODE",
           "op": "eq",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "2"
         },
         "ports": [
@@ -642,7 +642,7 @@
         "properties": {
           "item": "ALARM_CODE",
           "op": "ne",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "0"
         },
         "ports": [
@@ -667,7 +667,7 @@
         "properties": {
           "item": "BUSY",
           "op": "eq",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "1"
         },
         "ports": [
@@ -726,10 +726,10 @@
         "typeId": "plc.check",
         "joinPolicy": "any",
         "properties": {
-          "also": "EQ01_STATUS.RUN = 1; EQ01_SIGNAL.COMPLETE = 0; EQ01_LOT_START_REPLY.REPLY = {EQ01_LOT_START_REQ.REQ}",
+          "also": "EQ_STATUS.RUN = 1; EQ_SIGNAL.COMPLETE = 0; LOT_START_REPLY.REPLY = {LOT_START_REQ.REQ}",
           "item": "MODE",
           "op": "eq",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "2"
         },
         "ports": [
@@ -788,11 +788,11 @@
         "typeId": "plc.check",
         "joinPolicy": "any",
         "properties": {
-          "also": "EQ01_SIGNAL.BUSY = 1; EQ01_PROCESS_DATA.COUNT >= 70000",
+          "also": "EQ_SIGNAL.BUSY = 1; PROCESS_DATA.COUNT >= 70000",
           "item": "ALARM_CODE",
           "match": "any",
           "op": "ne",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "0"
         },
         "ports": [
@@ -851,10 +851,10 @@
         "typeId": "plc.wait",
         "joinPolicy": "any",
         "properties": {
-          "also": "EQ01_STATUS.MODE = 1",
+          "also": "EQ_STATUS.MODE = 1",
           "item": "REQ",
           "op": "eq",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "timeoutMs": 1500,
           "value": "1"
         },

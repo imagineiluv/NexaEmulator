@@ -124,7 +124,7 @@
         "properties": {
           "count": 0,
           "index": "i",
-          "while": "$i <= 2; EQ01_STATUS.MODE >= 0",
+          "while": "$i <= 2; EQ_STATUS.MODE >= 0",
           "workflow": "reference-flow-step"
         },
         "ports": [

@@ -11,13 +11,13 @@
   "graph": {
     "nodes": [
       { "id": "check1", "typeId": "plc.check", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_STATUS", "item": "ALIVE", "op": "eq", "value": "1" },
+        "properties": { "tag": "EQ_STATUS", "item": "ALIVE", "op": "eq", "value": "1" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "true", "direction": "output" }, { "id": "false", "direction": "output" } ] },
       { "id": "off", "typeId": "plc.write", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_STATUS", "item": "ALIVE", "value": "0" },
+        "properties": { "tag": "EQ_STATUS", "item": "ALIVE", "value": "0" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "out", "direction": "output" } ] },
       { "id": "on", "typeId": "plc.write", "joinPolicy": "all",
-        "properties": { "tag": "EQ01_STATUS", "item": "ALIVE", "value": "1" },
+        "properties": { "tag": "EQ_STATUS", "item": "ALIVE", "value": "1" },
         "ports": [ { "id": "in", "direction": "input" }, { "id": "out", "direction": "output" } ] }
     ],
     "edges": [

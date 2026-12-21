@@ -264,7 +264,7 @@ namespace NexaEmulator.Tests
         public async Task Sample_expectations_pass_against_the_sample_settings()
         {
             var file = ExpectationFile.Load(TestSupport.Sample("emulator.expect.yaml"));
-            await using var host = await StartSampleAsync();
+            await using var host = await StartSampleAsync("emulator.yaml");
             using var runner = new ExpectationRunner(file, host);
             Assert.Empty(runner.Check());
             var report = await runner.RunAsync(null, CancellationToken.None);
@@ -286,9 +286,9 @@ namespace NexaEmulator.Tests
             Assert.Contains("--expect <기대 파일.yaml>", HeadlessOptions.Usage);
         }
 
-        private static async Task<EmulatorHost> StartSampleAsync()
+        private static async Task<EmulatorHost> StartSampleAsync(string sample = "emulator-ioconfig.yaml")
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample(sample));
             settings.Devices[0].Port = 0;
             settings.Logs = new LogSettings { Enabled = false };
             var host = await EmulatorHost.StartAsync(settings);

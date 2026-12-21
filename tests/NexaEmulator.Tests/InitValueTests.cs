@@ -61,7 +61,7 @@ namespace NexaEmulator.Tests
         [Fact]
         public async Task Host_writes_init_values_only_when_the_device_asks_for_it()
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator-ioconfig.yaml"));
             foreach (var device in settings.Devices) device.Port = 0;
             settings.Devices[0].WriteInitValues = true;
 
@@ -77,7 +77,7 @@ namespace NexaEmulator.Tests
         [Fact]
         public void Switch_round_trips_and_the_checker_explains_it()
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator-ioconfig.yaml"));
             var device = settings.Devices[0];
             Assert.False(device.WriteInitValues);
             Assert.Contains(SettingsChecker.CheckDevice(settings, device),

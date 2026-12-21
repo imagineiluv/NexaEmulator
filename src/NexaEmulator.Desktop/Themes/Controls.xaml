@@ -206,6 +206,50 @@
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
   </Style>
 
+  <!-- ───────── 접는 묶음 ───────── -->
+
+  <Style TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <StackPanel>
+            <ToggleButton x:Name="HeaderSite" HorizontalAlignment="Left" Cursor="Hand" Background="Transparent" Foreground="{TemplateBinding Foreground}"
+                          AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="6,5,10,5">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="Arrow" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontCaption}" Text="&#xE76C;" Width="18" />
+                      <ContentPresenter VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="Arrow" Property="Text" Value="&#xE70D;" />
+                    </Trigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+              <TextBlock Text="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}" FontWeight="SemiBold" />
+            </ToggleButton>
+            <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ───────── 글 상자 ───────── -->
 
   <Style TargetType="TextBox">

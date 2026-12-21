@@ -4,9 +4,7 @@
 
 이 문서에서 **클라이언트**는 설비 PLC에 MC 프로토콜로 붙어 값을 읽고 쓰는 상위 프로그램(설비 제어·보고 프로그램)이다. 에뮬레이터는 설비 PLC 쪽(서버)만 맡는다.
 
-- **태그**는 클라이언트가 쓰는 파일에서 읽는다:
-  - `bin\IODRIVER\IOConfig.json`: 태그 이름(IOName)과 블록.
-  - MAP XML(클라이언트 PLC 드라이버 설정): 블록의 장치 주소와 항목.
+- **태그**는 클라이언트 PLC 드라이버가 쓰는 MAP XML에서 읽는다. 블록 이름·장치 주소·항목이 모두 여기에 있고, 워크플로우는 블록 이름과 항목 이름으로 값을 읽고 쓴다. 클라이언트의 IOConfig.json은 없어도 된다([IOConfig](#ioconfig선택)).
 - **설비 동작**은 NexaFramework.Workflow 워크플로우로 만든다. 예를 들어 클라이언트가 요청 비트를 올리면 응답을 쓰고, ALIVE 비트를 1초마다 뒤집는다.
 - **장치 목록**(어떤 PLC를 어느 포트에 띄울지)은 사람이 `emulator.yaml`에 적는다. EqInfo.txt는 읽지 않는다.
 - **범위:** 설비 쪽 PLC만 흉내 낸다. MC 서버는 NexaLogic의 `NexaLogic.Plc.Simulator`를 그대로 쓴다(`lib\`). 그 앞에 [통신 이상](#통신-이상-흉내)을 넣는 중계를 둔다.
@@ -61,14 +59,12 @@
 
 설정 파일은 손으로 적어도 되고 "설정 편집" 화면에서 만들어도 된다.
 
-- **장치 목록(왼쪽):** + 로 추가(다음 포트 번호, 고른 장치의 주소·IOConfig를 이어받는다), 복제, 빼기. 카드에 주소:포트와 오류·경고 수가 나온다.
-- **고른 장치(오른쪽):** 이름, 사용(끄면 띄우지 않는다), 받을 주소(0.0.0.0/127.0.0.1을 고르거나 적는다), 포트, MAP 파일, IOConfig 파일, 드라이버 이름, IOConfig 초기값 쓰기, 워크플로우 폴더.
+- **장치 목록(왼쪽):** + 로 추가(다음 포트 번호, 고른 장치의 주소를 이어받는다), 복제, 빼기. 카드에 주소:포트와 오류·경고 수가 나온다.
+- **고른 장치(오른쪽):** 이름, 사용(끄면 띄우지 않는다), 받을 주소(0.0.0.0/127.0.0.1을 고르거나 적는다), 포트, MAP 파일, 메모리 상태 파일, 워크플로우 폴더. IOConfig는 접힌 "IOConfig 쓰기 (선택)"에 있다.
   - 파일·폴더는 "찾아보기…"로 고른다. 설정 파일 폴더 아래에 있으면 저장할 때 상대 경로로 적는다.
-  - 드라이버 이름은 IOConfig에서 읽은 이름 가운데서 고른다. IOConfig를 고를 때 이름이 하나뿐이거나 장치 이름과 같은 것이 있으면 채운다.
   - 워크플로우 폴더는 처음에 `workflows/장치이름`이고, 이름을 바꾸면 따라 바뀐다. 없으면 저장할 때 만든다.
   - "메모리 상태 (선택)"(`snapshotFile`)는 태그 탭에서 저장한 블록 값을 띄울 때 되살린다. 아래 태그 탭 설명을 본다.
-  - "IOConfig 초기값 쓰기"(`writeInitValues`)를 켜면 띄울 때 IOConfig의 `initValue`를 블록에 쓴다. 클라이언트가 붙기 전, startup 워크플로우보다 먼저 쓴다. 값은 항목 값을 쉼표로 이은 것(예: `0,,0`)이고, 값이 항목보다 적으면 남은 항목은 그대로 둔다. 비어 있으면 쓰지 않는다. 틀린 값은 건너뛰고 설정 검사와 태그 탭에 알린다.
-- **검사:** 고칠 때마다 MAP·IOConfig를 실제로 읽어 블록·IO 태그·워크플로우 수를 보이고, 없는 파일, 드라이버 이름에 맞는 태그가 없는 것, 켜진 장치끼리 포트가 겹치는 것(0.0.0.0은 모든 주소와 겹친다)을 알린다. 오류가 있어도 물어보고 저장할 수 있지만 그 장치는 뜨지 않는다.
+- **검사:** 고칠 때마다 MAP(적었으면 IOConfig도)을 실제로 읽어 블록·IO 태그·워크플로우 수를 보이고, 없는 파일, 드라이버 이름에 맞는 태그가 없는 것, 켜진 장치끼리 포트가 겹치는 것(0.0.0.0은 모든 주소와 겹친다)을 알린다. 오류가 있어도 물어보고 저장할 수 있지만 그 장치는 뜨지 않는다.
 - **저장:** "저장", "다른 이름으로…", "저장하고 적용"(저장하고 이 설정으로 장치를 다시 띄운다). "새로"는 빈 설정에서 시작한다. 손으로 적은 주석(#)은 저장하면 없어지므로 먼저 묻는다.
 
 ```yaml
@@ -78,11 +74,8 @@ devices:
     listenAddress: 0.0.0.0          # 다른 PC(클라이언트)에서 붙으려면 0.0.0.0, 이 PC 안에서만 쓰면 127.0.0.1
     port: 5000                      # 클라이언트 PLC 드라이버 설정의 포트와 같게
     mapFile: EQ01_PLC_MAP.xml       # 클라이언트가 쓰는 MAP 파일
-    ioConfigFile: IOConfig.json     # 클라이언트의 IOConfig.json을 그대로 가리켜도 된다
-    ioDriverName: EQ01_PLC          # IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
     workflowFolder: workflows/EQ01_PLC
     enabled: true                   # false면 띄우지 않는다(적지 않으면 true)
-    writeInitValues: false          # true면 띄울 때 IOConfig의 initValue를 쓴다
     # snapshotFile: states/alarm.memory.json   # 띄울 때 불러올 메모리 상태(태그 탭 "상태 저장…"으로 만든다)
 logs:                               # 생략하면 %LOCALAPPDATA%\NexaEmulator\logs에 14일치
   folder: logs                      # 기록 파일 폴더
@@ -97,6 +90,20 @@ remote:                             # 생략하면 원격 제어를 켜지 않�
 - 키는 위 이름 그대로(대소문자까지) 쓴다. 모르는 키나 틀린 값이 있으면 몇 행 몇 열인지 알려 주고 띄우지 않는다.
 - 경로는 따옴표 없이 적거나 작은따옴표로 감싼다. 큰따옴표 안에서는 `\`가 이스케이프 문자라 `"C:\Client\bin"`은 틀린다.
 - 예전 `emulator.json`은 읽지 않는다. 위 모양으로 옮겨 적는다.
+
+### IOConfig(선택)
+
+MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클라이언트의 IOName을 쓰고 싶을 때만 장치에 IOConfig.json을 적는다. 예제는 `samples\emulator-ioconfig.yaml`이다.
+
+```yaml
+    ioConfigFile: IOConfig.json     # 클라이언트의 IOConfig.json을 그대로 가리켜도 된다
+    ioDriverName: EQ01_PLC          # IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
+    writeInitValues: false          # true면 띄울 때 IOConfig의 initValue를 쓴다
+```
+
+- 두면 태그 탭과 값 기록에 IOName 열이 나오고, 태그 칸·검색·기대 시험·원격 제어에서 IOName도 쓸 수 있다. 블록 이름은 그대로 쓸 수 있다.
+- 드라이버 이름은 IOConfig에서 읽은 이름 가운데서 고른다. IOConfig를 고를 때 이름이 하나뿐이거나 장치 이름과 같은 것이 있으면 채운다.
+- "IOConfig 초기값 쓰기"(`writeInitValues`)를 켜면 띄울 때 IOConfig의 `initValue`를 블록에 쓴다. 클라이언트가 붙기 전, startup 워크플로우보다 먼저 쓴다. 값은 항목 값을 쉼표로 이은 것(예: `0,,0`)이고, 값이 항목보다 적으면 남은 항목은 그대로 둔다. 비어 있으면 쓰지 않는다. 틀린 값은 건너뛰고 설정 검사와 태그 탭에 알린다.
 
 클라이언트 쪽에서는 PLC 드라이버 설정의 IP 주소와 포트를 에뮬레이터 PC로 바꾼다. 에뮬레이터는 네트워크 번호와 국번을 가리지 않고 받는다.
 
@@ -117,7 +124,7 @@ remote:                             # 생략하면 원격 제어를 켜지 않�
   - 글 칸 안에서는 Ctrl+Z·C·V가 그 칸의 글에 쓰인다.
   - 다른 편집기로 `*.workflow`를 고치거나 폴더에 파일을 넣고 빼면 잠깐(0.4초) 뒤 다시 읽는다. 진행 탭에 "다시 읽음"이 남는다. 밖에서 지운 워크플로우는 화면의 삭제처럼 돌던 실행과 이어서 실행하려던 트리거를 취소하고 진행 탭에 "지움"을 남긴다. 열어 둔 워크플로우는 고친 것이 없으면 파일 내용으로 다시 열고, 고친 것이 있으면 그대로 두고 상태 줄에 알린다(저장하면 덮어쓰고, ↻ 다시 읽기를 누르면 파일 내용으로 바뀐다). 장치를 띄울 때 폴더가 없었으면 보지 않는다.
 - **진행:** 실행 기록. 시작, 노드 시작·끝, 결과, 쓴 값이 보인다. 간격 트리거 실행은 숨길 수 있다.
-- **태그:** MAP 블록·항목의 지금 값. 값을 고치면 장치에 쓴다. 위 검색 칸으로 IOName·블록·항목·주소를 거른다. MAP·IOConfig를 읽으며 생긴 경고도 여기에 나온다.
+- **태그:** MAP 블록·항목의 지금 값. 값을 고치면 장치에 쓴다. 위 검색 칸으로 블록·항목·주소를 거른다. MAP을 읽으며 생긴 경고도 여기에 나온다.
   - 값 기록: 표 왼쪽 핀을 눌러 항목을 고정하면, 그 값이 바뀔 때마다 아래 "값 기록"에 시각, 장치, 항목, IOName, 이전 값, 새 값, 쓴 쪽(클라이언트/에뮬레이터)이 한 줄씩 남는다(새 줄이 위, 최근 2,000줄). 같은 값을 다시 쓴 것은 남기지 않는다. 고정은 다시 시작해도 같은 이름의 장치에 남고, 프로그램을 닫으면 풀린다. 표 사이 경계를 끌어 높이를 바꾸고, "내보내기"로 CSV(UTF-8) 저장한다. 예: REQ·REPLY를 고정해 두고 핸드셰이크 순서를 본다.
   - 메모리 상태: "상태 저장…"은 지금 블록 값을 모두 `*.memory.json`으로 저장하고, "상태 불러오기…"는 그 값을 장치에 쓴다(에뮬레이터 쪽 쓰기, 블록마다 한 번). 알람 중, 가동 중 같은 상태를 만들어 두고 되살릴 때 쓴다. 설정 화면의 "메모리 상태"(`snapshotFile`)에 고르면 띄울 때 IOConfig 초기값 다음에, 클라이언트를 받기 전에 쓴다.
   - 파일은 UTF-8 JSON이다. 블록마다 원본 값(워드 장치는 `words`에 4자리 16진 워드, 비트 장치는 `bits`에 점마다 0/1)과 읽기 쉬운 항목 값(`items`)이 있다. 불러올 때는 원본 값을 그대로 쓰고, 원본 값이 없으면 항목 값을 쓴다(적지 않은 항목은 그대로 둔다). 손으로 적을 때는 `{ "blocks": [ { "name": "EQ_STATUS", "items": { "RUN": "1", "ALARM_CODE": "77" } } ] }`처럼 `items`만 적어도 된다. MAP에 없는 블록·항목, 크기가 맞지 않는 원본 값, 형식이 틀린 값은 그 블록만 건너뛰고 알린다.
@@ -141,7 +148,7 @@ remote:                             # 생략하면 원격 제어를 켜지 않�
   - 탭으로 나눈 UTF-8이라 Excel에 붙여 넣거나 열 수 있다. 실행 중에도 읽을 수 있다.
   - 간격 트리거 워크플로우(살아 있음 토글 같은 것)는 기본으로 실패·취소만 남긴다. 통신 기록의 내부 쓰기는 그대로 남는다.
   - 설정 화면은 `logs`를 고치지 않고 저장할 때 그대로 둔다. 바꾸려면 설정 파일을 직접 고친다.
-- **설정 열기·설정 편집·다시 시작:** 오른쪽 위 단추. 다시 시작은 설정·MAP·IOConfig·워크플로우를 다시 읽는다.
+- **설정 열기·설정 편집·다시 시작:** 오른쪽 위 단추. 다시 시작은 설정·MAP·워크플로우를 다시 읽는다.
 - **알림:** 메시지 상자는 되돌릴 수 없는 일의 확인(워크플로우 삭제, 저장 안 한 변경, 설정의 오류·주석)에만 쓴다.
   - 저장·열기 실패, 검사 결과, 쓰지 못한 값 같은 알림은 창 위 알림 막대에 뜬다. 성공은 잠깐 뒤 저절로 닫히고, 경고·오류는 × 로 닫을 때까지 남는다.
   - 상태 줄 오른쪽 "알림"을 누르면 지나간 알림(최근 300개)이 시각과 함께 보인다. 안 본 경고·오류 수가 배지로 붙고, 목록을 열면 0이 된다. Esc로 닫는다.
@@ -201,14 +208,14 @@ run:                            # 띄운 뒤 실행할 워크플로우(선택)
     delay: 1s
 expectations:
   - name: REQ 뒤 3초 안에 응답
-    when: EQ01_LOT_START_REQ.REQ = 1             # 거짓→참이 될 때마다
-    then: EQ01_LOT_START_REPLY.REPLY = 1; EQ01_LOT_START_REPLY.RESULT = 1
+    when: LOT_START_REQ.REQ = 1             # 거짓→참이 될 때마다
+    then: LOT_START_REPLY.REPLY = 1; LOT_START_REPLY.RESULT = 1
     within: 3s                                   # 기본 3s
     count: 1                                     # 적어도 이만큼 일어나야 통과(기본 1, 0이면 안 일어나도 된다)
   - name: 시작하면 원격 모드
-    then: EQ01_STATUS.MODE = 1                   # when 없이: 시작부터 within 안에
+    then: EQ_STATUS.MODE = 1                   # when 없이: 시작부터 within 안에
   - name: 거절하지 않는다
-    never: EQ01_LOT_START_REPLY.RESULT = 2       # 끝날 때까지 한 번도 참이면 안 된다
+    never: LOT_START_REPLY.RESULT = 2       # 끝날 때까지 한 번도 참이면 안 된다
 ```
 
 - 조건은 워크플로우의 "함께 볼 조건"과 같다(`태그.항목 = 값`을 `;`로 나눠 여럿, `match: any`면 하나라도). 연산은 `=`, `!=`, `>`, `>=`, `<`, `<=`.
@@ -233,14 +240,14 @@ expectations:
 | `GET /api/devices/{장치}/workflows` | 워크플로우 id·이름·트리거·실행 중·정지 |
 | `POST /api/devices/{장치}/workflows/{id}/run` | 실행(202). `?wait=true`면 끝날 때까지 기다려 상태를 돌려준다 |
 | `POST /api/devices/{장치}/workflows/{id}/pause`, `/resume` | 정지·재개(화면의 정지와 같다) |
-| `GET`·`PUT`·`DELETE /api/devices/{장치}/faults` | 통신 이상 보기·넣기·모두 끄기. `{"scope": "writes", "tag": "EQ01_LOT_START_REPLY", "delayMs": 0, "response": "errorEndCode", "endCode": "C05B", "count": 2, "disconnectEverySeconds": 0}` |
+| `GET`·`PUT`·`DELETE /api/devices/{장치}/faults` | 통신 이상 보기·넣기·모두 끄기. `{"scope": "writes", "tag": "LOT_START_REPLY", "delayMs": 0, "response": "errorEndCode", "endCode": "C05B", "count": 2, "disconnectEverySeconds": 0}` |
 | `POST /api/devices/{장치}/disconnect`, `/suspend`, `/resume` | 클라이언트 연결 끊기, 연결 끊고 새 접속 막기, 다시 받기 |
 | `GET`·`PUT /api/devices/{장치}/snapshot` | 메모리 상태(태그 탭 "상태 저장"과 같은 JSON) 받기·되돌리기 |
 
 ```powershell
 $api = "http://127.0.0.1:8790/api/devices/EQ01_PLC"
-Invoke-RestMethod "$api/tags/EQ01_LOT_START_REPLY"
-Invoke-RestMethod "$api/tags/EQ01_LOT_START_REQ/REQ" -Method Put -ContentType application/json -Body '{"value": 1}'
+Invoke-RestMethod "$api/tags/LOT_START_REPLY"
+Invoke-RestMethod "$api/tags/LOT_START_REQ/REQ" -Method Put -ContentType application/json -Body '{"value": 1}'
 Invoke-RestMethod "$api/workflows/reference/run?wait=true" -Method Post
 Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body '{"scope": "reads", "delayMs": 3000}'
 ```
@@ -328,10 +335,10 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `flow.call` | 같은 장치의 다른 워크플로우(id나 이름)를 돌리고 끝날 때까지 기다린다. 성공하면 `out`, 아니면 `failed`. | `workflow` |
 | `flow.repeat` | 다른 워크플로우를 `count`번(0이면 `while`이 참인 동안) 차례로 부른다. 차례(1부터)는 `index` 변수(기본 `index`)에 넣는다. 다 돌면 `done`, 한 번이라도 실패하면 `failed`. | `workflow`, `count`, `while`, `match`, `index` |
 
-- `tag`는 IOConfig의 IOName이나 MAP의 블록 이름이다.
+- `tag`는 MAP의 블록 이름이다. IOConfig를 같이 쓰면 IOName도 된다.
 - `item`은 블록 안의 항목 이름이다. 블록에 항목이 하나뿐이면 비워도 된다(`plc.check`, `plc.wait`, `plc.copy`, `write` 트리거). 값 하나짜리 블록(`PORT_MOVE_REQUEST_01_BLOCK` 같은)은 항목 이름을 몰라도 블록 이름만으로 가리킬 수 있다. 항목이 여럿인 블록에서 비우면 워크플로우 경고가 나오고 실행하면 실패한다. `plc.write`에서 비우면 블록 전체에 쓴다.
 - `op`는 `eq` `ne` `gt` `ge` `lt` `le` 중 하나다. 두 값이 모두 숫자로 읽히면 숫자로 비교하고(`12345E-2` = 123.45), 아니면 글자로 비교한다(`eq`, `ne`만 된다).
-- `plc.write`·`plc.check`·`plc.wait`의 `value`와 `log`의 `message`에는 자리표시를 넣을 수 있다. `{태그.항목}`은 실행할 때 그 항목의 지금 값으로 바뀐다(`{태그}`는 항목이 하나뿐인 블록). 뒤에 `+1`·`-2`를 붙이면 수를 더하거나 뺀다(값이 수여야 한다). 그 뒤에 `%`를 붙이면(`{태그.항목+1%}`) 더한 값이 읽은 항목의 폭을 넘을 때 돌아간다: 1워드 I는 65535+1이 0, SI는 32767+1이 -32768, 2워드는 32비트, 워드 비트·비트 장치 항목은 비트 수만큼이고 Multiplier도 따른다. 정수(I·SI) 항목에만 쓴다. `%`가 없으면 65535+1은 65536이 되어 1워드 항목에 쓰지 못한다. 끝의 `-숫자`는 이름일 수도 있어, 그 이름 전체로 된 항목·태그가 있으면 먼저 그것을 읽는다(`{블록.STEP-1}`은 항목 STEP-1). 늘 빼기로 읽게 하려면 `{블록.STEP - 1}`처럼 띄운다. 중괄호 글자는 `{{` `}}`로 쓴다. 예: 응답 블록 전체에 `1,{EQ01_LOT_START_REQ.QTY+1}`, 응답 ID에 `{EQ01_LOT_START_REQ.LOT_ID}`. 없는 태그·항목은 워크플로우 경고로 알려 준다. `plc.wait`은 기다리기 시작할 때 한 번 바꾼다.
+- `plc.write`·`plc.check`·`plc.wait`의 `value`와 `log`의 `message`에는 자리표시를 넣을 수 있다. `{태그.항목}`은 실행할 때 그 항목의 지금 값으로 바뀐다(`{태그}`는 항목이 하나뿐인 블록). 뒤에 `+1`·`-2`를 붙이면 수를 더하거나 뺀다(값이 수여야 한다). 그 뒤에 `%`를 붙이면(`{태그.항목+1%}`) 더한 값이 읽은 항목의 폭을 넘을 때 돌아간다: 1워드 I는 65535+1이 0, SI는 32767+1이 -32768, 2워드는 32비트, 워드 비트·비트 장치 항목은 비트 수만큼이고 Multiplier도 따른다. 정수(I·SI) 항목에만 쓴다. `%`가 없으면 65535+1은 65536이 되어 1워드 항목에 쓰지 못한다. 끝의 `-숫자`는 이름일 수도 있어, 그 이름 전체로 된 항목·태그가 있으면 먼저 그것을 읽는다(`{블록.STEP-1}`은 항목 STEP-1). 늘 빼기로 읽게 하려면 `{블록.STEP - 1}`처럼 띄운다. 중괄호 글자는 `{{` `}}`로 쓴다. 예: 응답 블록 전체에 `1,{LOT_START_REQ.QTY+1}`, 응답 ID에 `{LOT_START_REQ.LOT_ID}`. 없는 태그·항목은 워크플로우 경고로 알려 준다. `plc.wait`은 기다리기 시작할 때 한 번 바꾼다.
 - 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 `flow.repeat`(횟수·조건)이나 `flow.call`로 부른다. 예제는 `reference-flow`다.
 - 실행 변수(`var.*`):
   - 실행 하나마다 새로 생기고, 그 실행이 `flow.call`·`flow.repeat`로 부른 워크플로우와 같이 쓴다. 트리거로 따로 시작한 실행끼리는 나누지 않는다.
@@ -343,16 +350,16 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   - `flow.repeat`는 `count`가 0이면 `while`이 있어야 하고, 많아도 100000번에서 멈춘다. `while`은 돌기 전마다 다시 본다.
 - 여러 조건(여러 태그를 함께 보기). 예제는 `reference-features`의 아래 줄 ①~⑤다.
   - 이어 붙이기: `plc.check`의 `true`를 다음 `plc.check`로 이으면 "그리고", `false`를 이으면 "또는"이다. 갈래를 다시 합치는 노드는 `joinPolicy: any`로 둔다.
-  - 함께 볼 조건: `plc.check`·`plc.wait`·`write` 트리거에 `also`를 적으면 본 조건과 함께 본다. `;`나 줄바꿈으로 나눠 `태그.항목 비교 값`을 적는다. 예: `EQ01_STATUS.MODE = 1; EQ01_SIGNAL.READY ≠ 0`. 비교는 `=` `!=`(`<>`, `≠`) `>` `>=`(`≥`) `<` `<=`(`≤`)나 `eq` `ne` `gt` `ge` `lt` `le`. 값에 자리표시 `{태그.항목}`을 넣으면 다른 태그와 비교한다.
+  - 함께 볼 조건: `plc.check`·`plc.wait`·`write` 트리거에 `also`를 적으면 본 조건과 함께 본다. `;`나 줄바꿈으로 나눠 `태그.항목 비교 값`을 적는다. 예: `EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0`. 비교는 `=` `!=`(`<>`, `≠`) `>` `>=`(`≥`) `<` `<=`(`≤`)나 `eq` `ne` `gt` `ge` `lt` `le`. 값에 자리표시 `{태그.항목}`을 넣으면 다른 태그와 비교한다.
   - `match`: `all`(기본, 모두 참이어야 참, 파일에는 적지 않는다) 또는 `any`(하나라도 참이면 참).
   - `plc.check`는 조건마다 지금 값과 참·거짓을 진행 기록에 남긴다. `plc.wait`은 묶은 조건이 같은 순간에 맞을 때까지 기다린다(관련된 블록 어디에 쓰여도 다시 본다).
-  - `write` 트리거는 본 조건과 함께 볼 조건의 블록 어느 쪽에 쓰여도 다시 보고, 묶은 조건이 거짓에서 참으로 바뀔 때 한 번 실행한다. 예: `ALARM_CODE ≠ 0`에 `also: EQ01_STATUS.RUN = 1` → 가동 중에 알람이 올라오거나, 알람 중에 가동이 켜지는 순간에 돈다.
+  - `write` 트리거는 본 조건과 함께 볼 조건의 블록 어느 쪽에 쓰여도 다시 보고, 묶은 조건이 거짓에서 참으로 바뀔 때 한 번 실행한다. 예: `ALARM_CODE ≠ 0`에 `also: EQ_STATUS.RUN = 1` → 가동 중에 알람이 올라오거나, 알람 중에 가동이 켜지는 순간에 돈다.
   - 화면에서는 속성 탭(노드)과 트리거 탭의 "함께 볼 조건", "조건 묶기" 칸에 적는다. 잘못 적은 조건과 없는 태그·항목은 워크플로우 경고로 알려 준다.
 - 워크플로우는 장치마다 따로 돈다. 다른 장치의 값을 읽거나 쓸 수 없다.
 
 ## 예제
 
-**`samples\emulator.yaml`**: 장치 EQ01_PLC 하나(127.0.0.1:5000). MAP·IOConfig 형식을 두루 쓰는 작은 예제다.
+**`samples\emulator.yaml`**: 장치 EQ01_PLC 하나(127.0.0.1:5000). MAP 형식을 두루 쓰는 작은 예제다. 같은 장치에 IOConfig를 더한 것이 `samples\emulator-ioconfig.yaml`이다.
 
 | 워크플로우 | 트리거 | 하는 일 |
 | --- | --- | --- |
@@ -515,7 +522,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | 칸 | 뜻 |
 | --- | --- |
 | 대상 | 모든 요청, 읽기만(04xx), 쓰기만(14xx) |
-| 태그 | 이 태그(IOName 또는 블록)와 주소가 겹치는 읽기·쓰기만 고른다: 일괄(0401·1401), 랜덤(0403·1402), 다중 블록(0406·1406). 랜덤·다중 블록은 요청에 적힌 장치(블록) 중 하나라도 겹치면 요청 전체에 넣는다. Q/L 형식(하위 명령 0000·0001)만 본다. 비우면 주소로 고르지 않는다 |
+| 태그 | 이 태그(블록)와 주소가 겹치는 읽기·쓰기만 고른다: 일괄(0401·1401), 랜덤(0403·1402), 다중 블록(0406·1406). 랜덤·다중 블록은 요청에 적힌 장치(블록) 중 하나라도 겹치면 요청 전체에 넣는다. Q/L 형식(하위 명령 0000·0001)만 본다. 비우면 주소로 고르지 않는다 |
 | 명령 | 이 MC 명령만 고른다. 16진 4자리를 쉼표로(예: `0401, 1406`). 비우면 명령으로 고르지 않는다 |
 | 지연(ms) | 고른 요청의 응답을 이만큼 늦게 보낸다(최대 60000). 쓰기는 바로 메모리에 들어가고 응답만 늦다 |
 | 응답 | 정상(시뮬레이터 응답 그대로), 오류 코드(요청을 시뮬레이터에 넘기지 않고 이상 종료 코드로 답한다. 쓰기는 메모리에 들어가지 않는다), 응답 안 함(요청을 버린다. 연결은 남는다), 깨진 응답(종료 코드 뒤 데이터를 뒤집는다: 바이너리는 비트 반전, ASCII는 16진 글자 x를 F-x로. 데이터가 없는 쓰기 응답은 서브헤더를 뒤집는다. 쓰기는 메모리에 들어간다), 절반 뒤 끊기(응답의 앞 절반만 보내고 그 연결을 끊는다) |
@@ -557,7 +564,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·32·48·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.yaml, 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
+| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
 | `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |

@@ -90,7 +90,7 @@ namespace NexaEmulator.Workflows
     {
         public const string InputPort = "in";
 
-        private static readonly NodePropertyInfo Tag = new NodePropertyInfo("tag", "태그(IOName 또는 블록)", NodePropertyKind.Tag, true);
+        private static readonly NodePropertyInfo Tag = new NodePropertyInfo("tag", "태그(블록)", NodePropertyKind.Tag, true);
         private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목(하나뿐이면 비워도 됨)", NodePropertyKind.Item, false, null, "tag");
         private static readonly NodePropertyInfo Op = new NodePropertyInfo("op", "비교", NodePropertyKind.Operator, true, "eq");
         private static readonly NodePropertyInfo Value = new NodePropertyInfo("value", "값({태그.항목}은 그 값)", NodePropertyKind.Text, true);

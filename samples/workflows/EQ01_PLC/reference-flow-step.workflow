@@ -39,7 +39,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COUNT",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "{$index}"
         },
         "ports": [

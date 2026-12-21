@@ -105,7 +105,7 @@ namespace NexaEmulator.Desktop
             _hasComments = false;
             _logs = null;
             _remote = null;
-            SetRows(new[] { NewDevice("EQ01_PLC", 5000, "0.0.0.0", null) });
+            SetRows(new[] { NewDevice("EQ01_PLC", 5000, "0.0.0.0") });
         }
 
         private void SetRows(IEnumerable<DeviceSettings> devices)
@@ -141,6 +141,8 @@ namespace NexaEmulator.Desktop
             DeviceForm.DataContext = row;
             FormScroll.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
             NoDeviceText.Visibility = row is null ? Visibility.Visible : Visibility.Collapsed;
+            // IOConfig를 쓰는 장치면 펴 둔다.
+            IoConfigExpander.IsExpanded = row?.UsesIoConfig == true;
             DuplicateDeviceButton.IsEnabled = row != null;
             RemoveDeviceButton.IsEnabled = row != null;
         }
@@ -149,7 +151,7 @@ namespace NexaEmulator.Desktop
         {
             var from = Selected;
             var name = UniqueName("EQ" + (_rows.Count + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture) + "_PLC");
-            var device = NewDevice(name, NextPort(), from?.ListenAddress, from?.IoConfigFile);
+            var device = NewDevice(name, NextPort(), from?.ListenAddress);
             var row = new DeviceEditRow(device);
             AddRow(row);
             Edited();
@@ -194,13 +196,12 @@ namespace NexaEmulator.Desktop
             }));
         }
 
-        private static DeviceSettings NewDevice(string name, int port, string? address, string? ioConfig) => new DeviceSettings
+        private static DeviceSettings NewDevice(string name, int port, string? address) => new DeviceSettings
         {
             Name = name,
             ListenAddress = string.IsNullOrWhiteSpace(address) ? "0.0.0.0" : address!.Trim(),
             Port = port,
             MapFile = string.Empty,
-            IoConfigFile = string.IsNullOrWhiteSpace(ioConfig) ? null : ioConfig,
             WorkflowFolder = DeviceEditRow.DefaultFolder(name),
             Enabled = true,
         };

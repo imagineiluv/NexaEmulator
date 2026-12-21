@@ -1,0 +1,11 @@
+# NexaEmulator 설정(가짜 예제): IOConfig.json을 같이 쓰는 경우.
+# IOConfig는 선택이다. 두면 워크플로우에서 블록 이름 대신 IOName으로도 블록을 가리킬 수 있다. MAP만 쓰는 예제는 emulator.yaml이다.
+devices:
+  - name: EQ01_PLC
+    listenAddress: 127.0.0.1
+    port: 5000
+    mapFile: EQ01_PLC_MAP.xml
+    ioConfigFile: IOConfig.json     # 클라이언트의 IOConfig.json을 그대로 가리켜도 된다
+    ioDriverName: EQ01_PLC          # IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
+    workflowFolder: workflows/EQ01_PLC
+    writeInitValues: false          # true면 띄울 때 IOConfig의 initValue를 쓴다

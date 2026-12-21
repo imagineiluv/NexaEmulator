@@ -140,7 +140,7 @@ namespace NexaEmulator.Configuration
                     if (ioTags != null) text += ", IO 태그 " + catalog.IoTags.Count + "개";
                     Add(CheckLevel.Ok, text + ".");
                     if (catalog.Warnings.Count > 0)
-                        Add(CheckLevel.Warning, "MAP·IOConfig 경고 " + catalog.Warnings.Count + "개: " + catalog.Warnings[0] +
+                        Add(CheckLevel.Warning, (ioTags is null ? "MAP 경고 " : "MAP·IOConfig 경고 ") + catalog.Warnings.Count + "개: " + catalog.Warnings[0] +
                                                 (catalog.Warnings.Count > 1 ? " 외" : string.Empty));
                     CheckInitValues(catalog, device, Add);
                     CheckSnapshot(settings, catalog, device, Add);
