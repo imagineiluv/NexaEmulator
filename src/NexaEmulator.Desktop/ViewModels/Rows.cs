@@ -256,6 +256,7 @@ namespace NexaEmulator.Desktop.ViewModels
     {
         private string _value;
         private string? _error;
+        private IReadOnlyList<FieldWarning> _warnings = Array.Empty<FieldWarning>();
 
         public PropertyRow(NodePropertyInfo info, string value)
         {
@@ -313,6 +314,13 @@ namespace NexaEmulator.Desktop.ViewModels
         }
 
         public bool HasError => !string.IsNullOrEmpty(_error);
+
+        /// <summary>없는 이름 같은 경고(칸 아래에 노랗게 보인다). 저장은 막지 않는다.</summary>
+        public IReadOnlyList<FieldWarning> Warnings
+        {
+            get => _warnings;
+            set => Set(ref _warnings, value);
+        }
 
         private static bool IsAll(string value)
         {

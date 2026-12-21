@@ -162,7 +162,7 @@ namespace NexaEmulator.Runtime
         public void DisconnectClients() => _relay.DisconnectAll("화면에서 연결을 끊었다.");
 
         public PlcBlock RequireBlock(string tagOrBlock) =>
-            Catalog.FindBlock(tagOrBlock) ?? throw new KeyNotFoundException("장치 " + Name + "에 태그(블록) '" + tagOrBlock + "'가 없다.");
+            Catalog.FindBlock(tagOrBlock) ?? throw new KeyNotFoundException("장치 " + Name + "에 태그(블록) '" + tagOrBlock + "'가 없다." + Catalog.MissingBlock(tagOrBlock).Hint);
 
         /// <summary>항목을 이름으로 찾는다. 이름을 비우면 블록에 하나뿐인 항목이다(항목이 여럿이면 오류).</summary>
         public static PlcItem RequireItem(PlcBlock block, string? item)
@@ -173,7 +173,7 @@ namespace NexaEmulator.Runtime
                 throw new KeyNotFoundException("블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목 이름을 비울 수 없다.");
             }
 
-            return block.FindItem(item!) ?? throw new KeyNotFoundException("블록 " + block.Name + "에 항목 '" + item + "'가 없다.");
+            return block.FindItem(item!) ?? throw new KeyNotFoundException("블록 " + block.Name + "에 항목 '" + item + "'가 없다." + TagCatalog.HintOf(NameSuggest.Find(item, block.Items.Select(i => i.Name))));
         }
 
         public string ReadItem(string tagOrBlock, string? item)

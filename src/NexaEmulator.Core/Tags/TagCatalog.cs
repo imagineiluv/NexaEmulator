@@ -203,6 +203,18 @@ namespace NexaEmulator.Tags
             return _blocks.TryGetValue(key, out var block) ? block : null;
         }
 
+        /// <summary>없는 태그(블록) 이름과 비슷한 블록 이름·IOName.</summary>
+        public MissingName MissingBlock(string tag) =>
+            new MissingName(tag, null, NameSuggest.Find(tag, Blocks.Select(b => b.Name).Concat(IoTags.Where(t => _blocks.ContainsKey(t.BlockName)).Select(t => t.IoName))), Array.Empty<string>());
+
+        internal static string HintOf(IReadOnlyList<string> suggestions) =>
+            suggestions.Count == 0 ? string.Empty : " 혹시 " + string.Join(", ", suggestions) + "?";
+
+        /// <summary>블록에 없는 항목 이름과 비슷한 항목, 같은 이름의 항목이 있는 다른 블록.</summary>
+        public MissingName MissingItem(PlcBlock block, string tag, string item) =>
+            new MissingName(item, tag, NameSuggest.Find(item, block.Items.Select(i => i.Name)),
+                Blocks.Where(b => !ReferenceEquals(b, block) && b.FindItem(item) != null).Select(b => b.Name).Take(NameSuggest.MaxCount).ToList());
+
         /// <summary>블록을 가리키는 IOName들.</summary>
         public IEnumerable<IoTag> IoTagsOf(PlcBlock block) =>
             IoTags.Where(t => string.Equals(t.BlockName, block.Name, StringComparison.OrdinalIgnoreCase));

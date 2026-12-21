@@ -86,6 +86,8 @@
     <Compile Include="Tags\ItemCodec.cs" />
     <Compile Include="Tags\PlcBlock.cs" />
     <Compile Include="Tags\PlcMapReader.cs" />
+    <Compile Include="Tags\EditorCatalog.cs" />
+    <Compile Include="Tags\NameSuggest.cs" />
     <Compile Include="Tags\TagCatalog.cs" />
     <Compile Include="Tags\WriteDecoder.cs" />
     <Compile Include="Testing\CommLogReplay.cs" />
@@ -100,6 +102,7 @@
     <Compile Include="Workflows\RunEvent.cs" />
     <Compile Include="Workflows\RunVariables.cs" />
     <Compile Include="Workflows\TriggerSpec.cs" />
+    <Compile Include="Workflows\TagProblem.cs" />
     <Compile Include="Workflows\ValueTemplate.cs" />
     <Compile Include="Workflows\WorkflowEngine.cs" />
     <Compile Include="Workflows\WorkflowFolderWatch.cs" />

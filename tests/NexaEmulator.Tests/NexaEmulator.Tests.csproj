@@ -78,6 +78,7 @@
     <Compile Include="MemorySnapshotTests.cs" />
     <Compile Include="TagValueListTests.cs" />
     <Compile Include="MessageBoxTests.cs" />
+    <Compile Include="NameSuggestTests.cs" />
     <Compile Include="NoticeLogTests.cs" />
     <Compile Include="TagWatchTests.cs" />
     <Compile Include="TypeScaleTests.cs" />

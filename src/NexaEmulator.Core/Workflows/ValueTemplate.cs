@@ -138,6 +138,40 @@ namespace NexaEmulator.Workflows
             return result.ToString();
         }
 
+        /// <summary>글 안의 자리표시에서 태그 이름만 바꾼다(더하기·돌리기와 나머지 글은 그대로). 읽지 못하는 글은 그대로 돌려준다.</summary>
+        public static string Rewrite(string text, TagRename rename)
+        {
+            if (text is null) throw new ArgumentNullException(nameof(text));
+            if (rename is null) throw new ArgumentNullException(nameof(rename));
+            if (!HasBraces(text)) return text;
+            IReadOnlyList<Segment> segments;
+            try
+            {
+                segments = Parse(text);
+            }
+            catch (FormatException)
+            {
+                return text;
+            }
+
+            var changed = false;
+            var result = new StringBuilder();
+            foreach (var segment in segments)
+            {
+                if (segment.Placeholder is null)
+                {
+                    result.Append(segment.Literal!.Replace("{", "{{").Replace("}", "}}"));
+                    continue;
+                }
+
+                var renamed = segment.Placeholder.Rewrite(rename);
+                changed |= renamed != segment.Placeholder.Source;
+                result.Append('{').Append(renamed).Append('}');
+            }
+
+            return changed ? result.ToString() : text;
+        }
+
         private static bool Has(TagCatalog catalog, string tag, string? item)
         {
             var block = catalog.FindBlock(tag);
@@ -233,8 +267,9 @@ namespace NexaEmulator.Workflows
         /// <summary><c>{태그.항목+수}</c> 하나.</summary>
         public sealed class Placeholder
         {
-            private Placeholder(string source, string tag, string? item, decimal? offset, bool wrap, Placeholder? whole)
+            private Placeholder(string source, int length, string tag, string? item, decimal? offset, bool wrap, Placeholder? whole)
             {
+                Length = length;
                 Source = source;
                 Tag = tag;
                 Item = item;
@@ -250,6 +285,9 @@ namespace NexaEmulator.Workflows
 
             /// <summary>항목 이름. 비웠으면 null(항목이 하나뿐인 블록).</summary>
             public string? Item { get; }
+
+            /// <summary><see cref="Source"/>에서 이름이 차지하는 앞부분의 길이(뒤는 더하기·돌리기).</summary>
+            private int Length { get; }
 
             /// <summary>더할 수(빼기는 음수). 없으면 null.</summary>
             public decimal? Offset { get; }
@@ -280,7 +318,24 @@ namespace NexaEmulator.Workflows
                 var tag = (dot < 0 ? reference : reference.Substring(0, dot)).Trim();
                 var item = dot < 0 ? null : reference.Substring(dot + 1).Trim();
                 if (tag.Length == 0) throw new FormatException("{" + source + "}에 태그 이름이 없다.");
-                return new Placeholder(source, tag, string.IsNullOrEmpty(item) ? null : item, offset, wrap, whole);
+                return new Placeholder(source, reference.Length, tag, string.IsNullOrEmpty(item) ? null : item, offset, wrap, whole);
+            }
+
+            /// <summary>
+            /// 이름을 바꾼 중괄호 안의 글. "STEP-1"처럼 이름인지 빼기인지 모를 때는 이름 전체를 먼저 물어보고, 그대로면 앞부분을 묻는다.
+            /// </summary>
+            internal string Rewrite(TagRename rename)
+            {
+                if (IsVariable(Tag)) return Source;
+                if (Whole != null)
+                {
+                    var whole = Whole.Rewrite(rename);
+                    if (whole != Source) return whole;
+                }
+
+                var (tag, item) = rename(Tag, Item);
+                if (tag == Tag && item == Item) return Source;
+                return (item is null ? tag : tag + "." + item) + Source.Substring(Length);
             }
 
             /// <summary>
@@ -335,7 +390,9 @@ namespace NexaEmulator.Workflows
         /// <summary>
         /// 글의 자리표시가 장치에 있는 태그·항목을 가리키는지. 문제를 글로 돌려준다(편집기 경고용).
         /// </summary>
-        public static IEnumerable<string> Check(string where, string text, TagCatalog catalog)
+        public static IEnumerable<string> Check(string where, string text, TagCatalog catalog) => Find(where, text, catalog).Select(p => p.ToString());
+
+        internal static IEnumerable<TagProblem> Find(string where, string text, TagCatalog catalog)
         {
             if (!HasBraces(text)) yield break;
             IReadOnlyList<Segment> segments;
@@ -352,7 +409,7 @@ namespace NexaEmulator.Workflows
 
             if (error != null)
             {
-                yield return where + ": " + error;
+                yield return new TagProblem(where, error);
                 yield break;
             }
 
@@ -362,21 +419,27 @@ namespace NexaEmulator.Workflows
                 {
                     // 변수는 실행할 때 생긴다. 이름 꼴과 항목·돌리기만 본다.
                     var name = placeholder.Tag.Substring(1);
-                    if (!RunVariables.IsValidName(name)) yield return where + ": " + placeholder + "의 변수 이름 '" + name + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).";
-                    else if (placeholder.Item != null) yield return where + ": " + placeholder + ": 변수에는 항목이 없다.";
-                    else if (placeholder.Wrap) yield return where + ": " + placeholder + ": 변수에는 폭에 맞춰 돌리기(%)를 쓰지 않는다.";
+                    if (!RunVariables.IsValidName(name)) yield return new TagProblem(where, placeholder + "의 변수 이름 '" + name + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
+                    else if (placeholder.Item != null) yield return new TagProblem(where, placeholder + ": 변수에는 항목이 없다.");
+                    else if (placeholder.Wrap) yield return new TagProblem(where, placeholder + ": 변수에는 폭에 맞춰 돌리기(%)를 쓰지 않는다.");
                     continue;
                 }
 
                 var block = catalog.FindBlock(placeholder.Tag);
                 if (block is null)
-                    yield return where + ": " + placeholder + "의 태그(블록) '" + placeholder.Tag + "'가 없다.";
+                {
+                    var missing = catalog.MissingBlock(placeholder.Tag);
+                    yield return new TagProblem(where, placeholder + "의 태그(블록) '" + placeholder.Tag + "'가 없다." + missing.Hint, missing);
+                }
                 else if (placeholder.Item != null && block.FindItem(placeholder.Item) is null)
-                    yield return where + ": " + placeholder + "의 블록 " + block.Name + "에 항목 '" + placeholder.Item + "'가 없다.";
+                {
+                    var missing = catalog.MissingItem(block, placeholder.Tag, placeholder.Item);
+                    yield return new TagProblem(where, placeholder + "의 블록 " + block.Name + "에 항목 '" + placeholder.Item + "'가 없다." + missing.Hint, missing);
+                }
                 else if (placeholder.Item is null && block.Items.Count != 1)
-                    yield return where + ": " + placeholder + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 {" + placeholder.Tag + ".항목}처럼 적어야 한다.";
+                    yield return new TagProblem(where, placeholder + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 {" + placeholder.Tag + ".항목}처럼 적어야 한다.");
                 else if (placeholder.Wrap && RangeOf(catalog, placeholder.Tag, placeholder.Item) is null)
-                    yield return where + ": " + placeholder + "의 항목은 정수(I·SI)가 아니라 폭에 맞춰 돌릴(%) 수 없다.";
+                    yield return new TagProblem(where, placeholder + "의 항목은 정수(I·SI)가 아니라 폭에 맞춰 돌릴(%) 수 없다.");
             }
         }
     }

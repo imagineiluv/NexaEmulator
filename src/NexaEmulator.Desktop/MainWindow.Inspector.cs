@@ -9,6 +9,7 @@ using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
+using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using Condition = NexaEmulator.Workflows.Condition;
 
@@ -17,11 +18,51 @@ namespace NexaEmulator.Desktop
     /// <summary>메인 창: 편집기 오른쪽 칸(트리거·노드·연결).</summary>
     public partial class MainWindow
     {
+        /// <summary>
+        /// 이름 고르기와 검사에 쓰는 태그 목록. 설정이 가리키는 MAP을 직접 읽어 장치를 띄우지 못했어도 쓸 수 있다.
+        /// 파일을 읽지 못하면 도는 장치의 목록을 쓴다.
+        /// </summary>
+        private TagCatalog? EditingCatalog =>
+            _device is null || _host is null ? null : _editorCatalog.Get(_host.Settings, _device.Settings) ?? _device.Device?.Catalog;
+
+        private readonly EditorCatalog _editorCatalog = new EditorCatalog();
+
+        // ── 칸 아래 경고
+
+        /// <summary>고른 노드와 트리거의 칸마다 없는 이름 같은 문제를 다시 보인다. 칸 하나를 고치면 다른 칸의 경고도 바뀔 수 있다(태그와 항목).</summary>
+        private void ShowFieldWarnings()
+        {
+            var problems = _editing != null && EditingCatalog is TagCatalog catalog ? _editing.FindTagProblems(catalog) : Array.Empty<TagProblem>();
+            var nodeId = _shownNode?.Id;
+            var ofNode = nodeId is null ? new List<TagProblem>() : problems.Where(p => p.NodeId == nodeId).ToList();
+            foreach (var row in _properties) row.Warnings = FieldWarning.For(ofNode, row.Info.Name, row.Value);
+
+            var ofTrigger = problems.Where(p => p.NodeId is null).ToList();
+            TriggerTagWarnings.ItemsSource = FieldWarning.For(ofTrigger, "tag", TriggerTagBox.Text);
+            TriggerItemWarnings.ItemsSource = FieldWarning.For(ofTrigger, "item", TriggerItemBox.Text);
+            TriggerAlsoWarnings.ItemsSource = FieldWarning.For(ofTrigger, "also", TriggerAlsoBox.Text);
+        }
+
+        private void OnFixField(object sender, RoutedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.DataContext is FieldFix fix)) return;
+            if (_properties.FirstOrDefault(r => r.Warnings.Any(w => w.Fixes.Contains(fix))) is PropertyRow row)
+            {
+                row.Value = fix.Value;
+                return;
+            }
+
+            if (fix.Property == "tag") TriggerTagBox.Text = fix.Value;
+            else if (fix.Property == "item") TriggerItemBox.Text = fix.Value;
+            else if (fix.Property == "also") TriggerAlsoBox.Text = fix.Value;
+            ApplyTrigger();
+        }
+
         // ── 트리거
 
         private void FillTriggerTags()
         {
-            var catalog = _device?.Device?.Catalog;
+            var catalog = EditingCatalog;
             TriggerTagBox.ItemsSource = catalog is null
                 ? new List<string>()
                 : catalog.IoTags.Select(t => t.IoName).Concat(catalog.Blocks.Select(b => b.Name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -29,7 +70,7 @@ namespace NexaEmulator.Desktop
 
         private void FillTriggerItems()
         {
-            var block = _device?.Device?.Catalog.FindBlock(TriggerTagBox.Text);
+            var block = EditingCatalog?.FindBlock(TriggerTagBox.Text);
             var items = new List<string> { string.Empty };
             if (block != null) items.AddRange(block.Items.Select(i => i.Name));
             var text = TriggerItemBox.Text;
@@ -52,6 +93,7 @@ namespace NexaEmulator.Desktop
             TriggerAnySourceBox.IsChecked = trigger.AnySource;
             TriggerQueueBox.IsChecked = trigger.QueueWhileRunning;
             EnableTriggerFields(trigger.Kind);
+            ShowFieldWarnings();
         }
 
         private void EnableTriggerFields(TriggerKind kind)
@@ -98,6 +140,7 @@ namespace NexaEmulator.Desktop
                 return;
             _editing.Trigger = trigger;
             MarkDirty();
+            ShowFieldWarnings();
             var problem = trigger.Problem();
             if (problem != null) Notify(NoticeLevel.Warning, "트리거: " + problem);
         }
@@ -153,6 +196,7 @@ namespace NexaEmulator.Desktop
                     }
                 }
 
+                ShowFieldWarnings();
                 ShowPorts();
                 EdgeHintText.Text = node is null
                     ? "캔버스에서 노드를 고르면 그 노드에서 나가는 연결을 만든다."
@@ -283,6 +327,7 @@ namespace NexaEmulator.Desktop
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 row.Reset(node.GetText(row.Info.Name));
+                ShowFieldWarnings();
                 FlowCanvas.Redraw();
             }));
         }

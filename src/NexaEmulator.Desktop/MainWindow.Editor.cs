@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
+using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using Path = System.IO.Path;
 
@@ -124,7 +125,7 @@ namespace NexaEmulator.Desktop
             if (_editing is null) return;
             CommitPendingEdits();
             var (_, errors) = _editing.Compile();
-            var warnings = _device?.Device is PlcDevice device ? _editing.CheckTags(device.Catalog) : Array.Empty<string>();
+            var warnings = EditingCatalog is TagCatalog catalog ? _editing.CheckTags(catalog) : new[] { "태그는 검사하지 못했다: " + (_editorCatalog.Error ?? "고른 장치가 없다.") };
             var lines = errors.Select(error => "오류: " + error).Concat(warnings.Select(warning => "경고: " + warning)).ToList();
             if (lines.Count == 0) Notify(NoticeLevel.Success, "검사: " + _editing.Name + " — 문제 없음");
             else

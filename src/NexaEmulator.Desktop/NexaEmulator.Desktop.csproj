@@ -142,6 +142,7 @@
     <Compile Include="FolderPicker.cs" />
     <Compile Include="ThemeManager.cs" />
     <Compile Include="TrimmedToolTip.cs" />
+    <Compile Include="ViewModels\FieldWarning.cs" />
     <Compile Include="ViewModels\Rows.cs" />
     <Compile Include="ViewModels\SettingsRows.cs" />
   </ItemGroup>
