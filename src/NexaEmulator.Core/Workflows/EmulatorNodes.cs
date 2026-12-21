@@ -219,12 +219,41 @@ namespace NexaEmulator.Workflows
     }
 
     /// <summary>실행 하나의 정보. 노드가 장치에 접근하고 진행을 알리는 통로.</summary>
+    /// <summary>
+    /// 맨 위 실행 하나가 쓴 단계(노드 실행) 수. 부른 워크플로우까지 함께 센다.
+    /// 반복 횟수와 호출 깊이를 따로 막아도 겹치면 곱해져 끝나지 않으므로 전체를 막는다.
+    /// </summary>
+    internal sealed class RunSteps
+    {
+        private readonly int _limit;
+        private int _used;
+
+        public RunSteps(int limit) => _limit = limit;
+
+        public bool Exceeded => Volatile.Read(ref _used) > _limit;
+
+        /// <summary>한 단계를 쓴다. 상한을 넘으면 던진다.</summary>
+        public void Use()
+        {
+            // 넘은 뒤에는 더 세지 않는다(넘친 수가 돌아가지 않게).
+            if (!Exceeded) Interlocked.Increment(ref _used);
+            ThrowIfExceeded();
+        }
+
+        public void ThrowIfExceeded()
+        {
+            if (Exceeded)
+                throw new InvalidOperationException("한 실행에서 노드를 " + _limit.ToString(CultureInfo.InvariantCulture) + "번 넘게 돌려 멈췄다(부른 워크플로우 포함). 반복이 겹치거나 끝나지 않는지 본다.");
+        }
+    }
+
     internal sealed class RunContext
     {
         private readonly Action<RunEvent> _sink;
 
         public RunContext(int runId, string workflowId, string workflowName, PlcDevice device, Action<RunEvent> sink,
-            ConcurrentDictionary<string, string>? variables = null, int depth = 0, Func<string, RunContext, CancellationToken, Task<RunSummary>>? call = null)
+            ConcurrentDictionary<string, string>? variables = null, int depth = 0, Func<string, RunContext, CancellationToken, Task<RunSummary>>? call = null,
+            RunSteps? steps = null)
         {
             RunId = runId;
             WorkflowId = workflowId;
@@ -234,7 +263,11 @@ namespace NexaEmulator.Workflows
             Variables = variables ?? RunVariables.Create();
             Depth = depth;
             Call = call;
+            Steps = steps ?? new RunSteps(WorkflowEngine.DefaultMaxRunSteps);
         }
+
+        /// <summary>맨 위 실행부터 부른 실행까지 같이 쓰는 단계 수.</summary>
+        public RunSteps Steps { get; }
 
         /// <summary>실행 변수. 부른 워크플로우와 같이 쓴다.</summary>
         public ConcurrentDictionary<string, string> Variables { get; }
@@ -314,6 +347,7 @@ namespace NexaEmulator.Workflows
             Run.Emit(RunEventKind.NodeStarted, context.NodeId, null, context.NodeTypeId);
             try
             {
+                Run.Steps.Use();
                 var (port, message) = await ExecuteCoreAsync(context, cancellationToken).ConfigureAwait(false);
                 Run.Emit(RunEventKind.NodeFinished, context.NodeId, port ?? "out", message);
                 return port is null

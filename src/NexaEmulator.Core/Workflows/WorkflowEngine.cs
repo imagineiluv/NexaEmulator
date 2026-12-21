@@ -474,7 +474,7 @@ namespace NexaEmulator.Workflows
             try
             {
                 var runId = Interlocked.Increment(ref _lastRunId);
-                var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit, call: CallAsync);
+                var run = new RunContext(runId, entry.Id, entry.Name, Device, Emit, call: CallAsync, steps: new RunSteps(MaxRunSteps));
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, entry.RemovedToken, cancel.Token);
                 var token = linked.Token;
                 try
@@ -552,6 +552,12 @@ namespace NexaEmulator.Workflows
         /// <summary>flow.call·flow.repeat가 부를 수 있는 깊이.</summary>
         public const int MaxCallDepth = 8;
 
+        /// <summary><see cref="MaxRunSteps"/>의 기본값.</summary>
+        public const int DefaultMaxRunSteps = 500000;
+
+        /// <summary>실행 하나가 돌릴 수 있는 노드 수(부른 워크플로우 포함). 넘으면 실행이 실패한다.</summary>
+        public int MaxRunSteps { get; set; } = DefaultMaxRunSteps;
+
         /// <summary>
         /// 노드(flow.call·flow.repeat)가 다른 워크플로우를 부른다. 부른 쪽 실행 안에서 돌고(트리거의 실행 중·정지 상태와 관계없다),
         /// 변수를 같이 쓰고, 부른 쪽이 취소되면 같이 취소된다. 진행 기록에는 따로 실행 번호를 받아 "호출"로 남는다.
@@ -571,7 +577,7 @@ namespace NexaEmulator.Workflows
             if (caller.Depth + 1 > MaxCallDepth)
                 throw new InvalidOperationException("호출이 " + MaxCallDepth + "단계를 넘었다(" + caller.WorkflowName + " → " + entry.Name + "). 서로 부르고 있는지 본다.");
 
-            var run = new RunContext(Interlocked.Increment(ref _lastRunId), entry.Id, entry.Name, Device, Emit, caller.Variables, caller.Depth + 1, CallAsync);
+            var run = new RunContext(Interlocked.Increment(ref _lastRunId), entry.Id, entry.Name, Device, Emit, caller.Variables, caller.Depth + 1, CallAsync, caller.Steps);
             run.Emit(RunEventKind.RunStarted, null, null, "호출: " + caller.WorkflowName + " #" + caller.RunId.ToString(CultureInfo.InvariantCulture));
             try
             {
@@ -580,6 +586,9 @@ namespace NexaEmulator.Workflows
                 var fault = result.Fault is null ? null : result.Fault.Message + (result.Fault.NodeId is null ? string.Empty : " (" + result.Fault.NodeId + ")");
                 if (fault is null && result.Status == WorkflowRunStatus.Canceled) fault = "부른 쪽 실행이 멈췄다.";
                 run.Emit(RunEventKind.RunFinished, null, result.Status.ToString(), fault ?? string.Empty);
+
+                // 단계 상한을 넘었으면 부른 쪽도 failed 포트로 이어 가지 않고 실패한다(맨 위 실행까지 멈춘다).
+                run.Steps.ThrowIfExceeded();
                 return new RunSummary(run.RunId, result.Status, fault);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

@@ -31,7 +31,10 @@ namespace NexaEmulator.Tests
         private static WorkflowModel Manual(string id) => new WorkflowModel(id, id) { Trigger = new TriggerSpec { Kind = TriggerKind.Manual } };
 
         /// <summary>장치·엔진을 띄우고 워크플로우들을 넣은 뒤 <paramref name="run"/>을 돌린다. 진행 기록을 돌려준다.</summary>
-        private static async Task<(RunSummary? Summary, List<RunEvent> Events, PlcDevice Device)> RunAsync(string run, Action<PlcDevice>? prepare, params WorkflowModel[] models)
+        private static async Task<(RunSummary? Summary, List<RunEvent> Events, PlcDevice Device)> RunAsync(string run, Action<PlcDevice>? prepare, params WorkflowModel[] models) =>
+            await RunAsync(run, WorkflowEngine.DefaultMaxRunSteps, prepare, models);
+
+        private static async Task<(RunSummary? Summary, List<RunEvent> Events, PlcDevice Device)> RunAsync(string run, int maxSteps, Action<PlcDevice>? prepare, params WorkflowModel[] models)
         {
             var device = new PlcDevice("EQ01_PLC", IPAddress.Loopback, 0, Catalog());
             await device.StartAsync();
@@ -40,7 +43,7 @@ namespace NexaEmulator.Tests
             try
             {
                 foreach (var model in models) model.Save(Path.Combine(folder, model.Id + ".workflow"));
-                using var engine = new WorkflowEngine(device, folder);
+                using var engine = new WorkflowEngine(device, folder) { MaxRunSteps = maxSteps };
                 var events = new List<RunEvent>();
                 engine.Progress += (s, e) => { lock (events) events.Add(e); };
                 engine.Reload();
@@ -176,6 +179,31 @@ namespace NexaEmulator.Tests
             var (_, loneEvents, loneDevice) = await RunAsync("lone", null, lone, broken);
             await using (loneDevice)
                 Assert.Equal("노드 " + noWhile.Id + ": 횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.", Finished(loneEvents, "lone", noWhile.Id).Message);
+        }
+
+        /// <summary>반복이 겹치면 횟수가 곱해지므로 한 실행의 전체 단계로 막는다. 넘으면 failed 포트로 이어 가지 않는다.</summary>
+        [Fact]
+        public async Task Nested_repeats_stop_at_the_step_limit_of_the_whole_run()
+        {
+            var inner = Manual("inner");
+            Add(inner, "log", ("message", "안"));
+            var outer = Manual("outer");
+            Add(outer, "flow.repeat", ("workflow", "inner"), ("count", "100000"));
+            var main = Manual("main");
+            var repeat = Add(main, "flow.repeat", ("workflow", "outer"), ("count", "100000"));
+            var after = Add(main, "log", ("message", "이어 가면 안 된다"));
+            Link(main, repeat, "failed", after);
+
+            var (summary, events, device) = await RunAsync("main", 200, null, main, outer, inner);
+            await using (device)
+            {
+                Assert.Equal(WorkflowRunStatus.Faulted, summary!.Status);
+                Assert.Contains("노드를 200번 넘게 돌려 멈췄다", summary.Fault);
+                Assert.Equal("실패", Finished(events, "main", repeat.Id).Status);
+                Assert.DoesNotContain(events, e => e.WorkflowId == "main" && e.NodeId == after.Id);
+                Assert.Equal(201, events.Count(e => e.Kind == RunEventKind.NodeStarted));
+                Assert.Equal(events.Count(e => e.Kind == RunEventKind.RunStarted), events.Count(e => e.Kind == RunEventKind.RunFinished));
+            }
         }
 
         [Fact]
