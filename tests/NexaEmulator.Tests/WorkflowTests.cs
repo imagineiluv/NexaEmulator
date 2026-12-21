@@ -191,17 +191,17 @@ namespace NexaEmulator.Tests
 
             List<RunEvent> run;
             lock (events) run = events.Where(e => e.Kind == RunEventKind.NodeFinished).ToList();
-            // 45개 중 지나지 않는 갈래 9개를 뺀 수
+            // 44개 중 지나지 않는 갈래 9개를 뺀 수
             var skipped = new[] { "small", "lot_diff", "got_req", "alarm", "and_ng", "or_ok", "all_no", "any_no", "both_came" };
-            Assert.Equal(36, run.Count);
+            Assert.Equal(35, run.Count);
             string Port(string id) => run.Single(e => e.NodeId == id).Status!;
             Assert.Equal("true", Port("check_count"));
             Assert.Equal("true", Port("check_lot"));
             Assert.Equal("timeout", Port("wait_req"));
             Assert.Equal("false", Port("check_alarm"));
-            // 여러 조건: 이어 붙인 그리고·또는, 함께 볼 조건(모두·하나라도), 함께 기다리기
-            Assert.Equal("true", Port("and_mode"));
+            // 여러 조건: 이어 붙인 또는, 함께 볼 조건(모두·하나라도), 함께 기다리기
             Assert.Equal("true", Port("and_run"));
+            Assert.Equal("EQ01_STATUS.MODE = 2 (= 2 → 참) 그리고 EQ01_STATUS.RUN = 1 (= 1 → 참) → 모두 참", run.Single(e => e.NodeId == "and_run").Message);
             Assert.Equal("false", Port("or_alarm"));
             Assert.Equal("false", Port("or_busy"));
             Assert.Equal("true", Port("also_all"));
