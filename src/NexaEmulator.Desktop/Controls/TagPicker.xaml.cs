@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using NexaEmulator.Tags;
+using NexaEmulator.Workflows;
 
 namespace NexaEmulator.Desktop.Controls
 {
@@ -169,9 +170,9 @@ namespace NexaEmulator.Desktop.Controls
             else
             {
                 var tag = BlockSource();
-                var block = catalog.FindBlock(tag);
+                var block = NameTemplate.FindBlocks(tag, catalog).FirstOrDefault(); // 이름에 변수가 있으면 맞는 첫 블록의 항목을 보인다
                 if (block != null) rows = TagSearch.FindItems(catalog, block, text);
-                empty = block is null ? (tag.Length == 0 ? "태그를 먼저 고른다." : "블록 " + tag + "이 MAP에 없어 고를 항목이 없다.") : "블록 " + block.Name + "에 맞는 항목이 없다.";
+                empty = block is null ? (tag.Length == 0 ? "태그를 먼저 고른다." : (NameTemplate.HasVariables(tag) ? "'" + tag + "'에 맞는 블록이 MAP에 없어 고를 항목이 없다." : "블록 " + tag + "이 MAP에 없어 고를 항목이 없다.")) : "블록 " + block.Name + "에 맞는 항목이 없다.";
             }
 
             Rows.ItemsSource = rows;

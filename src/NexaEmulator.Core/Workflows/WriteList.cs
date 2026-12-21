@@ -85,15 +85,15 @@ namespace NexaEmulator.Workflows
         /// 줄들을 쓴다. 자리표시는 모두 먼저 바꾸고(쓰기 전에 읽기를 끝낸다), 이름과 값도 모두 먼저 본다. 하나라도 틀리면 아무것도 쓰지 않는다.
         /// 블록마다 메모리 쓰기 한 번이고, 블록은 처음 나온 순서대로 쓴다. 쓴 것을 적은 글을 돌려준다.
         /// </summary>
-        internal static string Write(PlcDevice device, string? nodeTag, IReadOnlyList<WriteEntry> entries, Func<string, string> expand)
+        internal static string Write(PlcDevice device, string? nodeTag, IReadOnlyList<WriteEntry> entries, IReadOnlyDictionary<string, string> variables)
         {
             var groups = new List<(PlcBlock Block, string Tag, List<KeyValuePair<PlcItem, string>> Values, List<string> Texts)>();
             foreach (var entry in entries)
             {
-                var tag = entry.Tag ?? nodeTag ?? throw new FormatException("쓸 태그가 없다: " + entry);
+                var (tag, item) = NameTemplate.Expand(entry.Tag ?? nodeTag ?? throw new FormatException("쓸 태그가 없다: " + entry), entry.Item, device.Catalog, variables);
                 var block = device.RequireBlock(tag);
-                var value = expand(entry.Value);
-                var pairs = entry.Item is null && block.Items.Count > 1 ? SplitBlock(block, value) : new[] { new KeyValuePair<PlcItem, string>(PlcDevice.RequireItem(block, entry.Item), value) };
+                var value = ValueTemplate.Expand(entry.Value, device, variables);
+                var pairs = item is null && block.Items.Count > 1 ? SplitBlock(block, value) : new[] { new KeyValuePair<PlcItem, string>(PlcDevice.RequireItem(block, item), value) };
                 var group = groups.FirstOrDefault(g => ReferenceEquals(g.Block, block));
                 if (group.Block is null)
                 {
@@ -117,7 +117,7 @@ namespace NexaEmulator.Workflows
                 }
 
                 var shown = (value.Length == 0 ? "(빈 값)" : value) + (value == entry.Value ? string.Empty : " (" + entry.Value + ")");
-                group.Texts.Add((group.Texts.Count == 0 ? tag : string.Empty) + (entry.Item is null ? string.Empty : "." + entry.Item) + " ← " + shown);
+                group.Texts.Add((group.Texts.Count == 0 ? tag : string.Empty) + (item is null ? string.Empty : "." + item) + " ← " + shown);
             }
 
             foreach (var group in groups) device.WriteItems(group.Block, group.Values);
@@ -150,6 +150,17 @@ namespace NexaEmulator.Workflows
                 var fromList = i >= first;
                 var name = entry.Tag ?? tag!;
                 if (string.IsNullOrWhiteSpace(name)) continue;
+                if (NameTemplate.HasVariables(name) || NameTemplate.HasVariables(entry.Item))
+                {
+                    if (!fromList) continue;
+                    var problem = NameTemplate.Problem(name, entry.Item, catalog, needsOneItem: true);
+
+                    // 태그 칸의 이름에 맞는 블록이 없는 것은 그 칸에서 알린다.
+                    if (problem != null && (entry.Tag != null || problem.Value.OfItem)) Add(entry.Target + ": " + problem.Value.Message);
+                    problems.AddRange(ValueTemplate.Find(where + " " + entry.Target, entry.Value, catalog));
+                    continue;
+                }
+
                 var block = catalog.FindBlock(name);
                 var found = block is null ? null : entry.Item is null ? (block.Items.Count == 1 ? block.Items[0] : null) : block.FindItem(entry.Item);
                 if (fromList)

@@ -1,0 +1,8 @@
+# NexaEmulator 설정(가짜 예제): 포트가 둘인 장치. 블록 이름은 번호(01, 02)만 다르다.
+# 워크플로우 하나로 두 포트를 다루는 법을 보인다(이름 안의 변수 PORT_STATE_{$port:00}_BLOCK).
+devices:
+  - name: PORT_PLC
+    listenAddress: 127.0.0.1
+    port: 5020
+    mapFile: PORT_PLC_MAP.xml
+    workflowFolder: workflows/PORT_PLC

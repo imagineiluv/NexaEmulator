@@ -364,6 +364,13 @@ namespace NexaEmulator.Workflows
             void Check(string where, NodeModel? node, string tagProperty, string tag, string itemProperty, string item, bool emptyItemMeansBlock)
             {
                 if (tag.Length == 0) return;
+                if (node != null && (NameTemplate.HasVariables(tag) || NameTemplate.HasVariables(item)))
+                {
+                    var problem = NameTemplate.Problem(tag, item.Length == 0 ? null : item, catalog, !emptyItemMeansBlock);
+                    if (problem != null) problems.Add(new TagProblem(where, problem.Value.Message, null, node.Id, problem.Value.OfItem ? itemProperty : tagProperty));
+                    return;
+                }
+
                 var block = catalog.FindBlock(tag);
                 if (block is null)
                 {

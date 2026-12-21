@@ -371,6 +371,9 @@ namespace NexaEmulator.Workflows
         /// <summary>값 글의 자리표시({태그.항목}, {태그.항목+1})를 지금 값으로 바꾼다(<see cref="ValueTemplate"/>).</summary>
         protected string Expand(string text) => ValueTemplate.Expand(text, Run.Device, Run.Variables);
 
+        /// <summary>태그·항목 이름의 변수를 푼다(<see cref="NameTemplate"/>). 풀린 이름이 장치에 없으면 실패한다.</summary>
+        protected (string Tag, string? Item) Names(string tag, string? item) => NameTemplate.Expand(tag, item, Run.Device.Catalog, Run.Variables);
+
         /// <summary>기록에 쓸 값. 자리표시를 바꿨으면 원래 글을 괄호에 붙인다.</summary>
         protected static string Shown(string value, string template) =>
             (value.Length == 0 ? "(빈 값)" : value) + (value == template ? string.Empty : " (" + template + ")");
@@ -400,8 +403,9 @@ namespace NexaEmulator.Workflows
             var template = OptionalText(context, "value") ?? string.Empty;
             var writes = OptionalText(context, "writes");
             if (writes != null)
-                return Task.FromResult<(string?, string)>((null, WriteList.Write(Run.Device, tag, WriteList.Combine(tag, item, template, writes), Expand)));
+                return Task.FromResult<(string?, string)>((null, WriteList.Write(Run.Device, tag, WriteList.Combine(tag, item, template, writes), Run.Variables)));
             if (tag is null) throw new InvalidOperationException("쓸 태그나 쓸 값 목록이 없다.");
+            (tag, item) = Names(tag, item);
             var value = Expand(template);
             var shown = Shown(value, template);
             var block = Run.Device.RequireBlock(tag);
@@ -424,8 +428,7 @@ namespace NexaEmulator.Workflows
 
         protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
-            var tag = Text(context, "tag");
-            var item = OptionalText(context, "item");
+            var (tag, item) = Names(Text(context, "tag"), OptionalText(context, "item"));
             var op = Text(context, "op", "eq");
             var expected = Expand(Text(context, "value"));
             var also = OptionalText(context, "also");
@@ -454,10 +457,8 @@ namespace NexaEmulator.Workflows
 
         protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
-            var fromTag = Text(context, "fromTag");
-            var fromItem = OptionalText(context, "fromItem");
-            var tag = Text(context, "tag");
-            var item = OptionalText(context, "item");
+            var (fromTag, fromItem) = Names(Text(context, "fromTag"), OptionalText(context, "fromItem"));
+            var (tag, item) = Names(Text(context, "tag"), OptionalText(context, "item"));
             var device = Run.Device;
             var source = device.RequireBlock(fromTag);
             var block = device.RequireBlock(tag);
@@ -476,8 +477,7 @@ namespace NexaEmulator.Workflows
 
         protected override async Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
-            var tag = Text(context, "tag");
-            var itemName = OptionalText(context, "item");
+            var (tag, itemName) = Names(Text(context, "tag"), OptionalText(context, "item"));
             var op = Text(context, "op", "eq");
             var expected = Expand(Text(context, "value")); // 기다리기 시작할 때 한 번 바꾼다
             var timeout = Integer(context, "timeoutMs");

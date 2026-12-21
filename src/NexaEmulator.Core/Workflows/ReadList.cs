@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -80,14 +81,15 @@ namespace NexaEmulator.Workflows
         /// 블록마다 메모리를 한 번만 읽어 변수에 넣는다. 같은 블록의 값은 한 순간의 값이라 클라이언트가 쓰는 중간에 섞이지 않는다.
         /// 이름은 모두 먼저 찾고, 하나라도 없으면 아무 변수도 바꾸지 않는다. 읽은 것을 적은 글을 돌려준다.
         /// </summary>
-        internal static string Read(PlcDevice device, IReadOnlyList<ReadEntry> entries, IDictionary<string, string> variables)
+        internal static string Read(PlcDevice device, IReadOnlyList<ReadEntry> entries, ConcurrentDictionary<string, string> variables)
         {
             var wanted = new List<(string Variable, PlcBlock Block, PlcItem Item)>();
             foreach (var entry in entries)
             {
-                var block = device.RequireBlock(entry.Tag);
+                var (tag, item) = NameTemplate.Expand(entry.Tag, entry.Item, device.Catalog, variables);
+                var block = device.RequireBlock(tag);
                 if (entry.IsAll) wanted.AddRange(block.Items.Select(i => (VariableOf(entry.Variable, i), block, i)));
-                else wanted.Add((entry.Variable, block, PlcDevice.RequireItem(block, entry.Item)));
+                else wanted.Add((entry.Variable, block, PlcDevice.RequireItem(block, item)));
             }
 
             foreach (var (variable, _, item) in wanted)
@@ -130,6 +132,14 @@ namespace NexaEmulator.Workflows
 
             foreach (var entry in entries)
             {
+                if (NameTemplate.HasVariables(entry.Source))
+                {
+                    var problem = NameTemplate.Problem(entry.Tag, entry.Item, catalog, needsOneItem: true);
+                    if (problem != null) Add(entry.Source + ": " + problem.Value.Message);
+                    if (!entry.IsAll) AddVariable(entry.Variable);
+                    continue;
+                }
+
                 var block = catalog.FindBlock(entry.Tag);
                 if (block is null)
                 {

@@ -345,10 +345,15 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   - 자리표시는 쓰기 전에 모두 바꾼다. 이름이나 값이 하나라도 틀리면 아무것도 쓰지 않고 노드가 실패한다.
   - 블록마다 한 번에 쓰고(`write` 트리거도 블록마다 한 번만 본다), 블록은 처음 나온 순서대로 쓴다. 블록끼리는 한 번에 바뀌지 않으므로 데이터 블록을 먼저, 요청·완료 비트를 마지막 줄에 적는다.
   - `item`이나 `value`를 같이 적으면 그것이 첫 줄이 된다.
-- 읽을 값 목록(`plc.read`의 `reads`): 여러 항목을 변수로 읽는다. 예제는 `reference`의 끝 노드다.
+- 읽을 값 목록(`plc.read`의 `reads`): 여러 항목을 변수로 읽는다. 예제는 `reference-features`의 끝에 있다.
   - 한 줄에 하나씩 `변수 = 태그.항목`을 적는다. `;`로도 나눈다. `req_ = LOT_START_REQ.*`는 블록의 모든 항목을 `$req_LOT_ID`, `$req_QTY`처럼 읽는다(변수에 쓸 수 없는 글자는 `_`).
   - 블록마다 메모리를 한 번만 읽는다. 자리표시 `{태그.항목}`을 여러 번 쓰면 그사이 클라이언트가 쓴 값이 섞일 수 있지만, 이렇게 읽은 같은 블록의 값은 모두 한 순간의 값이다.
   - 이름이 하나라도 틀리면 변수를 바꾸지 않고 노드가 실패한다.
+- 이름 안의 변수: 번호만 다른 블록 여럿을 워크플로우 하나로 다룬다. 예제는 `samples\ports\emulator.yaml`이다.
+  - 태그·항목을 적는 칸(`tag`, `item`, `fromTag`, `fromItem`), 쓸 값·읽을 값 목록, 함께 볼 조건과 `while`의 이름, 자리표시의 이름에 `{$변수}`를 넣는다. 예: `PORT_STATE_{$port}_BLOCK`, 값 `{PORT_STATE_{$port}_BLOCK.CARR_ID}`.
+  - `{$port:00}`은 수의 앞을 0으로 채운다(1 → 01). 값에서도 쓴다(`{$port+1:00}`도 된다).
+  - 이름 안에는 변수만 쓴다. 다른 항목의 값으로 블록을 고르려면 `plc.read`로 변수에 먼저 넣는다. 자리표시의 이름이 변수로 시작하면 `{ {$port}_BLOCK.ID}`처럼 띄운다(`{{`는 중괄호 글자다).
+  - 실행할 때 푼다. 풀린 이름이 없으면 노드가 실패하고 변수 값까지 적는다. 편집할 때는 맞는 블록이 하나도 없을 때만 경고한다.
 - 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 `flow.repeat`(횟수·조건)이나 `flow.call`로 부른다. 예제는 `reference-flow`다.
 - 실행 변수(`var.*`):
   - 실행 하나마다 새로 생기고, 그 실행이 `flow.call`·`flow.repeat`로 부른 워크플로우와 같이 쓴다. 트리거로 따로 시작한 실행끼리는 나누지 않는다.
@@ -379,6 +384,13 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `reference-flow` | 수동 | **참고: 변수·무작위·반복·호출.** 변수 정하기, 무작위 수, 변수로 글 만들기, `reference-flow-step`을 3번 반복·한 번 호출·조건(`$i <= 2`)이 참인 동안 반복, 변수 확인, 20% 확률 갈림을 한 번씩 쓴다. |
 | `reference-flow-step` | 수동 | `reference-flow`가 부르는 쪽. 합계 변수에 1을 더하고 차례를 COUNT에 쓴다. 혼자 돌리면 `$total`이 없어 실패한다. |
 | `reference-features` | 수동 | **참고: 워크플로우 기능 모음.** 노드 여섯 가지, 값 모양(비트 장치, 워드 비트, 정수 2워드, EXP, Multiplier, 글자), 블록 전체 쓰기, 두 갈래 동시 실행과 합치기(`all`/`any`), 참·거짓, `matched`·`timeout`, 여러 조건(이어 붙인 또는, 함께 볼 조건 모두·하나라도, 함께 기다리기)을 한 번씩 쓴다. 노드 이름에 기능을 적었다. 실행하고 진행 탭에서 순서를 본다. |
+
+**`samples\ports\emulator.yaml`**: 장치 PORT_PLC 하나(127.0.0.1:5020). 번호만 다른 블록이 포트마다 있는 예제다.
+
+| 워크플로우 | 트리거 | 하는 일 |
+| --- | --- | --- |
+| `port-init` | 시작 | 차례를 변수 `port`에 넣어 `port-init-one`을 두 번 부른다. |
+| `port-init-one` | 수동 | `PORT_STATE_{$port:00}_BLOCK`에 초기값을 쓴다. |
 
 **`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.
 
@@ -574,7 +586,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·32·48·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
+| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/ports`는 포트가 둘인 장치, `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
 | `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
