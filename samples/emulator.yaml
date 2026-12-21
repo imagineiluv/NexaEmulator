@@ -11,6 +11,7 @@ devices:
     ioDriverName: EQ01_PLC          # IOConfig에서 이 드라이버 이름(indriver/outdriver.name)의 태그만 쓴다
     workflowFolder: workflows/EQ01_PLC
 
-# 원격 제어(HTTP, JSON, 127.0.0.1만, 인증 없음). 켜려면 아래 두 줄의 #을 지운다. README의 "원격 제어"를 본다.
+# 원격 제어(HTTP, JSON, 127.0.0.1만). 켜려면 아래 두 줄의 #을 지운다. token(16자 이상)을 정하면 토큰이 있는 요청만 받는다. README의 "원격 제어"를 본다.
 # remote:
 #   port: 8790
+#   # token: 16자-이상의-긴-글자

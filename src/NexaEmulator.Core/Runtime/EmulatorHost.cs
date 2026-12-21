@@ -100,7 +100,7 @@ namespace NexaEmulator.Runtime
             {
                 try
                 {
-                    host.Remote = RemoteControlServer.Start(host, remote.Port);
+                    host.Remote = RemoteControlServer.Start(host, remote.Port, remote.Token);
                 }
                 catch (SocketException ex)
                 {

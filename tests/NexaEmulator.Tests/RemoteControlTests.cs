@@ -280,6 +280,151 @@ namespace NexaEmulator.Tests
             }
         }
 
+        /// <summary>토큰을 정하면 상태 확인까지 모든 요청에 토큰이 있어야 한다. 바꾼 것과 거절은 기록 파일에 남고 토큰은 남지 않는다.</summary>
+        [Fact]
+        public async Task Token_is_required_on_every_request_and_changes_are_audited()
+        {
+            const string token = "0123456789abcdef-Token";
+            const string qty = "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/QTY";
+            var settings = Settings();
+            settings.Remote!.Token = token;
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-remote-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string path;
+                await using (var host = await EmulatorHost.StartAsync(settings))
+                using (var logs = new EmulatorLogFiles(folder))
+                {
+                    var remote = host.Remote!;
+                    logs.Watch(remote);
+                    path = logs.PathFor(EmulatorLogFiles.RemotePrefix, DateTime.Now.Date);
+                    Assert.True(remote.RequiresToken);
+                    Assert.EndsWith("토큰 필요)", remote.Description);
+
+                    Assert.Equal(401, (await SendAsync(remote, "GET", "/api/health")).Status);
+                    Assert.Equal(401, (await SendAsync(remote, "PUT", qty, "{\"value\": 9}")).Status);
+                    foreach (var wrong in new[] { token + "x", token.Substring(1), token.ToUpperInvariant(), "x" })
+                        Assert.Equal(401, (await SendAsync(remote, "PUT", qty, "{\"value\": 9}", "Authorization: Bearer " + wrong + "\r\n")).Status);
+                    Assert.Equal("0", host.Devices[0].Device!.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+
+                    Assert.Equal(200, (await SendAsync(remote, "GET", "/api/health", null, "Authorization: Bearer " + token + "\r\n")).Status);
+                    Assert.Equal(200, (await SendAsync(remote, "PUT", qty, "{\"value\": 7}", "X-Api-Token: " + token + "\r\n")).Status);
+                    Assert.Equal(404, (await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/NO_SUCH/X", "{\"value\": 7}", "X-Api-Token: " + token + "\r\n")).Status);
+                    Assert.Equal("7", host.Devices[0].Device!.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+                }
+
+                var lines = File.ReadAllLines(path);
+                Assert.Equal("시각\t보낸 곳\t요청\t경로\t상태\t내용", lines[0]);
+                Assert.Equal(6, lines.Count(l => l.Contains("\t401\t토큰이 ")));
+                Assert.Contains(lines, l => l.Contains("\t127.0.0.1:") && l.Contains("\tPUT\t" + qty + "\t200\tEQ01_PLC: 태그 EQ01_LOT_START_REQ.QTY에 썼다: 7"));
+                Assert.Contains(lines, l => l.Contains("\tPUT\t") && l.Contains("\t404\t"));
+                Assert.Equal(9, lines.Length); // 머리 줄, 401 여섯, 200·404 하나씩. 잘 된 GET은 남기지 않는다.
+                Assert.DoesNotContain(lines, l => l.Contains(token));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Theory]
+        [InlineData("짧다")]
+        [InlineData("''")]
+        [InlineData("0123456789abcde")]
+        [InlineData("'0123456789 abcdef'")]
+        public void Weak_or_unsendable_tokens_are_rejected_without_showing_them(string token)
+        {
+            var message = Assert.Throws<InvalidDataException>(() => EmulatorSettings.Parse("devices: []\nremote:\n  port: 8790\n  token: " + token + "\n")).Message;
+            Assert.Contains("remote.token은 빈칸 없는", message);
+            if (token.Length > 4) Assert.DoesNotContain(token.Trim('\''), message);
+        }
+
+        [Fact]
+        public async Task Extra_connections_are_closed_and_free_slots_are_used_again()
+        {
+            await using var host = await StartAsync();
+            var remote = host.Remote!;
+            remote.MaxConnections = 2;
+            var idle = new List<TcpClient>();
+            try
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    var client = new TcpClient();
+                    await client.ConnectAsync("127.0.0.1", remote.LocalEndPoint.Port);
+                    idle.Add(client);
+                }
+
+                await UntilAsync(() => remote.ConnectionCount == 2);
+                using (var extra = new TcpClient())
+                {
+                    await extra.ConnectAsync("127.0.0.1", remote.LocalEndPoint.Port);
+                    var read = extra.GetStream().ReadAsync(new byte[1], 0, 1);
+                    Assert.Same(read, await Task.WhenAny(read, Task.Delay(5000)));
+                    Assert.Equal(0, await read);
+                }
+
+                Assert.Equal(2, remote.ConnectionCount);
+            }
+            finally
+            {
+                foreach (var client in idle) client.Close();
+            }
+
+            await UntilAsync(() => remote.ConnectionCount == 0);
+            Assert.Equal(200, (await SendAsync(remote, "GET", "/api/health")).Status);
+        }
+
+        /// <summary>응답을 읽지 않는 상대가 연결을 붙들고 있지 못한다.</summary>
+        [Fact]
+        public async Task A_client_that_does_not_read_the_response_is_dropped()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-remote-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                // 소켓 버퍼에 다 들어가지 않는 응답이 나오게 항목이 많은 MAP을 만든다.
+                var map = new StringBuilder("<PLCDriver><ItemGroupCollection><ItemGroup Name=\"G\">");
+                for (var i = 0; i < 900; i++) map.Append("<Item Name=\"ITEM_" + i + "\" Offset=\"" + i + "\" Points=\"1\" Representation=\"I\" />");
+                map.Append("</ItemGroup></ItemGroupCollection><BlockMap>");
+                for (var b = 0; b < 40; b++)
+                    map.Append("<Block Name=\"B" + b + "\" DeviceCode=\"D\" HeadDevice=\"" + b * 1000 + "\" Points=\"900\"><ItemGroup Name=\"G\" /></Block>");
+                map.Append("</BlockMap></PLCDriver>");
+                File.WriteAllText(Path.Combine(folder, "map.xml"), map.ToString());
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: A\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: map.xml\nlogs:\n  enabled: false\nremote:\n  port: 0\n");
+                await using var host = await EmulatorHost.StartAsync(EmulatorSettings.Load(yaml));
+                var remote = host.Remote!;
+                remote.WriteTimeout = TimeSpan.FromMilliseconds(500);
+
+                using var client = new TcpClient { ReceiveBufferSize = 4096 };
+                await client.ConnectAsync("127.0.0.1", remote.LocalEndPoint.Port);
+                var request = Encoding.ASCII.GetBytes("GET /api/devices/A/tags HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+                await client.GetStream().WriteAsync(request, 0, request.Length);
+                await UntilAsync(() => remote.ConnectionCount == 1);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await UntilAsync(() => remote.ConnectionCount == 0);
+                Assert.True(watch.Elapsed > TimeSpan.FromMilliseconds(300), "응답이 버퍼에 다 들어가 바로 끝났다: " + watch.Elapsed);
+
+                // 다 읽는 상대는 그대로 받는다.
+                Assert.Equal(200, (await SendAsync(remote, "GET", "/api/devices/A/tags")).Status);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        private static async Task UntilAsync(Func<bool> done)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!done())
+            {
+                Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), "기다렸지만 안 됨");
+                await Task.Delay(10);
+            }
+        }
+
         [Fact]
         public void Console_remote_option_parses()
         {

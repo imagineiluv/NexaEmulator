@@ -260,8 +260,9 @@ namespace NexaEmulator.Tests
         [InlineData("RUN-20261219.LOG", true)]
         [InlineData("comm-2026121.log", false)]
         [InlineData("comm-20261340.log", false)]
+        [InlineData("remote-20261219.log", true)]
         [InlineData("other-20261219.log", false)]
-        public void Only_comm_and_run_dated_names_count(string name, bool expected) =>
+        public void Only_dated_log_names_count(string name, bool expected) =>
             Assert.Equal(expected, EmulatorLogFiles.TryParseDay(name, out _));
     }
 }
