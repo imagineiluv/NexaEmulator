@@ -302,7 +302,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public bool IsTag => Info.Kind == NodePropertyKind.Tag || Info.Kind == NodePropertyKind.Item;
 
         /// <summary>한 줄에 하나씩 적는 목록 칸.</summary>
-        public bool IsLines => Info.Kind == NodePropertyKind.Writes;
+        public bool IsLines => Info.Kind == NodePropertyKind.Writes || Info.Kind == NodePropertyKind.Reads;
 
         public bool IsText => !IsChoice && !IsTag && !IsLines;
 
@@ -744,6 +744,7 @@ namespace NexaEmulator.Desktop.ViewModels
             "plc.check" => Branch,
             "plc.wait" => Clock,
             "plc.copy" => Copy,
+            "plc.read" => Variable,
             "delay" => Stopwatch,
             "log" => Message,
             "var.set" => Variable,

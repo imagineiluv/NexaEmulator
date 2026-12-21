@@ -37,7 +37,7 @@ namespace NexaEmulator.Tests
 
         [Theory]
         [InlineData("A.B = 1; C", "2번째 'C'를 읽지 못했다")]
-        [InlineData("= 1", "1번째에 태그 이름이 없다")]
+        [InlineData("= 1", "1번째에 = 앞의 이름이 없다")]
         [InlineData("A B = 1", "이름에 빈칸이 있다")]
         [InlineData("A.B = \"1", "닫는 따옴표가 없다")]
         [InlineData("A.B = \"1\" 2", "닫는 따옴표 뒤에 글이 있다")]

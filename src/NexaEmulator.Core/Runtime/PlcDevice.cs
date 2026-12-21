@@ -197,6 +197,31 @@ namespace NexaEmulator.Runtime
             return ItemCodec.Decode(item.Representation, Memory.ReadWords(block.Device, start, item.Points), item.Multiplier);
         }
 
+        /// <summary>한 블록의 항목 여러 개를 메모리 읽기 한 번으로 읽는다. 모두 한 순간의 값이다.</summary>
+        public IReadOnlyList<string> ReadItems(PlcBlock block, IReadOnlyList<PlcItem> items)
+        {
+            if (block is null) throw new ArgumentNullException(nameof(block));
+            if (items is null) throw new ArgumentNullException(nameof(items));
+            if (items.Count == 0) return Array.Empty<string>();
+
+            if (block.IsBitDevice)
+            {
+                var firstPoint = items.Min(i => i.Offset);
+                var points = Memory.ReadBits(block.Device, block.HeadDevice + firstPoint, items.Max(i => i.Offset + i.Points) - firstPoint);
+                return items.Select(i => DecodeBits(i, Enumerable.Range(i.Offset - firstPoint, i.Points).Select(n => points[n]).ToArray())).ToList();
+            }
+
+            int First(PlcItem item) => item.IsWordBit ? item.FirstBit / 16 : item.Offset;
+            var firstWord = items.Min(First);
+            var words = Memory.ReadWords(block.Device, block.HeadDevice + firstWord, items.Max(i => i.IsWordBit ? i.End : i.Offset + i.Points) - firstWord);
+            return items.Select(i => i.IsWordBit
+                ? DecodeBits(i, Enumerable.Range(i.FirstBit - firstWord * 16, i.Points).Select(n => ((words[n / 16] >> (n % 16)) & 1) != 0).ToArray())
+                : ItemCodec.Decode(i.Representation, Enumerable.Range(i.Offset - firstWord, i.Points).Select(n => words[n]).ToArray(), i.Multiplier)).ToList();
+        }
+
+        private static string DecodeBits(PlcItem item, bool[] bits) =>
+            item.Representation == ItemRepresentation.BIT ? ItemCodec.DecodeBits(bits) : ItemCodec.Decode(item.Representation, PackBits(bits), item.Multiplier);
+
         /// <summary>블록의 모든 항목 값을 클라이언트처럼 쉼표로 이어 돌려준다.</summary>
         public string ReadBlock(PlcBlock block) => string.Join(",", block.Items.Select(i => ReadItem(block, i)));
 

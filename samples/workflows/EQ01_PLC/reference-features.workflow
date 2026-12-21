@@ -908,6 +908,42 @@
             "direction": "output"
           }
         ]
+      },
+      {
+        "id": "read_all",
+        "typeId": "plc.read",
+        "joinPolicy": "all",
+        "properties": {
+          "reads": "mode = EQ_STATUS.MODE\nreq_ = LOT_START_REQ.*"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "read_log",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "한 번에 읽은 값: 모드 {$mode}, 로트 {$req_LOT_ID}, 수량 {$req_QTY}"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
       }
     ],
     "edges": [
@@ -1504,6 +1540,28 @@
           "nodeId": "done",
           "portId": "in"
         }
+      },
+      {
+        "id": "e57",
+        "from": {
+          "nodeId": "done",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "read_all",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e58",
+        "from": {
+          "nodeId": "read_all",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "read_log",
+          "portId": "in"
+        }
       }
     ]
   },
@@ -1656,6 +1714,20 @@
           "y": 800
         },
         "label": "끝"
+      },
+      "read_all": {
+        "position": {
+          "x": 3550,
+          "y": 800
+        },
+        "label": "여러 값을 변수로 읽기"
+      },
+      "read_log": {
+        "position": {
+          "x": 3820,
+          "y": 800
+        },
+        "label": "읽은 변수 쓰기"
       },
       "echo": {
         "position": {

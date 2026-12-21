@@ -29,6 +29,8 @@ namespace NexaEmulator.Workflows
         Item,
         /// <summary>쓸 값 목록(<see cref="WriteList"/>). 한 줄에 하나.</summary>
         Writes,
+        /// <summary>변수로 읽을 값 목록(<see cref="ReadList"/>). 한 줄에 하나.</summary>
+        Reads,
     }
 
     /// <summary>노드 속성 하나의 설명. 편집 화면이 이것으로 입력 칸을 만든다.</summary>
@@ -127,6 +129,10 @@ namespace NexaEmulator.Workflows
                     new NodePropertyInfo("tag", "쓸 태그", NodePropertyKind.Tag, true),
                     new NodePropertyInfo("item", "쓸 항목(하나뿐이면 비워도 됨)", NodePropertyKind.Item, false, null, "tag"),
                 }),
+            new NodeTypeInfo("plc.read", "값 읽기", "항목 여러 개의 지금 값을 실행 변수에 넣는다. 한 줄에 하나씩 변수 = 태그.항목을 적고, 블록 전체는 앞글_ = 태그.*로 적는다" +
+                "(req_ = LOT_START_REQ.* → {$req_LOT_ID}, {$req_QTY}). 같은 블록의 값은 한 번에 읽어 한 순간의 값이다. 뒤에서 {$변수}나 조건 $변수 = 값으로 쓴다.",
+                typeof(PlcReadNode), new[] { "out" },
+                new[] { new NodePropertyInfo("reads", "읽을 값 목록(한 줄에 하나. 예: lot = LOT_START_REQ.LOT_ID)", NodePropertyKind.Reads, true) }),
             new NodeTypeInfo("delay", "기다리기", "정한 시간만큼 기다린다.",
                 typeof(DelayNode), new[] { "out" },
                 new[] { new NodePropertyInfo("ms", "시간(ms)", NodePropertyKind.Integer, true, "500") }),
@@ -296,6 +302,7 @@ namespace NexaEmulator.Workflows
                 if (type == typeof(PlcWaitNode)) return new PlcWaitNode(_run);
                 if (type == typeof(PlcCheckNode)) return new PlcCheckNode(_run);
                 if (type == typeof(PlcCopyNode)) return new PlcCopyNode(_run);
+                if (type == typeof(PlcReadNode)) return new PlcReadNode(_run);
                 if (type == typeof(DelayNode)) return new DelayNode(_run);
                 if (type == typeof(LogNode)) return new LogNode(_run);
                 if (type == typeof(VarSetNode)) return new VarSetNode(_run);
@@ -613,6 +620,16 @@ namespace NexaEmulator.Workflows
             if (custom != null) return custom(min, max);
             lock (Shared) return (int)(min + (long)Math.Floor(Shared.NextDouble() * ((long)max - min + 1)));
         }
+    }
+
+    internal sealed class PlcReadNode : EmulatorNode
+    {
+        public PlcReadNode(RunContext run) : base(run)
+        {
+        }
+
+        protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken) =>
+            Task.FromResult<(string?, string)>((null, ReadList.Read(Run.Device, ReadList.Parse(Text(context, "reads")), Run.Variables)));
     }
 
     internal sealed class VarSetNode : EmulatorNode

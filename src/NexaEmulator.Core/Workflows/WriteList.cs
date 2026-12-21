@@ -38,21 +38,21 @@ namespace NexaEmulator.Workflows
     public static class WriteList
     {
         /// <summary>목록 글을 읽는다. 비었으면 빈 목록. 틀리면 몇 번째가 왜 틀렸는지 담은 <see cref="FormatException"/>.</summary>
-        public static IReadOnlyList<WriteEntry> Parse(string? text, string? nodeTag) => Lines(text).Select(l => l.ToEntry(nodeTag)).ToList();
+        public static IReadOnlyList<WriteEntry> Parse(string? text, string? nodeTag) => AssignmentLine.Parse(text, "쓸 값", "태그.항목 = 값").Select(l => ToEntry(l, nodeTag)).ToList();
 
         /// <summary>줄들을 글로 적는다(한 줄에 하나).</summary>
         public static string Format(IEnumerable<WriteEntry> entries) =>
-            string.Join("\n", (entries ?? throw new ArgumentNullException(nameof(entries))).Select(e => e.Target + " = " + Quote(e.Value)));
+            string.Join("\n", (entries ?? throw new ArgumentNullException(nameof(entries))).Select(e => e.Target + " = " + AssignmentLine.Quote(e.Value)));
 
         /// <summary>태그 이름만 바꾼다(값의 자리표시까지). 항목만 적은 줄은 <paramref name="nodeTag"/>의 항목으로 물어본다. 읽지 못하는 글은 그대로 둔다.</summary>
         public static string Rewrite(string text, string? nodeTag, TagRename rename)
         {
             if (text is null) throw new ArgumentNullException(nameof(text));
             if (rename is null) throw new ArgumentNullException(nameof(rename));
-            IReadOnlyList<Line> lines;
+            IReadOnlyList<AssignmentLine> lines;
             try
             {
-                lines = Lines(text);
+                lines = AssignmentLine.Parse(text, "쓸 값", "태그.항목 = 값");
             }
             catch (FormatException)
             {
@@ -63,8 +63,8 @@ namespace NexaEmulator.Workflows
             foreach (var line in lines.Reverse())
             {
                 var value = ValueTemplate.Rewrite(line.Value, rename);
-                if (value != line.Value) text = text.Remove(line.ValueStart, line.ValueLength).Insert(line.ValueStart, Quote(value));
-                var entry = line.ToEntry(nodeTag);
+                if (value != line.Value) text = text.Remove(line.ValueStart, line.ValueLength).Insert(line.ValueStart, AssignmentLine.Quote(value));
+                var entry = ToEntry(line, nodeTag);
                 var (tag, item) = rename(entry.Tag ?? nodeTag!, entry.Item);
                 var target = entry.Tag is null ? item ?? string.Empty : item is null ? tag : tag + "." + item;
                 if (target != line.Target) text = text.Remove(line.TargetStart, line.Target.Length).Insert(line.TargetStart, target);
@@ -196,108 +196,12 @@ namespace NexaEmulator.Workflows
             return values.Select((v, i) => new KeyValuePair<PlcItem, string>(block.Items[i], v)).ToList();
         }
 
-        private static string Quote(string value)
+        private static WriteEntry ToEntry(AssignmentLine line, string? nodeTag)
         {
-            var plain = value.Length > 0 && value.Trim() == value && value[0] != '"' && value.IndexOfAny(new[] { ';', '\r', '\n' }) < 0;
-            return plain || value.Length == 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
-        }
-
-        private static IReadOnlyList<Line> Lines(string? source)
-        {
-            var text = source ?? string.Empty;
-            var lines = new List<Line>();
-            var at = 0;
-            while (at < text.Length)
-            {
-                if (IsSeparator(text[at]) || char.IsWhiteSpace(text[at]))
-                {
-                    at++;
-                    continue;
-                }
-
-                var start = at;
-                while (at < text.Length && text[at] != '=' && !IsSeparator(text[at])) at++;
-                var target = text.Substring(start, at - start).TrimEnd();
-                var number = lines.Count + 1;
-                if (at >= text.Length || text[at] != '=')
-                    throw new FormatException("쓸 값 " + number + "번째 '" + target + "'를 읽지 못했다. '태그.항목 = 값'처럼 쓴다(줄바꿈이나 ;로 나눈다).");
-                if (target.Length == 0) throw new FormatException("쓸 값 " + number + "번째에 태그 이름이 없다.");
-                if (target.Any(char.IsWhiteSpace)) throw new FormatException("쓸 값 " + number + "번째 '" + target + "'의 이름에 빈칸이 있다.");
-                at++;
-                while (at < text.Length && !IsSeparator(text[at]) && char.IsWhiteSpace(text[at])) at++;
-
-                var valueStart = at;
-                string value;
-                if (at < text.Length && text[at] == '"')
-                {
-                    var unquoted = new StringBuilder();
-                    at++;
-                    while (true)
-                    {
-                        if (at >= text.Length) throw new FormatException("쓸 값 " + number + "번째 '" + target + "'의 닫는 따옴표가 없다.");
-                        if (text[at] != '"')
-                        {
-                            unquoted.Append(text[at++]);
-                            continue;
-                        }
-
-                        if (at + 1 < text.Length && text[at + 1] == '"')
-                        {
-                            unquoted.Append('"');
-                            at += 2;
-                            continue;
-                        }
-
-                        at++;
-                        break;
-                    }
-
-                    var end = at;
-                    while (at < text.Length && !IsSeparator(text[at]))
-                        if (!char.IsWhiteSpace(text[at++])) throw new FormatException("쓸 값 " + number + "번째 '" + target + "'의 닫는 따옴표 뒤에 글이 있다.");
-                    value = unquoted.ToString();
-                    lines.Add(new Line(target, start, value, valueStart, end - valueStart));
-                    continue;
-                }
-
-                while (at < text.Length && !IsSeparator(text[at])) at++;
-                value = text.Substring(valueStart, at - valueStart).TrimEnd();
-                lines.Add(new Line(target, start, value, valueStart, value.Length));
-            }
-
-            return lines;
-        }
-
-        private static bool IsSeparator(char c) => c == ';' || c == '\n' || c == '\r';
-
-        private sealed class Line
-        {
-            public Line(string target, int targetStart, string value, int valueStart, int valueLength)
-            {
-                Target = target;
-                TargetStart = targetStart;
-                Value = value;
-                ValueStart = valueStart;
-                ValueLength = valueLength;
-            }
-
-            public string Target { get; }
-
-            public int TargetStart { get; }
-
-            public string Value { get; }
-
-            public int ValueStart { get; }
-
-            public int ValueLength { get; }
-
-            public WriteEntry ToEntry(string? nodeTag)
-            {
-                var dot = Target.IndexOf('.');
-                if (dot == 0 && !string.IsNullOrWhiteSpace(nodeTag)) return new WriteEntry(null, Target.Substring(1), Value);
-                if (dot >= 0) return new WriteEntry(Target.Substring(0, dot), Target.Substring(dot + 1), Value);
-                return string.IsNullOrWhiteSpace(nodeTag) ? new WriteEntry(Target, null, Value) : new WriteEntry(null, Target, Value);
-            }
+            var dot = line.Target.IndexOf('.');
+            if (dot == 0 && !string.IsNullOrWhiteSpace(nodeTag)) return new WriteEntry(null, line.Target.Substring(1), line.Value);
+            if (dot >= 0) return new WriteEntry(line.Target.Substring(0, dot), line.Target.Substring(dot + 1), line.Value);
+            return string.IsNullOrWhiteSpace(nodeTag) ? new WriteEntry(line.Target, null, line.Value) : new WriteEntry(null, line.Target, line.Value);
         }
     }
 }

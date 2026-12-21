@@ -326,6 +326,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `plc.check` | 값을 한 번 보고 `true`/`false` 포트로 나간다. | `tag`, `item`, `op`, `value`, `also`, `match` |
 | `plc.wait` | 값이 조건에 맞을 때까지 기다린다. 시간이 지나면 `timeout` 포트로 나간다. | `tag`, `item`, `op`, `value`, `timeoutMs`, `also`, `match` |
 | `plc.copy` | 읽을 항목의 지금 값을 쓸 항목에 그대로 쓴다. 클라이언트가 쓴 ID를 다른 항목으로 되돌려 줄 때 쓴다. | `fromTag`, `fromItem`, `tag`, `item` |
+| `plc.read` | 항목 여러 개의 지금 값을 실행 변수에 넣는다. 한 줄에 하나씩 적는다(아래). | `reads` |
 | `delay` | 정한 시간만큼 기다린다. | `ms` |
 | `log` | 진행 기록에 글을 남긴다. | `message` |
 | `var.set` | 실행 변수에 값을 넣는다. 값의 자리표시를 바꿔 넣는다(`{$count+1}`로 하나 더하기). | `name`, `value` |
@@ -344,6 +345,10 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   - 자리표시는 쓰기 전에 모두 바꾼다. 이름이나 값이 하나라도 틀리면 아무것도 쓰지 않고 노드가 실패한다.
   - 블록마다 한 번에 쓰고(`write` 트리거도 블록마다 한 번만 본다), 블록은 처음 나온 순서대로 쓴다. 블록끼리는 한 번에 바뀌지 않으므로 데이터 블록을 먼저, 요청·완료 비트를 마지막 줄에 적는다.
   - `item`이나 `value`를 같이 적으면 그것이 첫 줄이 된다.
+- 읽을 값 목록(`plc.read`의 `reads`): 여러 항목을 변수로 읽는다. 예제는 `reference`의 끝 노드다.
+  - 한 줄에 하나씩 `변수 = 태그.항목`을 적는다. `;`로도 나눈다. `req_ = LOT_START_REQ.*`는 블록의 모든 항목을 `$req_LOT_ID`, `$req_QTY`처럼 읽는다(변수에 쓸 수 없는 글자는 `_`).
+  - 블록마다 메모리를 한 번만 읽는다. 자리표시 `{태그.항목}`을 여러 번 쓰면 그사이 클라이언트가 쓴 값이 섞일 수 있지만, 이렇게 읽은 같은 블록의 값은 모두 한 순간의 값이다.
+  - 이름이 하나라도 틀리면 변수를 바꾸지 않고 노드가 실패한다.
 - 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 `flow.repeat`(횟수·조건)이나 `flow.call`로 부른다. 예제는 `reference-flow`다.
 - 실행 변수(`var.*`):
   - 실행 하나마다 새로 생기고, 그 실행이 `flow.call`·`flow.repeat`로 부른 워크플로우와 같이 쓴다. 트리거로 따로 시작한 실행끼리는 나누지 않는다.

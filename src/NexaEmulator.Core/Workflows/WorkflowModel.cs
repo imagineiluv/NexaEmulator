@@ -83,6 +83,7 @@ namespace NexaEmulator.Workflows
                     else Properties[property.Name] = JsonValues.String(ConditionList.Any);
                     break;
                 case NodePropertyKind.Writes:
+                case NodePropertyKind.Reads:
                     Properties[property.Name] = JsonValues.String(value.Replace("\r\n", "\n"));
                     break;
                 default:
@@ -146,6 +147,9 @@ namespace NexaEmulator.Workflows
                 case "plc.copy":
                     var from = GetText("fromItem");
                     return Target() + " ← " + GetText("fromTag") + (from.Length == 0 ? string.Empty : "." + from);
+                case "plc.read":
+                    var lines = GetText("reads").Split(new[] { '\n', ';' }).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+                    return string.Join(", ", lines.Take(2)) + (lines.Count > 2 ? " 외 " + (lines.Count - 2) + "개" : string.Empty);
                 case "delay":
                     return GetText("ms") + "ms";
                 case "log":
@@ -384,6 +388,7 @@ namespace NexaEmulator.Workflows
             foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("plc.", StringComparison.Ordinal)))
             {
                 Check("노드 " + node.Id, node, "tag", node.GetText("tag"), "item", node.GetText("item"), node.TypeId == "plc.write");
+                if (node.TypeId == "plc.read") AddAll(node, "reads", ReadList.Find("노드 " + node.Id + " 읽을 값 목록", node.GetText("reads"), catalog));
                 if (node.TypeId == "plc.copy") Check("노드 " + node.Id + "(읽을 쪽)", node, "fromTag", node.GetText("fromTag"), "fromItem", node.GetText("fromItem"), false);
                 if (node.TypeId != "plc.copy") AddAll(node, "value", ValueTemplate.Find("노드 " + node.Id + " 값", node.GetText("value"), catalog));
                 if (node.GetText("also").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)

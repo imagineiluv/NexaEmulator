@@ -96,10 +96,12 @@
     <Compile Include="Testing\ExpectationReportWriter.cs" />
     <Compile Include="Testing\ExpectationRunner.cs" />
     <Compile Include="Testing\McBench.cs" />
+    <Compile Include="Workflows\AssignmentLine.cs" />
     <Compile Include="Workflows\Condition.cs" />
     <Compile Include="Workflows\ConditionList.cs" />
     <Compile Include="Workflows\EdgeRoute.cs" />
     <Compile Include="Workflows\EmulatorNodes.cs" />
+    <Compile Include="Workflows\ReadList.cs" />
     <Compile Include="Workflows\RunEvent.cs" />
     <Compile Include="Workflows\RunVariables.cs" />
     <Compile Include="Workflows\TriggerSpec.cs" />

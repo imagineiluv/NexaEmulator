@@ -191,9 +191,9 @@ namespace NexaEmulator.Tests
 
             List<RunEvent> run;
             lock (events) run = events.Where(e => e.Kind == RunEventKind.NodeFinished).ToList();
-            // 44개 중 지나지 않는 갈래 9개를 뺀 수
+            // 46개 중 지나지 않는 갈래 9개를 뺀 수
             var skipped = new[] { "small", "lot_diff", "got_req", "alarm", "and_ng", "or_ok", "all_no", "any_no", "both_came" };
-            Assert.Equal(35, run.Count);
+            Assert.Equal(37, run.Count);
             string Port(string id) => run.Single(e => e.NodeId == id).Status!;
             Assert.Equal("true", Port("check_count"));
             Assert.Equal("true", Port("check_lot"));
@@ -213,6 +213,7 @@ namespace NexaEmulator.Tests
             Assert.Contains("REPLY ← LOT_START_REQ.REQ (0)", run.Single(e => e.NodeId == "echo").Message);
             Assert.Equal("로트 ID가 맞다: LOT-0001. 값에 {태그.항목}을 넣으면 지금 값으로 바뀐다.", run.Single(e => e.NodeId == "lot_same").Message);
             Assert.Equal("참고 워크플로우가 끝났다. COUNT 70000, 하나 더하면 70001, 폭에 맞춰 돌리면 70001, 중괄호 글자는 { }.", run.Single(e => e.NodeId == "done").Message);
+            Assert.Equal("한 번에 읽은 값: 모드 2, 로트 LOT-0001, 수량 0", run.Single(e => e.NodeId == "read_log").Message);
             Assert.DoesNotContain(run, e => skipped.Contains(e.NodeId));
         }
 
