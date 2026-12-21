@@ -632,9 +632,24 @@
     </Setter>
   </Style>
 
+  <Style x:Key="Nx.MenuSeparator" TargetType="Separator">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Height="1" Margin="6,4" Background="{DynamicResource Nx.Border}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 항목 스타일을 ItemContainerStyle로 주면 구분선(Separator)에도 MenuItem 스타일을 씌우려다 메뉴를 열 때 예외가 난다. -->
   <Style x:Key="Nx.ContextMenu" TargetType="ContextMenu">
+    <Style.Resources>
+      <Style TargetType="MenuItem" BasedOn="{StaticResource Nx.MenuItem}" />
+      <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator" BasedOn="{StaticResource Nx.MenuSeparator}" />
+    </Style.Resources>
     <Setter Property="HasDropShadow" Value="False" />
-    <Setter Property="ItemContainerStyle" Value="{StaticResource Nx.MenuItem}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">

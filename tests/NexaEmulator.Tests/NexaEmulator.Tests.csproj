@@ -29,6 +29,11 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <!-- 화면 부품 시험(WpfThread)이 쓴다. -->
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
     <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
@@ -45,6 +50,10 @@
       <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F01}</Project>
       <Name>NexaEmulator.Core</Name>
     </ProjectReference>
+    <ProjectReference Include="..\..\src\NexaEmulator.Desktop\NexaEmulator.Desktop.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F02}</Project>
+      <Name>NexaEmulator.Desktop</Name>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <!-- Visual Studio 2019 테스트 탐색기에서도 도는 버전. -->
@@ -59,6 +68,7 @@
     <Compile Include="ClientToolTests.cs" />
     <Compile Include="CommFaultTests.cs" />
     <Compile Include="ConditionListTests.cs" />
+    <Compile Include="ContextMenuTests.cs" />
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
     <Compile Include="ExpectationTests.cs" />
@@ -84,6 +94,7 @@
     <Compile Include="WorkflowHistoryTests.cs" />
     <Compile Include="WorkflowTests.cs" />
     <Compile Include="WorkflowWatchTests.cs" />
+    <Compile Include="WpfThread.cs" />
     <Compile Include="WriteDecoderTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
