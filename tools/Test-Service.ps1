@@ -77,6 +77,9 @@ $settings = Join-Path $settingsFolder 'emulator.yaml'
 $private = Join-Path $Root 'private'
 $exe = Join-Path $Root 'NexaEmulator.Console.exe'
 
+# 콘솔 모드는 UTF-8로 쓴다. 한글 Windows의 PowerShell 5.1은 949로 받아 안내가 깨지므로 맞춰 두고 끝나면 되돌린다.
+$encoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 try {
     # Users는 읽기만 되는 폴더로 둔다. LocalService의 쓰기 권한은 설치가 준 것뿐이다.
     New-Item -ItemType Directory $Root | Out-Null
@@ -161,6 +164,7 @@ finally {
     # 방금 끝난 프로세스가 파일을 놓을 때까지 몇 번 해 본다.
     Wait-Until { Remove-Item $Root -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path $Root) } 15 | Out-Null
     if (Test-Path $Root) { Write-Warning "${Root}를 다 지우지 못했다. 직접 지운다." }
+    [Console]::OutputEncoding = $encoding
 }
 
 if ($script:failures -gt 0) { throw "서비스 시험에서 $($script:failures)개가 실패했다." }
