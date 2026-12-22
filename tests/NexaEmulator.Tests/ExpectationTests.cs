@@ -10,6 +10,7 @@ using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Testing;
+using NexaEmulator.Workflows;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -73,6 +74,18 @@ namespace NexaEmulator.Tests
         {
             var ex = Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml"));
             Assert.Contains(expected, ex.Message);
+        }
+
+        /// <summary>자기를 가리키는 목록을 키로 쓴 파일. YamlDotNet 18.1.2 전에는 노드로 읽으면 프로세스가 죽었다(CVE-2026-142212).</summary>
+        [Theory]
+        [InlineData("expectations:\n  - then: A = 1\n? &a [*a]\n: 1\n")]
+        [InlineData("expectations:\n  - then:\n      ? &a [*a]\n      : 1\n")]
+        [InlineData("expectations:\n  - then: A = 1\n---\n? &a [*a]\n: 1\n")]
+        public void A_key_that_contains_itself_is_refused_before_renaming(string yaml)
+        {
+            var changes = new List<NameChange>();
+            Assert.Throws<InvalidDataException>(() => ExpectationText.Rewrite(yaml, "e.yaml", d => true, (tag, item) => (tag, item), changes));
+            Assert.Empty(changes);
         }
 
         [Fact]
