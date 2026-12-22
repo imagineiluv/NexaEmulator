@@ -103,6 +103,7 @@
     <Compile Include="Workflows\EdgeRoute.cs" />
     <Compile Include="Workflows\EmulatorNodes.cs" />
     <Compile Include="Workflows\ListText.cs" />
+    <Compile Include="Workflows\TagTarget.cs" />
     <Compile Include="Workflows\NameTemplate.cs" />
     <Compile Include="Workflows\ReadList.cs" />
     <Compile Include="Workflows\RunEvent.cs" />

@@ -43,6 +43,35 @@ namespace NexaEmulator.Tests
             });
         }
 
+        [Fact]
+        public void A_node_with_a_problem_gets_a_mark_and_the_text()
+        {
+            WithCanvas((canvas, card) =>
+            {
+                var catalog = NexaEmulator.Tags.TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null);
+                Border Card(string id) => canvas.Children.OfType<Border>().Single(b => b.Tag as string == id);
+                int Marks(string id) => ((Panel)Card(id).Child).Children.OfType<Border>().Count();
+                var node = canvas.Model!.FindNode("b")!;
+                node.SetText(node.Type!.Properties.Single(), "{EQ_STATUS.MOED}");
+                canvas.SetWarnings(canvas.Model.FindTagProblems(catalog));
+                Assert.Equal(0, Marks("a"));
+                Assert.Equal(1, Marks("b"));
+                Assert.StartsWith("⚠ {EQ_STATUS.MOED}의 블록 EQ_STATUS에 항목 'MOED'가 없다. 혹시 MODE?", (string)Card("b").ToolTip);
+
+                // 표시를 누르거나 메뉴를 열어도 그 카드다.
+                OpenMenu(((Panel)Card("b").Child).Children.OfType<Border>().Single());
+                Assert.Equal("b", canvas.SelectedNodeId);
+
+                // 같은 경고면 다시 그리지 않고, 고치면 표시가 없어진다.
+                var before = Card("b");
+                canvas.SetWarnings(canvas.Model.FindTagProblems(catalog));
+                Assert.Same(before, Card("b"));
+                node.SetText(node.Type!.Properties.Single(), "{EQ_STATUS.MODE}");
+                canvas.SetWarnings(canvas.Model.FindTagProblems(catalog));
+                Assert.Equal(0, Marks("b"));
+            });
+        }
+
         private void WithCanvas(Action<WorkflowCanvas, Border> test)
         {
             _wpf.Run(() =>

@@ -46,6 +46,7 @@ namespace NexaEmulator.Desktop.Controls
         private readonly Dictionary<string, NodeVisualState> _states = new Dictionary<string, NodeVisualState>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _ports = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, DateTimeOffset> _startedAt = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        private IReadOnlyDictionary<string, IReadOnlyList<string>> _warnings = new Dictionary<string, IReadOnlyList<string>>();
         private readonly List<Progress> _progress = new List<Progress>();
         private readonly DispatcherTimer _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         private readonly ScaleTransform _scale = new ScaleTransform(1, 1);
@@ -87,6 +88,7 @@ namespace NexaEmulator.Desktop.Controls
             {
                 _model = value;
                 _selected = null;
+                _warnings = new Dictionary<string, IReadOnlyList<string>>();
                 _states.Clear();
                 _ports.Clear();
                 _startedAt.Clear();
@@ -173,6 +175,16 @@ namespace NexaEmulator.Desktop.Controls
                 if (port != null) _ports[nodeId] = port;
             }
 
+            Redraw();
+        }
+
+        /// <summary>노드마다 태그·값 경고(노드 id → 글). 경고가 있는 카드는 모서리에 표시하고, 마우스를 올리면 글을 보인다.</summary>
+        public void SetWarnings(IEnumerable<TagProblem> problems)
+        {
+            var warnings = problems.Where(p => p.NodeId != null).GroupBy(p => p.NodeId!, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(p => p.Message).Distinct().ToList(), StringComparer.Ordinal);
+            if (warnings.Count == _warnings.Count && warnings.All(w => _warnings.TryGetValue(w.Key, out var old) && old.SequenceEqual(w.Value))) return;
+            _warnings = warnings;
             Redraw();
         }
 
@@ -342,6 +354,12 @@ namespace NexaEmulator.Desktop.Controls
             panel.Children.Add(summary);
             if (duration is double total) panel.Children.Add(ProgressRow(node.Id, total, accent));
 
+            // 카드 모서리의 경고 표시. 카드 안에 두어 끌기·고르기·메뉴가 카드와 같다.
+            _warnings.TryGetValue(node.Id, out var warnings);
+            var content = new Grid { Children = { panel } };
+            var padding = new Thickness(selected || running ? 12 : 13, selected || running ? 10 : 11, selected || running ? 12 : 13, 8);
+            if (warnings != null) content.Children.Add(WarningMark(padding));
+
             var shadowColor = selected || running ? ColorOf("Nx.Accent") : ResourceColor("Nx.ShadowColor");
             var card = new NodeCard(this, node.Id)
             {
@@ -351,10 +369,11 @@ namespace NexaEmulator.Desktop.Controls
                 BorderBrush = selected || running ? accent : failed ? Brush("Nx.Danger") : Brush("Nx.Border"),
                 BorderThickness = new Thickness(selected || running ? 2 : 1),
                 CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(selected || running ? 12 : 13, selected || running ? 10 : 11, selected || running ? 12 : 13, 8),
-                Child = panel,
+                Padding = padding,
+                Child = content,
                 Cursor = Cursors.SizeAll,
-                ToolTip = (node.Type?.Description ?? node.TypeId) + Environment.NewLine + node.Id + " · " + node.Summary(),
+                ToolTip = (warnings is null ? string.Empty : string.Join(Environment.NewLine, warnings.Select(w => "⚠ " + w)) + Environment.NewLine + Environment.NewLine) +
+                          (node.Type?.Description ?? node.TypeId) + Environment.NewLine + node.Id + " · " + node.Summary(),
                 Tag = node.Id,
                 Effect = new DropShadowEffect
                 {
@@ -367,12 +386,40 @@ namespace NexaEmulator.Desktop.Controls
             };
             AutomationProperties.SetAutomationId(card, "node:" + node.Id);
             AutomationProperties.SetName(card, title.Text + " (" + (node.Type?.DisplayName ?? node.TypeId) + ")");
+            if (warnings != null) AutomationProperties.SetItemStatus(card, "경고: " + string.Join(" / ", warnings));
             card.MouseLeftButtonDown += OnNodeMouseDown;
             card.MouseMove += OnNodeMouseMove;
             card.MouseLeftButtonUp += OnNodeMouseUp;
             SetLeft(card, node.X);
             SetTop(card, node.Y);
             Children.Add(card);
+        }
+
+        /// <summary>카드 오른쪽 위 모서리에 걸치는 ⚠. 카드의 안쪽 여백만큼 밖으로 뺀다.</summary>
+        private FrameworkElement WarningMark(Thickness padding)
+        {
+            const double size = 22;
+            return new Border
+            {
+                Width = size,
+                Height = size,
+                CornerRadius = new CornerRadius(size / 2),
+                Background = Brush("Nx.WarningSoft"),
+                BorderBrush = Brush("Nx.Warning"),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -padding.Top - size / 2 + 2, -padding.Right - size / 2 + 4, 0),
+                Child = new TextBlock
+                {
+                    Text = IconGlyphs.Warning,
+                    FontFamily = IconFont,
+                    FontSize = FontOf("Nx.FontCaption"),
+                    Foreground = Brush("Nx.Warning"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
         }
 
         private FrameworkElement ProgressRow(string nodeId, double totalMs, Brush accent)

@@ -37,6 +37,7 @@ namespace NexaEmulator.Desktop
         private void ShowFieldWarnings()
         {
             var problems = _editing != null && EditingCatalog is TagCatalog catalog ? _editing.FindTagProblems(catalog) : Array.Empty<TagProblem>();
+            FlowCanvas.SetWarnings(problems);
             var nodeId = _shownNode?.Id;
             var ofNode = nodeId is null ? new List<TagProblem>() : problems.Where(p => p.NodeId == nodeId).ToList();
             foreach (var row in _properties)

@@ -9,10 +9,12 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Microsoft.Win32;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
+using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
 
 namespace NexaEmulator.Desktop
@@ -338,6 +340,87 @@ namespace NexaEmulator.Desktop
             }
 
             Notify(NoticeLevel.Warning, summary + ", " + report.Problems.Count + "개는 쓰지 못했다", string.Join(Environment.NewLine, report.Problems));
+        }
+
+        // ───────────────────────── 태그를 노드로 ─────────────────────────
+
+        /// <summary>태그 줄의 오른쪽 단추 메뉴: 그 항목을 고른 노드나 트리거에 넣는다. 줄이 아닌 곳에서는 열지 않는다.</summary>
+        private void OnTagMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            // 키보드(메뉴 키)로 열면 자리가 -1이고, 고른 줄에 연다.
+            var row = e.CursorLeft < 0 && e.CursorTop < 0 ? TagGrid.SelectedItem as TagRow : RowAt(e.OriginalSource as DependencyObject);
+            if (row is null)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            TagGrid.SelectedItem = row;
+            CommitPendingEdits();
+            var menu = TagGrid.ContextMenu;
+            menu.Items.Clear();
+            foreach (var target in TagTarget.Of(_editing, _shownNode))
+            {
+                var item = new MenuItem { Header = target.Text, InputGestureText = target.Where, IsEnabled = target.CanApply };
+                item.Click += (s, args) => PutTag(target, row);
+                menu.Items.Add(item);
+            }
+        }
+
+        private static TagRow? RowAt(DependencyObject? at)
+        {
+            while (at != null && !(at is DataGridRow)) at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at);
+            return (at as DataGridRow)?.Item as TagRow;
+        }
+
+        /// <summary>항목을 고른 곳에 넣는다. 조건에는 항목의 지금 값을 적는다. 탭은 그대로 두어 이어서 넣을 수 있다.</summary>
+        private void PutTag(TagTarget target, TagRow row)
+        {
+            string? done;
+            try
+            {
+                done = target.Apply(row.Block, row.Item, CurrentValue(row));
+            }
+            catch (FormatException ex)
+            {
+                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + "을 넣지 못했다", ex.Message);
+                return;
+            }
+
+            if (done is null)
+            {
+                SetStatus("이미 그렇게 적혀 있다: " + row.BlockName + "." + row.ItemName);
+                return;
+            }
+
+            MarkDirty();
+            var wasLoading = _loading;
+            _loading = true;
+            try
+            {
+                ShowTrigger();
+            }
+            finally
+            {
+                _loading = wasLoading;
+            }
+
+            ShowSelectedNode();
+            FlowCanvas.Redraw();
+            SetStatus(done + " (저장 안 함)");
+        }
+
+        private string CurrentValue(TagRow row)
+        {
+            try
+            {
+                return _device?.Device?.ReadItem(row.Block, row.Item) ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                // 읽지 못한 값은 비워 두고 사람이 적는다.
+                return string.Empty;
+            }
         }
 
         /// <summary>핀을 누르거나 화면 읽기 프로그램이 바꿀 때. 줄을 다시 쓸 때 바인딩이 바꾼 것은 값이 같아 그냥 지나간다.</summary>

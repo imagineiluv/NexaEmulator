@@ -1169,7 +1169,12 @@
                 <RowDefinition Height="220" MinHeight="110" />
               </Grid.RowDefinitions>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited">
+              <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited"
+                        ContextMenuOpening="OnTagMenuOpening">
+                <DataGrid.ContextMenu>
+                  <!-- 줄은 열 때마다 고른 노드에 맞춰 채운다. -->
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}" />
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="고정" Width="52" IsReadOnly="True">
                     <DataGridTemplateColumn.CellTemplate>

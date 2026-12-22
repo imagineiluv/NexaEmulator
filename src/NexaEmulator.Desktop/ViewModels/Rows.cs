@@ -805,6 +805,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public const string Message = "";
         public const string Node = "";
         public const string Chip = "";
+        public const string Warning = "\uE7BA";
         public const string Copy = "\uE8C8";
         public const string Variable = "\uE943";
         public const string Shuffle = "\uE8B1";
