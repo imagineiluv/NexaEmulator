@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -125,6 +126,10 @@ namespace NexaEmulator.Tests
         public async Task Runs_until_cancelled_shows_connections_and_flushes_the_log_files()
         {
             var folder = NewFolder();
+            // EmulatorLog는 프로세스에 하나라, 함께 도는 다른 시험이 일부러 낸 경고도 이 출력에 끼어든다. 줄 순서를 볼 때 뺀다.
+            var logged = new ConcurrentQueue<string>();
+            EventHandler<EmulatorLogEventArgs> onLog = (s, e) => logged.Enqueue(" 오류: " + e);
+            EmulatorLog.Logged += onLog;
             try
             {
                 var yaml = WriteSettings(folder, "EQ01_PLC_MAP.xml");
@@ -147,8 +152,9 @@ namespace NexaEmulator.Tests
                 Assert.Equal(HeadlessExitCode.Ok, await run);
 
                 var lines = output.ToString().Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
-                Assert.EndsWith(" 닫는 중…", lines[lines.Length - 2]);
-                Assert.EndsWith(" 끝.", lines[lines.Length - 1]);
+                var own = lines.Where(l => !logged.Any(l.EndsWith)).ToArray();
+                Assert.EndsWith(" 닫는 중…", own[own.Length - 2]);
+                Assert.EndsWith(" 끝.", own[own.Length - 1]);
                 Assert.All(lines, l => Assert.Matches(@"^\d\d:\d\d:\d\d\.\d{3} ", l));
                 var comm = File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "logs"), EmulatorLogFiles.CommPrefix + "-*.log").Single());
                 Assert.Contains("\t연결\t", comm);
@@ -156,6 +162,7 @@ namespace NexaEmulator.Tests
             }
             finally
             {
+                EmulatorLog.Logged -= onLog;
                 Directory.Delete(folder, true);
             }
         }
