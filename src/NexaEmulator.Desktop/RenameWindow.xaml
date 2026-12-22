@@ -25,7 +25,15 @@
     <StackPanel DockPanel.Dock="Top" Margin="20,16,20,12">
       <TextBlock x:Name="HeadingText" FontSize="{StaticResource Nx.FontSubtitle}" FontWeight="SemiBold" />
       <TextBlock x:Name="HelpText" Style="{StaticResource Nx.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
-      <TextBlock x:Name="SummaryText" Margin="0,8,0,0" TextWrapping="Wrap" />
+      <StackPanel x:Name="NumberPanel" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+        <TextBlock Text="바꿀 글" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBox x:Name="FromBox" Width="140" AutomationProperties.Name="바꿀 글" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnNumberChanged" />
+        <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE72A;" FontSize="{StaticResource Nx.FontSmall}" VerticalAlignment="Center" Margin="12,0"
+                   Foreground="{DynamicResource Nx.TextMuted}" />
+        <TextBlock Text="새 글" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBox x:Name="ToBox" Width="140" AutomationProperties.Name="새 글" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnNumberChanged" />
+      </StackPanel>
+      <TextBlock x:Name="SummaryText" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
     </StackPanel>
 
     <!-- ───────── 아래 줄 ───────── -->
@@ -59,7 +67,7 @@
       <DataGrid x:Name="RowsGrid" AutomationProperties.Name="바꿀 곳" AutoGenerateColumns="False" CanUserAddRows="False"
                 CanUserDeleteRows="False" IsReadOnly="True">
         <DataGrid.Columns>
-          <DataGridTextColumn Header="파일" Binding="{Binding File}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
+          <DataGridTextColumn x:Name="FileColumn" Header="파일" Binding="{Binding File}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
           <DataGridTextColumn Header="자리" Binding="{Binding Change.Where}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
           <DataGridTextColumn Header="지금" Binding="{Binding Change.Before}" Width="1.6*" MinWidth="120" ElementStyle="{StaticResource OldCell}" />
           <DataGridTextColumn Header="바꾼 뒤" Binding="{Binding Change.After}" Width="1.6*" MinWidth="120" ElementStyle="{StaticResource MonoCell}" />

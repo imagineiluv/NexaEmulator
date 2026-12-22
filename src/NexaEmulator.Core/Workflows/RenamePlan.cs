@@ -31,12 +31,34 @@ namespace NexaEmulator.Workflows
     /// </summary>
     public sealed class RenamePlan
     {
-        private readonly List<(string Path, byte[] Before, byte[] After)> _files = new List<(string, byte[], byte[])>();
+        /// <summary>쓸 파일. Before가 null이면 새 파일이다.</summary>
+        private readonly List<(string Path, byte[]? Before, byte[] After)> _files = new List<(string, byte[]?, byte[])>();
         private readonly List<RenameRow> _rows = new List<RenameRow>();
         private readonly List<string> _notes = new List<string>();
 
         private RenamePlan()
         {
+        }
+
+        /// <summary>한 줄 요약. 쓸 수 없는 계획이면 그 이유(<see cref="Problem"/>)다.</summary>
+        public string Summary { get; private set; } = string.Empty;
+
+        /// <summary>이대로는 쓸 수 없는 이유. 없으면 null.</summary>
+        public string? Problem { get; private set; }
+
+        /// <summary>쓸 것이 있는지.</summary>
+        public bool CanApply => _files.Count > 0;
+
+        internal static RenamePlan Blocked(string problem) => new RenamePlan { Problem = problem, Summary = problem };
+
+        /// <summary>이름을 바꾼 새 파일 하나를 만드는 계획.</summary>
+        internal static RenamePlan NewFile(string path, byte[] content, IEnumerable<NameChange> changes, IEnumerable<string> notes, string summary)
+        {
+            var plan = new RenamePlan { Summary = summary };
+            plan._files.Add((path, null, content));
+            plan._rows.AddRange(changes.Select(c => new RenameRow(path, c)));
+            plan._notes.AddRange(notes);
+            return plan;
         }
 
         /// <summary>바꿀 칸들(파일 순서).</summary>
@@ -72,6 +94,7 @@ namespace NexaEmulator.Workflows
                     var text = ExpectationText.Rewrite(new UTF8Encoding(false, true).GetString(bytes, bom, bytes.Length - bom), Path.GetFileName(path), ofDevice, rename, changes);
                     return changes.Count == 0 ? bytes : bytes.Take(bom).Concat(Encoding.UTF8.GetBytes(text)).ToArray();
                 });
+            plan.Summary = plan.CanApply ? "파일 " + plan._files.Count + "개의 " + plan._rows.Count + "곳을 바꾼다." : "바꿀 곳이 없다.";
             return plan;
         }
 
@@ -108,6 +131,18 @@ namespace NexaEmulator.Workflows
             {
                 try
                 {
+                    if (before is null)
+                    {
+                        if (File.Exists(path)) problems.Add(Path.GetFileName(path) + ": 그사이에 같은 이름의 파일이 생겨 쓰지 않았다.");
+                        else
+                        {
+                            AtomicFile.WriteAllBytes(path, after);
+                            written.Add(path);
+                        }
+
+                        continue;
+                    }
+
                     if (!File.ReadAllBytes(path).SequenceEqual(before))
                     {
                         problems.Add(Path.GetFileName(path) + ": 미리 보는 동안 파일이 바뀌어 건드리지 않았다. 다시 한다.");

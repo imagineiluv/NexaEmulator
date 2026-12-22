@@ -95,6 +95,7 @@
     <Compile Include="TagListEditorTests.cs" />
     <Compile Include="TagTargetTests.cs" />
     <Compile Include="RenameTests.cs" />
+    <Compile Include="WorkflowCopyTests.cs" />
     <Compile Include="TagPickerTests.cs" />
     <Compile Include="TagTests.cs" />
     <Compile Include="TestSupport.cs" />

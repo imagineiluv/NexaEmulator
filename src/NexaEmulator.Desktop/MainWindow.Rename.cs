@@ -5,13 +5,14 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 
 namespace NexaEmulator.Desktop
 {
-    /// <summary>메인 창: 여러 워크플로우의 이름 한꺼번에 바꾸기.</summary>
+    /// <summary>메인 창: 여러 워크플로우의 이름 한꺼번에 바꾸기, 번호 바꿔 복제.</summary>
     public partial class MainWindow
     {
         private void OnWorkflowTools(object sender, RoutedEventArgs e)
@@ -43,10 +44,7 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
-            CommitPendingEdits();
-            var wasDirty = _dirty;
-            if (!ConfirmDiscard()) return;
-            if (wasDirty) ReopenEditing();
+            if (!SettleEditing()) return;
 
             var onlyDevice = _host.Devices.Count == 1;
             var plan = RenamePlan.Create(engine.Workflows.Select(w => w.FilePath).ToList(), ExpectationFiles(),
@@ -66,6 +64,49 @@ namespace NexaEmulator.Desktop
             var kept = report.Written.Count > 0 ? "바꾸기 전 파일: " + backup : string.Empty;
             if (report.Problems.Count == 0) Notify(NoticeLevel.Success, done, kept);
             else Notify(NoticeLevel.Warning, done + ", " + report.Problems.Count + "개는 바꾸지 못했다", string.Join(Environment.NewLine, report.Problems.Concat(new[] { kept })));
+        }
+
+        /// <summary>파일을 읽고 쓰기 전에, 고치던 것을 저장하거나 버린다. 그만두면 거짓.</summary>
+        private bool SettleEditing()
+        {
+            CommitPendingEdits();
+            var wasDirty = _dirty;
+            if (!ConfirmDiscard()) return false;
+            if (wasDirty) ReopenEditing();
+            return true;
+        }
+
+        private void OnDuplicateWorkflowMenu(object sender, RoutedEventArgs e)
+        {
+            var engine = _device?.Engine;
+            if (engine is null || !(EditingCatalog is TagCatalog catalog) || !((sender as FrameworkElement)?.DataContext is WorkflowRow row) || !SettleEditing()) return;
+            var path = row.Entry.FilePath;
+            try
+            {
+                var source = WorkflowModel.Load(path);
+                var (from, to) = WorkflowCopy.Suggest(source, path, catalog, engine.Workflows);
+                var window = new RenameWindow("번호 바꿔 복제: " + source.Name,
+                    "이름, id, 설명, 블록 이름에 든 글을 새 글로 바꾼 사본을 만든다. 번호가 여럿이면 앞 글까지 적는다(PORT01 → PORT02). 값이나 기록 글은 바꾸지 않는다.",
+                    from, to, (a, b) => WorkflowCopy.Create(source, path, a, b, catalog, engine.Workflows), _layout) { Owner = this };
+                if (window.ShowDialog() != true) return;
+                var report = window.Plan.Apply(engine.Folder);
+                if (report.Written.Count == 0)
+                {
+                    Notify(NoticeLevel.Error, "사본을 만들지 못했다", string.Join(Environment.NewLine, report.Problems));
+                    return;
+                }
+
+                engine.Reload();
+                var made = report.Written[0];
+                ShowEditor(WorkflowModel.Load(made), made);
+                ShowWorkflows();
+                Tabs.SelectedIndex = 0;
+                SetStatus("사본을 만들었다: " + made);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                Notify(NoticeLevel.Error, "워크플로우를 복제하지 못했다: " + Path.GetFileName(path), ex.Message);
+            }
         }
 
         /// <summary>설정 파일과 같은 폴더의 기대 파일(*.expect.yaml).</summary>
