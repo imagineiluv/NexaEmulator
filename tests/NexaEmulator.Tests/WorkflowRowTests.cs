@@ -14,7 +14,9 @@ namespace NexaEmulator.Tests
     /// <summary>왼쪽 워크플로우 카드에 보이는 문제 글.</summary>
     public class WorkflowRowTests
     {
-        private static async Task WithRowAsync(string tag, Action<WorkflowRow> test)
+        private static Task WithRowAsync(string tag, Action<WorkflowRow> test) => WithRowAsync(tag, _ => { }, test);
+
+        private static async Task WithRowAsync(string tag, Action<WorkflowModel> change, Action<WorkflowRow> test)
         {
             await using var device = new PlcDevice("EQ01_PLC", IPAddress.Loopback, 0, TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null));
             var folder = Path.Combine(Path.GetTempPath(), "nexa-row-" + Guid.NewGuid().ToString("N"));
@@ -24,6 +26,7 @@ namespace NexaEmulator.Tests
                 var model = new WorkflowModel("w", "w");
                 var node = model.AddNode(EmulatorNodeTypes.Find("plc.write")!, 0, 0);
                 foreach (var (name, value) in new[] { ("tag", tag), ("item", "MODE"), ("value", "1") }) node.SetText(node.Type!.Properties.Single(p => p.Name == name), value);
+                change(model);
                 model.Save(Path.Combine(folder, "w.workflow"));
                 using var engine = new WorkflowEngine(device, folder);
                 engine.Reload();
@@ -76,6 +79,29 @@ namespace NexaEmulator.Tests
             row.Finished(Event(RunEventKind.RunFinished, 9, "port=01", "Succeeded"));
             Assert.False(row.HasProblem);
         });
+
+        [Theory]
+        [InlineData("", true)]
+        [InlineData("  ", true)]
+        [InlineData("레시피", true)]
+        [InlineData("응답 eq_status", true)] // 낱말마다 다른 곳에 있어도 된다.
+        [InlineData("응답 없는낱말", false)]
+        [InlineData("LOT_START_REQ", true)] // 트리거
+        [InlineData("qty", true)] // 함께 볼 조건
+        [InlineData("MODE", true)] // 노드의 항목
+        [InlineData("ALARM_CODE", true)] // 값에 넣은 태그
+        [InlineData("hello", false)] // 태그가 없는 기록 글
+        [InlineData("w", true)] // 파일 이름
+        public Task Workflows_are_found_by_name_trigger_and_the_tags_they_use(string text, bool found) => WithRowAsync("EQ_STATUS", model =>
+        {
+            model.Name = "응답: 레시피 확인";
+            model.Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = "LOT_START_REQ", Item = "REQ", Op = "eq", Value = "1", Also = "LOT_START_REQ.QTY > 0" };
+            foreach (var message in new[] { "hello", "알람 {EQ_STATUS.ALARM_CODE}" })
+            {
+                var log = model.AddNode(EmulatorNodeTypes.Find("log")!, 0, 0);
+                log.SetText(log.Type!.Properties.Single(p => p.Name == "message"), message);
+            }
+        }, row => Assert.Equal(found, row.Matches(text)));
 
         [Fact]
         public Task Canceled_run_is_not_a_failure() => WithRowAsync("EQ_STATUS", row =>

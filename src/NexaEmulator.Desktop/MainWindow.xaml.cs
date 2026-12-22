@@ -60,6 +60,7 @@ namespace NexaEmulator.Desktop
         private int _flushScheduled;
         private readonly ICollectionView _commView;
         private readonly ICollectionView _tagView;
+        private readonly ICollectionView _workflowView;
 
         private string? _settingsPath;
         private EmulatorHost? _host;
@@ -124,6 +125,9 @@ namespace NexaEmulator.Desktop
             _commView.Filter = CommFilter;
             _tagView = CollectionViewSource.GetDefaultView(_tags);
             _tagView.Filter = TagFilter;
+            _workflowView = CollectionViewSource.GetDefaultView(_workflowRows);
+            _workflowView.Filter = item => item is WorkflowRow row && row.Matches(WorkflowSearchBox.Text);
+            _workflowRows.CollectionChanged += (s, e) => ShowWorkflowCount();
 
             TriggerKindBox.ItemsSource = new[]
             {
