@@ -152,7 +152,7 @@ namespace NexaEmulator.Desktop
             if (entry is null) return;
             var summary = await engine.RunAsync(entry, "수동 실행");
             if (summary is null) return;
-            var ran = entry.Name + " 실행 #" + summary.RunId + ": " + summary.Status;
+            var ran = entry.Name + " 실행 #" + summary.RunId + ": " + RunRow.DescribeStatus(summary.Status.ToString());
             if (summary.Fault is null) SetStatus(ran);
             else Notify(NoticeLevel.Warning, ran, summary.Fault);
         }

@@ -149,6 +149,18 @@ namespace NexaEmulator.Desktop
             _commView.Refresh();
         }
 
+        /// <summary>표에 보이는 줄이 없으면 까닭을 적는다. 거르기로 숨은 것, 일시정지로 모으는 것, 아직 없는 것을 나눈다.</summary>
+        private void ShowCommEmpty()
+        {
+            var empty = _commView.IsEmpty;
+            CommEmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            if (!empty) return;
+            var filtered = CommAllChip.IsChecked != true || CommSearchBox.Text.Trim().Length > 0;
+            if (filtered && _comm.Count > 0) CommEmptyText.Text = "거르기에 맞는 기록이 없다. \"전체\"를 누르거나 찾는 글을 지우면 모두 보인다.";
+            else if (_commPaused) CommEmptyText.Text = "일시정지했다. \"다시 보기\"를 누르면 그동안 모은 기록이 보인다.";
+            else CommEmptyText.Text = CommRow.DescribeEmpty(_devices.Select(d => d.Runtime.Device).OfType<PlcDevice>());
+        }
+
         private void OnPauseComm(object sender, RoutedEventArgs e)
         {
             _commPaused = !_commPaused;
@@ -159,6 +171,7 @@ namespace NexaEmulator.Desktop
             }
 
             UpdatePauseButton();
+            ShowCommEmpty();
         }
 
         private void UpdatePauseButton()
@@ -209,6 +222,7 @@ namespace NexaEmulator.Desktop
             ClientWritesText.Text = stats is null ? "-" : stats.ClientWrites.ToString("N0", CultureInfo.InvariantCulture);
             ConnectionsText.Text = device is null ? "-" : device.ConnectedClientCount.ToString(CultureInfo.InvariantCulture);
             ReconnectsText.Text = stats is null ? "-" : Math.Max(0, stats.Connects - 1).ToString(CultureInfo.InvariantCulture);
+            ShowCommEmpty();
         }
 
         private void OnCommSelected(object sender, SelectionChangedEventArgs e) => ShowPacket(CommGrid.SelectedItem as CommRow);

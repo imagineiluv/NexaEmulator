@@ -95,7 +95,7 @@ namespace NexaEmulator.Desktop
         public MainWindow()
         {
             InitializeComponent();
-            Title = "NexaEmulator " + BuildInfo.Version + " — 설비 PLC";
+            ShowSettingsName(null);
             VersionText.Text = BuildInfo.Display;
             System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
             VersionText.ToolTip = BuildInfo.ProductLine + "\n어셈블리 정보: " + BuildInfo.Informational;
@@ -123,6 +123,7 @@ namespace NexaEmulator.Desktop
 
             _commView = CollectionViewSource.GetDefaultView(_comm);
             _commView.Filter = CommFilter;
+            _commView.CollectionChanged += (s, e) => ShowCommEmpty();
             _tagView = CollectionViewSource.GetDefaultView(_tags);
             _tagView.Filter = TagFilter;
             _workflowView = CollectionViewSource.GetDefaultView(_workflowRows);
@@ -255,12 +256,19 @@ namespace NexaEmulator.Desktop
             RestartButton.IsEnabled = enabled;
         }
 
+        private void ShowSettingsName(string? path)
+        {
+            var name = path is null ? null : SettingsWindow.ShortName(path);
+            SettingsPathText.Text = name ?? "설정 파일 없음 — 설정 편집으로 만들거나 설정 열기로 고른다";
+            SettingsChip.ToolTip = path;
+            Title = "NexaEmulator " + BuildInfo.Version + " — " + (name ?? "설비 PLC");
+        }
+
         private async Task StartAsync(string? settingsPath)
         {
             await StopAsync();
             _settingsPath = settingsPath;
-            SettingsPathText.Text = settingsPath is null ? "설정 파일 없음 — 설정 편집으로 만들거나 설정 열기로 고른다" : Path.GetFileName(settingsPath);
-            SettingsChip.ToolTip = settingsPath;
+            ShowSettingsName(settingsPath);
             if (settingsPath is null) return;
 
             EmulatorSettings settings;
