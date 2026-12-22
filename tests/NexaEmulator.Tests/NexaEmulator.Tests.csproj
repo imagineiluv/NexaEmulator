@@ -66,6 +66,7 @@
       <Link>Properties\SharedAssemblyInfo.cs</Link>
     </Compile>
     <Compile Include="ClientToolTests.cs" />
+    <Compile Include="CloseWindowTests.cs" />
     <Compile Include="CommFaultTests.cs" />
     <Compile Include="ConditionListTests.cs" />
     <Compile Include="ContextMenuTests.cs" />

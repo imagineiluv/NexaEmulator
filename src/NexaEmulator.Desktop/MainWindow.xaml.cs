@@ -88,6 +88,9 @@ namespace NexaEmulator.Desktop
         private bool _busy;
         private bool _closeWhenIdle;
 
+        // Windows를 끄거나 로그아웃하는 중. 물음이 끄기를 막지 않게 한다.
+        private bool _sessionEnding;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -97,6 +100,7 @@ namespace NexaEmulator.Desktop
             VersionText.ToolTip = BuildInfo.ProductLine + "\n어셈블리 정보: " + BuildInfo.Informational;
             LoadLayout();
             Closed += (s, e) => SaveLayout();
+            Application.Current.SessionEnding += (s, e) => _sessionEnding = true;
 
             ThemeManager.LoadSaved();
             _loading = true;
@@ -405,8 +409,9 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
+            // 끌지를 저장보다 먼저 묻는다. 저장하지 않기로 답한 뒤 끄기를 취소하면, 고친 것이 저장된 것처럼 남는다.
             CommitPendingEdits();
-            if (!ConfirmDiscard())
+            if (!ConfirmClose() || !ConfirmDiscard())
             {
                 _closeWhenIdle = false;
                 return;
@@ -430,6 +435,18 @@ namespace NexaEmulator.Desktop
 
             _closed = true;
             CloseLater();
+        }
+
+        /// <summary>접속을 받는 장치가 있으면 끌지 묻는다(실수로 닫으면 클라이언트 연결이 끊긴다). 묻지 않기로 했거나 Windows가 끝나는 중이면 묻지 않는다.</summary>
+        private bool ConfirmClose()
+        {
+            if (_sessionEnding || _layout[CloseWindow.SettingName] == CloseWindow.DontAsk || _host is null) return true;
+            var message = CloseWindow.Describe(_host.Devices.Select(d => d.Device).OfType<PlcDevice>());
+            if (message is null) return true;
+            var question = new CloseWindow(message) { Owner = this };
+            if (question.ShowDialog() != true) return false;
+            if (question.DontAskAgain) _layout[CloseWindow.SettingName] = CloseWindow.DontAsk;
+            return true;
         }
 
         /// <summary>
