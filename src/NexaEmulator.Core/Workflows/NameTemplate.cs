@@ -181,6 +181,22 @@ namespace NexaEmulator.Workflows
                 : "맞는 블록 " + blocks.Count + "개: " + string.Join(", ", blocks.Take(shown).Select(b => b.Name)) + (blocks.Count > shown ? " 외 " + (blocks.Count - shown) + "개" : string.Empty);
         }
 
+        /// <summary>
+        /// 항목을 비웠을 때 무엇을 보는지 적은 글("비워 두면 하나뿐인 항목을 본다: …"). 항목을 적었거나 태그가 비었으면 빈 글.
+        /// 없는 블록이거나 맞는 블록의 항목이 모두 여럿이라 비울 수 없을 때도 빈 글이다(그때는 <see cref="WorkflowModel.FindTagProblems"/>의 경고가 말한다).
+        /// </summary>
+        public static string DescribeEmptyItem(string? tag, string? item, TagCatalog catalog)
+        {
+            if (!string.IsNullOrWhiteSpace(item)) return string.Empty;
+            var blocks = FindBlocks(tag, catalog);
+            var single = blocks.Where(b => b.Items.Count == 1).Select(b => b.Items[0].Name).ToList();
+            if (single.Count == 0) return string.Empty;
+            var names = single.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var text = names.Count == 1 ? "비워 두면 하나뿐인 항목을 본다: " + names[0] : "비워 두면 블록마다 하나뿐인 항목을 본다.";
+            var many = blocks.Count - single.Count;
+            return many == 0 ? text : text.TrimEnd('.') + ". 항목이 여럿인 블록 " + many + "개는 항목을 적어야 볼 수 있다.";
+        }
+
         /// <summary>변수가 든 태그·항목의 문제. 맞는 블록이나 항목이 하나도 없을 때만 말한다. 문제가 없으면 null.</summary>
         /// <param name="needsOneItem">항목을 비웠으면 항목이 하나뿐인 블록이어야 하는지.</param>
         internal static (string Message, bool OfItem)? Problem(string tag, string? item, TagCatalog catalog, bool needsOneItem)

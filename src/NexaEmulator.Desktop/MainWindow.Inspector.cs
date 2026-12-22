@@ -49,11 +49,20 @@ namespace NexaEmulator.Desktop
 
             var ofTrigger = problems.Where(p => p.NodeId is null).ToList();
             TriggerTagWarnings.ItemsSource = FieldWarning.For(ofTrigger, "tag", TriggerTagBox.Text);
-            TriggerTagHint.Text = EditingCatalog is TagCatalog names ? NameTemplate.DescribeMatches(TriggerTagBox.Text, names) : string.Empty;
-            TriggerTagHint.Visibility = TriggerTagHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            var names = EditingCatalog;
+            ShowHint(TriggerTagHint, names is null ? string.Empty : NameTemplate.DescribeMatches(TriggerTagBox.Text, names));
+            // 쓰기 트리거가 아니면 항목을 보지 않는다(칸도 꺼져 있다).
+            ShowHint(TriggerItemHint, names is null || !TriggerItemBox.IsEnabled ? string.Empty : NameTemplate.DescribeEmptyItem(TriggerTagBox.Text, TriggerItemBox.Text, names));
             TriggerValueWarnings.ItemsSource = FieldWarning.For(ofTrigger, "value", TriggerValueBox.Text);
             TriggerItemWarnings.ItemsSource = FieldWarning.For(ofTrigger, "item", TriggerItemBox.Text);
             TriggerAlsoWarnings.ItemsSource = FieldWarning.For(ofTrigger, "also", TriggerAlsoBox.Text);
+        }
+
+        /// <summary>칸 아래의 설명. 빈 글이면 자리를 차지하지 않는다.</summary>
+        private static void ShowHint(TextBlock hint, string text)
+        {
+            hint.Text = text;
+            hint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void OnFixField(object sender, RoutedEventArgs e)
