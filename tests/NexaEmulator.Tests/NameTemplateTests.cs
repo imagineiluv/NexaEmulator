@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
@@ -55,6 +56,46 @@ namespace NexaEmulator.Tests
             Assert.Equal("02", NameTemplate.ToRegex("PORT_STATE_{$port}_BLOCK").Match("PORT_STATE_02_BLOCK").Groups["v0"].Value);
             Assert.DoesNotMatch(NameTemplate.ToRegex("A{$x}B{$x}"), "A1B2");
             Assert.Matches(NameTemplate.ToRegex("A{$x}B{$x}"), "A1B1");
+        }
+
+        /// <summary>항목 칸을 비웠을 때의 설명: 하나뿐인 항목의 이름. 비울 수 없으면 말하지 않는다(경고가 말한다).</summary>
+        [Theory]
+        [InlineData("EES_MODE_BLOCK", null, "비워 두면 하나뿐인 항목을 본다: MODE")]
+        [InlineData("ees_mode_block", "  ", "비워 두면 하나뿐인 항목을 본다: MODE")]
+        [InlineData("EES_MODE_BLOCK", "MODE", "")]
+        [InlineData("STATE_BLOCK", null, "")]
+        [InlineData("NO_SUCH_BLOCK", null, "")]
+        [InlineData("", null, "")]
+        [InlineData("REQ_{$n}_BLOCK", null, "비워 두면 하나뿐인 항목을 본다: REQ")]
+        [InlineData("{$name}_MODE_BLOCK", null, "비워 두면 블록마다 하나뿐인 항목을 본다.")]
+        [InlineData("{$name}_BLOCK", null, "비워 두면 블록마다 하나뿐인 항목을 본다. 항목이 여럿인 블록 1개는 항목을 적어야 볼 수 있다.")]
+        public void Empty_item_is_explained_with_the_only_item_of_the_block(string tag, string? item, string expected)
+        {
+            const string map = @"<PLCDriver>
+  <ItemGroupCollection>
+    <ItemGroup Name=""IG_MODE""><Item Name=""MODE"" Offset=""0"" Points=""1"" Representation=""I"" /></ItemGroup>
+    <ItemGroup Name=""IG_APC""><Item Name=""APC"" Offset=""0"" Points=""1"" Representation=""I"" /></ItemGroup>
+    <ItemGroup Name=""IG_REQ""><Item Name=""REQ"" Offset=""0"" Points=""1"" Representation=""I"" /></ItemGroup>
+    <ItemGroup Name=""IG_STATE""><Item Name=""RUN"" Offset=""0"" Points=""1"" Representation=""I"" /><Item Name=""ALARM"" Offset=""1"" Points=""1"" Representation=""I"" /></ItemGroup>
+  </ItemGroupCollection>
+  <BlockMap>
+    <Block Name=""EES_MODE_BLOCK"" DeviceCode=""D"" HeadDevice=""100"" Points=""1""><ItemGroup Name=""IG_MODE"" /></Block>
+    <Block Name=""APC_MODE_BLOCK"" DeviceCode=""D"" HeadDevice=""101"" Points=""1""><ItemGroup Name=""IG_APC"" /></Block>
+    <Block Name=""REQ_01_BLOCK"" DeviceCode=""D"" HeadDevice=""102"" Points=""1""><ItemGroup Name=""IG_REQ"" /></Block>
+    <Block Name=""REQ_02_BLOCK"" DeviceCode=""D"" HeadDevice=""103"" Points=""1""><ItemGroup Name=""IG_REQ"" /></Block>
+    <Block Name=""STATE_BLOCK"" DeviceCode=""D"" HeadDevice=""104"" Points=""2""><ItemGroup Name=""IG_STATE"" /></Block>
+  </BlockMap>
+</PLCDriver>";
+            var path = Path.Combine(Path.GetTempPath(), "nexa-empty-item-" + Guid.NewGuid().ToString("N") + ".xml");
+            File.WriteAllText(path, map);
+            try
+            {
+                Assert.Equal(expected, NameTemplate.DescribeEmptyItem(tag, item, TagCatalog.Load(path, null, null)));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
         }
 
         [Fact]

@@ -954,8 +954,9 @@
                       <controls:TagPicker x:Name="TriggerTagBox" Committed="OnTriggerChanged" Picked="OnTriggerTagPicked" AutomationProperties.Name="트리거 태그" />
                       <TextBlock x:Name="TriggerTagHint" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
                       <ItemsControl x:Name="TriggerTagWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
-                      <TextBlock Text="항목" Style="{StaticResource Nx.FieldLabel}" />
+                      <TextBlock Text="항목(하나뿐이면 비워도 됨)" Style="{StaticResource Nx.FieldLabel}" />
                       <controls:TagPicker x:Name="TriggerItemBox" Committed="OnTriggerChanged" AutomationProperties.Name="트리거 항목" />
+                      <TextBlock x:Name="TriggerItemHint" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
                       <ItemsControl x:Name="TriggerItemWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="비교" Style="{StaticResource Nx.FieldLabel}" />
                       <ComboBox x:Name="TriggerOpBox" SelectionChanged="OnTriggerChanged" />
