@@ -1,5 +1,9 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
+
+// 파일 속성의 "파일 설명". 작업 관리자, 작업 표시줄 메뉴, 방화벽 물음이 이 이름을 보인다.
+[assembly: AssemblyTitle("NexaEmulator")]
 
 namespace NexaEmulator.Desktop
 {
