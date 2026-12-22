@@ -202,11 +202,13 @@ namespace NexaEmulator.Configuration
     }
 
     /// <summary>
-    /// 원격 제어: 이 PC(127.0.0.1)에서만 받는 HTTP 서버. 스크립트·시험 도구가 태그를 읽고 쓰고, 워크플로우·통신 이상·스냅숏을 다룬다. 인증은 없다.
+    /// 원격 제어: 이 PC(127.0.0.1)에서만 받는 HTTP 서버. 스크립트·시험 도구가 태그를 읽고 쓰고, 워크플로우·통신 이상·스냅숏을 다룬다.
     /// </summary>
     public sealed class RemoteSettings
     {
         public const int DefaultPort = 8790;
+
+        public const int MinTokenLength = 16;
 
         /// <summary>false면 켜지 않는다(remote 칸을 지우지 않고 끌 때).</summary>
         public bool Enabled { get; set; } = true;
@@ -214,8 +216,16 @@ namespace NexaEmulator.Configuration
         /// <summary>받을 포트(127.0.0.1). 0이면 빈 포트를 고른다.</summary>
         public int Port { get; set; } = DefaultPort;
 
+        /// <summary>
+        /// 정하면 모든 요청에 이 토큰이 있어야 한다. 없으면 인증 없이 이 PC의 모든 프로그램을 받는다.
+        /// 여러 사람이 쓰는 PC나 서비스로 띄울 때 정한다. 예외·기록에 값을 넣지 않는다.
+        /// </summary>
+        public string? Token { get; set; }
+
         public void Validate()
         {
+            if (Token != null && (Token.Length < MinTokenLength || Token.Any(c => c <= ' ' || c > '~')))
+                throw new InvalidDataException("remote.token은 빈칸 없는 영문·숫자·기호 " + MinTokenLength + "자 이상이어야 한다. 쓰지 않으려면 줄을 지운다.");
             if (Port < 0 || Port > 65535) throw new InvalidDataException("remote.port " + Port + "는 0~65535 안이어야 한다(0이면 빈 포트).");
         }
 

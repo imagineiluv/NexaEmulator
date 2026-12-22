@@ -7,7 +7,9 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
+using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Runtime;
+using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using Path = System.IO.Path;
 
@@ -22,6 +24,7 @@ namespace NexaEmulator.Desktop
         {
             _editing = model;
             _editingPath = path;
+            _canvasRun = null;
             _dirty = false;
             _history = model is null ? null : new WorkflowHistory(model);
             _loading = true;
@@ -35,7 +38,6 @@ namespace NexaEmulator.Desktop
                 EmptyEditorText.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
                 FlowCanvas.Model = model;
                 WorkflowNameBox.Text = model?.Name ?? string.Empty;
-                FillTriggerTags();
                 ShowTrigger();
                 ShowWorkflowInfo();
                 ShowSelectedNode();
@@ -112,7 +114,7 @@ namespace NexaEmulator.Desktop
         /// <summary>글 상자에 남아 있는 입력을 모델에 넣는다(포커스를 잃기 전에 저장을 누른 경우).</summary>
         private void CommitPendingEdits()
         {
-            if (Keyboard.FocusedElement is TextBox box) box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            if (!TagPicker.CommitFocused(Keyboard.FocusedElement as DependencyObject) && Keyboard.FocusedElement is TextBox box) box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
             ApplyNodeLabel();
             ApplyTrigger();
         }
@@ -124,7 +126,7 @@ namespace NexaEmulator.Desktop
             if (_editing is null) return;
             CommitPendingEdits();
             var (_, errors) = _editing.Compile();
-            var warnings = _device?.Device is PlcDevice device ? _editing.CheckTags(device.Catalog) : Array.Empty<string>();
+            var warnings = EditingCatalog is TagCatalog catalog ? _editing.CheckTags(catalog) : new[] { "태그는 검사하지 못했다: " + (_editorCatalog.Error ?? "고른 장치가 없다.") };
             var lines = errors.Select(error => "오류: " + error).Concat(warnings.Select(warning => "경고: " + warning)).ToList();
             if (lines.Count == 0) Notify(NoticeLevel.Success, "검사: " + _editing.Name + " — 문제 없음");
             else

@@ -61,11 +61,23 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Controls\TagListEditor.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Controls\TagPicker.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
     <Page Include="SettingsWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="RenameWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -112,6 +124,9 @@
     <Compile Include="MainWindow.Layout.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Rename.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Notices.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -130,6 +145,9 @@
     <Compile Include="SettingsWindow.xaml.cs">
       <DependentUpon>SettingsWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="RenameWindow.xaml.cs">
+      <DependentUpon>RenameWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="TagImportWindow.xaml.cs">
       <DependentUpon>TagImportWindow.xaml</DependentUpon>
     </Compile>
@@ -137,12 +155,24 @@
     <Compile Include="Controls\NoticeBar.xaml.cs">
       <DependentUpon>NoticeBar.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\GridLayout.cs" />
+    <Compile Include="LayoutStore.cs" />
+    <Compile Include="Controls\TagListEditor.xaml.cs">
+      <DependentUpon>TagListEditor.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\TagPicker.xaml.cs">
+      <DependentUpon>TagPicker.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\WorkflowCanvas.cs" />
     <Compile Include="FieldError.cs" />
     <Compile Include="FolderPicker.cs" />
     <Compile Include="ThemeManager.cs" />
+    <Compile Include="TrimmedToolTip.cs" />
+    <Compile Include="ViewModels\FieldWarning.cs" />
+    <Compile Include="ViewModels\MissingNames.cs" />
     <Compile Include="ViewModels\Rows.cs" />
     <Compile Include="ViewModels\SettingsRows.cs" />
+    <Compile Include="ViewModels\TagListRow.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

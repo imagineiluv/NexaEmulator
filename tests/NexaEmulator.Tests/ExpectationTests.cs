@@ -259,12 +259,51 @@ namespace NexaEmulator.Tests
             }
         }
 
+        /// <summary>끝까지 보지 못했거나 결과 파일을 못 쓰면 실패가 없어도 0이 아니다.</summary>
+        [Fact]
+        public async Task Console_expect_mode_does_not_pass_when_stopped_or_when_the_report_is_not_written()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n");
+                var expect = Path.Combine(folder, "never.expect.yaml");
+                File.WriteAllText(expect, "timeout: 60s\nexpectations:\n  - never: LOT_START_REPLY.REPLY = 1\n");
+
+                foreach (var name in new[] { "stopped.xml", "stopped.trx" })
+                {
+                    var path = Path.Combine(folder, name);
+                    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                    var stopped = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", expect, "--report", path }), new StringWriter(), stop.Token);
+                    Assert.Equal(HeadlessExitCode.Stopped, stopped);
+                    var root = XDocument.Load(path).Root!;
+                    if (name.EndsWith(".trx", StringComparison.Ordinal))
+                        Assert.Equal("Aborted", (string)root.Elements().Single(e => e.Name.LocalName == "ResultSummary").Attribute("outcome")!);
+                    else
+                        Assert.Equal("1", (string)root.Attribute("errors")!);
+                }
+
+                // 결과 파일 자리에 폴더가 있어 쓸 수 없다.
+                var output = new StringWriter();
+                var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", expect, "--report", folder, "--seconds", "1" }), output, CancellationToken.None);
+                Assert.Equal(HeadlessExitCode.ReportFailed, code);
+                Assert.Contains("오류: 결과 파일을 쓰지 못했다", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         /// <summary>samples/emulator.expect.yaml은 샘플 설정에서 통과한다(CI도 dist로 같은 것을 돌린다).</summary>
         [Fact]
         public async Task Sample_expectations_pass_against_the_sample_settings()
         {
             var file = ExpectationFile.Load(TestSupport.Sample("emulator.expect.yaml"));
-            await using var host = await StartSampleAsync();
+            await using var host = await StartSampleAsync("emulator.yaml");
             using var runner = new ExpectationRunner(file, host);
             Assert.Empty(runner.Check());
             var report = await runner.RunAsync(null, CancellationToken.None);
@@ -286,9 +325,9 @@ namespace NexaEmulator.Tests
             Assert.Contains("--expect <기대 파일.yaml>", HeadlessOptions.Usage);
         }
 
-        private static async Task<EmulatorHost> StartSampleAsync()
+        private static async Task<EmulatorHost> StartSampleAsync(string sample = "emulator-ioconfig.yaml")
         {
-            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            var settings = EmulatorSettings.Load(TestSupport.Sample(sample));
             settings.Devices[0].Port = 0;
             settings.Logs = new LogSettings { Enabled = false };
             var host = await EmulatorHost.StartAsync(settings);

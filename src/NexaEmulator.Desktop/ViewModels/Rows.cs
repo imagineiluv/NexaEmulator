@@ -140,9 +140,15 @@ namespace NexaEmulator.Desktop.ViewModels
     public sealed class WorkflowRow : ObservableObject
     {
         private WorkflowVisual _visual;
-        private string _run = string.Empty;
+        private readonly List<RunEvent> _running = new List<RunEvent>();
+        private readonly HashSet<string> _queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string _last = string.Empty;
         private bool _paused;
+        private readonly string _loadProblem = string.Empty;
+        private readonly Dictionary<int, string> _nodeFailures = new Dictionary<int, string>();
+
+        // 트리거 변수 값(RunEvent.Lane)마다 마지막 실행이 실패한 이유. 새 것이 뒤에 온다.
+        private readonly List<(string Lane, string Text)> _failures = new List<(string Lane, string Text)>();
 
         public WorkflowRow(WorkflowEntry entry)
         {
@@ -151,16 +157,12 @@ namespace NexaEmulator.Desktop.ViewModels
             if (!entry.IsRunnable)
             {
                 _visual = WorkflowVisual.Error;
-                Problem = "오류: " + string.Join(" / ", entry.Errors);
+                _loadProblem = "오류: " + string.Join(" / ", entry.Errors);
             }
             else if (entry.Warnings.Count > 0)
             {
                 _visual = WorkflowVisual.Warning;
-                Problem = "경고: " + string.Join(" / ", entry.Warnings);
-            }
-            else
-            {
-                Problem = string.Empty;
+                _loadProblem = "경고: " + string.Join(" / ", entry.Warnings);
             }
         }
 
@@ -172,9 +174,16 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Subtitle => Trigger + (_last.Length == 0 ? string.Empty : " · " + _last);
 
-        public string Problem { get; }
+        /// <summary>카드에 보일 문제: 마지막 실행이 실패했으면 그 이유, 아니면 읽을 때 찾은 오류·경고.</summary>
+        public string Problem => _failures.Count > 0 ? _failures[_failures.Count - 1].Text : _loadProblem;
+
+        /// <summary>풍선 도움말: 실행 실패와 읽을 때 찾은 문제를 모두.</summary>
+        public string ProblemDetail => string.Join("\n\n", _failures.Select(f => f.Text).Reverse().Concat(new[] { _loadProblem }).Where(t => t.Length > 0));
 
         public bool HasProblem => Problem.Length > 0;
+
+        /// <summary>돌지 못하거나 실패했는지. 경고뿐이면 false(실행은 된다).</summary>
+        public bool IsProblemError => _failures.Count > 0 || !Entry.IsRunnable;
 
         public WorkflowVisual Visual
         {
@@ -182,8 +191,10 @@ namespace NexaEmulator.Desktop.ViewModels
             private set => Set(ref _visual, value);
         }
 
-        /// <summary>실행 중이면 실행 번호(와 예약), 아니면 정지했을 때 "정지됨".</summary>
-        public string Badge => _run.Length > 0 ? _run : _paused ? "정지됨" : string.Empty;
+        /// <summary>실행 중이면 실행 번호(여럿이면 수)와 예약, 아니면 정지했을 때 "정지됨".</summary>
+        public string Badge => _running.Count + _queued.Count > 0
+            ? string.Join(" · ", new[] { _running.Count == 0 ? string.Empty : _running.Count == 1 ? "실행 중 " + _running[0].RunLabel : "실행 중 " + _running.Count + "개", _queued.Count == 0 ? string.Empty : "예약 " + _queued.Count }.Where(t => t.Length > 0))
+            : _paused ? "정지됨" : string.Empty;
 
         public bool HasBadge => Badge.Length > 0;
 
@@ -208,31 +219,55 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string PauseGlyph => _paused ? IconGlyphs.Play : IconGlyphs.Stop;
 
-        private void SetRun(string run)
+        private void RaiseBadge()
         {
-            if (_run == run) return;
-            _run = run;
             Raise(nameof(Badge));
             Raise(nameof(HasBadge));
         }
 
-        public void Started(int runId)
+        public void Started(RunEvent e)
         {
-            SetRun("실행 중 #" + runId);
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            _running.Add(e);
+            _queued.Remove(e.Lane);
+            RaiseBadge();
             Visual = WorkflowVisual.Running;
         }
 
-        public void Queued()
+        public void Queued(RunEvent e)
         {
-            if (!_run.Contains("예약")) SetRun((_run.Length == 0 ? string.Empty : _run + " · ") + "예약 1");
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            if (_queued.Add(e.Lane)) RaiseBadge();
         }
 
-        public void Finished(bool succeeded, DateTimeOffset at, string status)
+        /// <summary>노드가 실패했다. 그 실행이 실패로 끝나면 이 글을 이유로 보인다.</summary>
+        public void NodeFailed(RunEvent e)
         {
-            SetRun(string.Empty);
-            Visual = succeeded ? WorkflowVisual.Succeeded : WorkflowVisual.Failed;
-            _last = at.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : " " + status);
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            _nodeFailures[e.RunId] = e.NodeId + ": " + e.Message;
+        }
+
+        /// <summary>실행이 끝났다. 실패하면 이유를 카드에 남기고, 다음에 성공하면 지운다(트리거 변수 값마다 따로). 취소는 실패로 보이지 않는다.</summary>
+        public void Finished(RunEvent e)
+        {
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            var succeeded = e.Status == "Succeeded";
+            var canceled = e.Status == "Canceled";
+            _running.RemoveAll(r => r.RunId == e.RunId);
+            _queued.Remove(e.Lane); // 이어서 실행하면 바로 뒤에 시작 기록이 온다. 정지하면 기억한 것을 버린다.
+            RaiseBadge();
+            Visual = _running.Count > 0 ? WorkflowVisual.Running : succeeded ? WorkflowVisual.Succeeded : canceled ? WorkflowVisual.Idle : WorkflowVisual.Failed;
+            _last = e.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : canceled ? " 취소" : " 실패");
+            _failures.RemoveAll(f => string.Equals(f.Lane, e.Lane, StringComparison.OrdinalIgnoreCase));
+            _nodeFailures.TryGetValue(e.RunId, out var nodeFailure);
+            _nodeFailures.Remove(e.RunId);
+            if (!succeeded && !canceled)
+                _failures.Add((e.Lane, "실패" + (e.Lane.Length == 0 ? string.Empty : "(" + e.Lane + ")") + ": " + (nodeFailure ?? (e.Message.Length > 0 ? e.Message : e.Status))));
             Raise(nameof(Subtitle));
+            Raise(nameof(Problem));
+            Raise(nameof(ProblemDetail));
+            Raise(nameof(HasProblem));
+            Raise(nameof(IsProblemError));
         }
     }
 
@@ -256,6 +291,9 @@ namespace NexaEmulator.Desktop.ViewModels
     {
         private string _value;
         private string? _error;
+        private IReadOnlyList<FieldWarning> _warnings = Array.Empty<FieldWarning>();
+        private string _hint = string.Empty;
+        private string _nodeTag = string.Empty;
 
         public PropertyRow(NodePropertyInfo info, string value)
         {
@@ -278,7 +316,10 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public NodePropertyInfo Info { get; }
 
-        public string DisplayName => Info.DisplayName + (Info.Required ? " *" : string.Empty);
+        public string DisplayName => Info.DisplayName + (Info.Required ? " *" : string.Empty) + Note;
+
+        /// <summary>풍선 도움말 끝에 붙일 말(IOConfig를 쓰는 장치의 태그 칸: IOName도 된다).</summary>
+        public string Note { get; set; } = string.Empty;
 
         /// <summary>두 칸 양식 왼쪽에 쓰는 짧은 이름. 띄어쓰기가 든 괄호 설명은 떼고(풍선 도움말에 남는다), "(ms)" 같은 단위는 둔다.</summary>
         public string Label
@@ -294,7 +335,34 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public bool IsChoice => Info.Kind == NodePropertyKind.Operator || Info.Kind == NodePropertyKind.Match;
 
-        public bool IsText => !IsChoice;
+        /// <summary>태그·항목을 고르는 칸(<see cref="Controls.TagPicker"/>).</summary>
+        public bool IsTag => Info.Kind == NodePropertyKind.Tag || Info.Kind == NodePropertyKind.Item;
+
+        /// <summary>한 줄에 하나씩 글로 적는 칸.</summary>
+        public bool IsLines => Info.Kind == NodePropertyKind.Args;
+
+        /// <summary>태그가 든 목록을 줄마다 칸으로 고치는 표(<see cref="Controls.TagListEditor"/>).</summary>
+        public bool IsList => Info.Kind == NodePropertyKind.Conditions || Info.Kind == NodePropertyKind.Writes || Info.Kind == NodePropertyKind.Reads;
+
+        /// <summary>이름을 칸 왼쪽에 보이는지. 표는 이름을 위에 보인다.</summary>
+        public bool HasSideLabel => !IsList;
+
+        public ListKind ListKind => Info.Kind == NodePropertyKind.Writes ? ListKind.Writes : Info.Kind == NodePropertyKind.Reads ? ListKind.Reads : ListKind.Conditions;
+
+        public bool IsText => !IsChoice && !IsTag && !IsLines && !IsList;
+
+        /// <summary>노드의 태그. 쓸 값 목록에서 항목만 적은 줄이 이 블록에 쓴다.</summary>
+        public string NodeTag
+        {
+            get => _nodeTag;
+            set => Set(ref _nodeTag, value ?? string.Empty);
+        }
+
+        /// <summary>고를 태그 목록을 주는 함수(화면이 넣는다).</summary>
+        public Func<TagCatalog?>? CatalogSource { get; set; }
+
+        /// <summary>항목 칸이면 그 블록 이름을 주는 함수. 태그 칸이면 null.</summary>
+        public Func<string>? BlockSource { get; set; }
 
         public string Value
         {
@@ -313,6 +381,25 @@ namespace NexaEmulator.Desktop.ViewModels
         }
 
         public bool HasError => !string.IsNullOrEmpty(_error);
+
+        /// <summary>없는 이름 같은 경고(칸 아래에 노랗게 보인다). 저장은 막지 않는다.</summary>
+        public IReadOnlyList<FieldWarning> Warnings
+        {
+            get => _warnings;
+            set => Set(ref _warnings, value);
+        }
+
+        /// <summary>칸 아래의 흐린 글(이름에 변수가 있으면 맞는 블록).</summary>
+        public string Hint
+        {
+            get => _hint;
+            set
+            {
+                if (Set(ref _hint, value)) Raise(nameof(HasHint));
+            }
+        }
+
+        public bool HasHint => _hint.Length > 0;
 
         private static bool IsAll(string value)
         {
@@ -483,10 +570,11 @@ namespace NexaEmulator.Desktop.ViewModels
             Time = e.Timestamp.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
             Device = e.DeviceName;
             Workflow = e.WorkflowName;
-            RunId = "#" + e.RunId.ToString(CultureInfo.InvariantCulture);
+            RunId = e.RunLabel;
             Node = e.NodeId ?? string.Empty;
             Status = e.Status ?? string.Empty;
             Message = e.Message;
+            Names = e.Names;
             var failed = Status == "실패" || Status == "취소" || Status == "Faulted" || Status == "Canceled";
             switch (e.Kind)
             {
@@ -530,6 +618,14 @@ namespace NexaEmulator.Desktop.ViewModels
         public string Status { get; }
 
         public string Message { get; }
+
+        /// <summary>이 줄의 노드가 이름 안의 변수를 푼 것.</summary>
+        public IReadOnlyList<ResolvedName> Names { get; }
+
+        /// <summary>고른 줄의 실행에서 풀린 이름과 주소를 한 줄에 하나씩. 없으면 빈 글.</summary>
+        public static string DescribeNames(IEnumerable<RunRow> rows, RunRow? selected) =>
+            selected is null ? string.Empty
+                : string.Join("\n", rows.Where(r => r.RunId == selected.RunId).Reverse().SelectMany(r => r.Names).Select(n => n.ToString()).Distinct());
     }
 
     public enum CommKind
@@ -681,6 +777,8 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Block { get; }
 
+        public string ItemToolTip => Block + "." + Item;
+
         public string Address { get; }
 
         public string Type { get; }
@@ -707,6 +805,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public const string Message = "";
         public const string Node = "";
         public const string Chip = "";
+        public const string Warning = "\uE7BA";
         public const string Copy = "\uE8C8";
         public const string Variable = "\uE943";
         public const string Shuffle = "\uE8B1";
@@ -719,6 +818,7 @@ namespace NexaEmulator.Desktop.ViewModels
             "plc.check" => Branch,
             "plc.wait" => Clock,
             "plc.copy" => Copy,
+            "plc.read" => Variable,
             "delay" => Stopwatch,
             "log" => Message,
             "var.set" => Variable,

@@ -1,6 +1,7 @@
 <Window x:Class="NexaEmulator.Desktop.TagImportWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
         xmlns:rt="clr-namespace:NexaEmulator.Runtime;assembly=NexaEmulator.Core"
         Title="태그 값 넣기" Height="620" Width="980" MinWidth="720" MinHeight="420"
         Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
@@ -10,7 +11,7 @@
     <Style x:Key="Cell" TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
     <Style x:Key="MonoCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
       <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
@@ -72,10 +73,10 @@
         <DataGrid.Columns>
           <DataGridTextColumn Header="줄" Binding="{Binding Line}" Width="56" ElementStyle="{StaticResource MutedCell}" />
           <DataGridTextColumn Header="상태" Binding="{Binding StateText}" Width="72" ElementStyle="{StaticResource StateCell}" SortMemberPath="State" />
-          <DataGridTextColumn Header="블록.항목" Binding="{Binding Name}" Width="230" ElementStyle="{StaticResource Cell}" />
-          <DataGridTextColumn Header="지금 값" Binding="{Binding Current}" Width="*" ElementStyle="{StaticResource MonoCell}" />
-          <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
-          <DataGridTextColumn Header="건너뛰는 이유" Binding="{Binding Reason}" Width="2*" ElementStyle="{StaticResource ReasonCell}" />
+          <DataGridTextColumn Header="블록.항목" Binding="{Binding Name}" Width="1.5*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
+          <DataGridTextColumn Header="지금 값" Binding="{Binding Current}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
+          <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
+          <DataGridTextColumn Header="건너뛰는 이유" Binding="{Binding Reason}" Width="2*" MinWidth="120" ElementStyle="{StaticResource ReasonCell}" />
         </DataGrid.Columns>
       </DataGrid>
     </Border>

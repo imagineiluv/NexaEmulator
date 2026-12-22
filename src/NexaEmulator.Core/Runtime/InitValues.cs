@@ -40,23 +40,41 @@ namespace NexaEmulator.Runtime
             var problems = new List<string>();
             foreach (var tag in Find(catalog))
             {
-                var problem = Plan(catalog, tag, out var block, out var values);
-                if (problem is null)
-                {
-                    try
-                    {
-                        for (var i = 0; i < values!.Length; i++) PlcDevice.CheckValue(block!, block!.Items[i], values[i]);
-                    }
-                    catch (Exception ex) when (ex is FormatException || ex is OverflowException || ex is ArgumentException)
-                    {
-                        problem = ex.Message;
-                    }
-                }
-
+                var problem = CheckValues(catalog, tag, out _, out _);
                 if (problem != null) problems.Add(Describe(tag, problem));
             }
 
             return problems;
+        }
+
+        /// <summary>
+        /// 초기값을 메모리 상태로 옮긴다. 초기값이 있는 블록과 값이 있는 항목만 담으므로, 파일로 저장해 띄울 때 불러오면
+        /// <see cref="Write"/>와 같은 값을 쓴다. 틀린 초기값은 건너뛰고 <paramref name="problems"/>에 남긴다.
+        /// </summary>
+        public static MemorySnapshot ToSnapshot(string device, TagCatalog catalog, ICollection<string> problems)
+        {
+            if (problems is null) throw new ArgumentNullException(nameof(problems));
+            var values = new Dictionary<PlcBlock, string?[]>();
+            foreach (var tag in Find(catalog))
+            {
+                var problem = CheckValues(catalog, tag, out var block, out var written);
+                // 상태 파일은 항목을 이름으로 찾으므로 같은 이름이 둘이면 뒤의 항목을 적을 수 없다.
+                var twice = problem is null ? block!.Items.Take(written!.Length).GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) : null;
+                if (twice != null) problem = "블록 " + block!.Name + "에 항목 이름 " + twice.Key + "이 둘 이상이라 파일에 적지 못한다.";
+                if (problem != null)
+                {
+                    problems.Add(Describe(tag, problem));
+                    continue;
+                }
+
+                if (!values.TryGetValue(block!, out var items)) values.Add(block!, items = new string?[block!.Items.Count]);
+                written!.CopyTo(items, 0);
+            }
+
+            var blocks = catalog.Blocks.Where(values.ContainsKey).Select(b => new SnapshotBlock(b.Name, b.Address, null, null,
+                b.Items.Zip(values[b], (item, value) => new KeyValuePair<string, string?>(item.Name, value)).Where(p => p.Value != null)
+                    .Select(p => new KeyValuePair<string, string>(p.Key, p.Value!)).ToList()));
+            return new MemorySnapshot(device, DateTimeOffset.Now, blocks.ToList());
         }
 
         /// <summary>
@@ -89,6 +107,22 @@ namespace NexaEmulator.Runtime
             }
 
             return new WriteReport(written, problems);
+        }
+
+        /// <summary>블록을 찾고 값의 수와 형식을 본다. 쓸 수 있으면 null.</summary>
+        private static string? CheckValues(TagCatalog catalog, IoTag tag, out PlcBlock? block, out string[]? values)
+        {
+            var problem = Plan(catalog, tag, out block, out values);
+            if (problem != null) return problem;
+            try
+            {
+                for (var i = 0; i < values!.Length; i++) PlcDevice.CheckValue(block!, block!.Items[i], values[i]);
+                return null;
+            }
+            catch (Exception ex) when (ex is FormatException || ex is OverflowException || ex is ArgumentException)
+            {
+                return ex.Message;
+            }
         }
 
         private static string? Plan(TagCatalog catalog, IoTag tag, out PlcBlock? block, out string[]? values)

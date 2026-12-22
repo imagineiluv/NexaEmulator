@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 가짜 예제다. 실제 클라이언트 MAP 파일이 아니다. 포트마다 같은 모양의 블록이 번호만 다르게 있다. -->
+<PLCDriver>
+  <ItemGroupCollection>
+    <ItemGroup Name="IG_PORT_STATE">
+      <Item Name="STATE" Offset="0" Points="1" Representation="I" />
+      <Item Name="CARR_ID" Offset="1" Points="10" Representation="A" />
+      <Item Name="QTY" Offset="11" Points="1" Representation="I" />
+    </ItemGroup>
+    <ItemGroup Name="IG_PORT_MOVE_REQUEST">
+      <Item Name="REQ" Offset="0" Points="1" Representation="I" />
+      <Item Name="CARR_ID" Offset="1" Points="10" Representation="A" />
+    </ItemGroup>
+    <ItemGroup Name="IG_PORT_MOVE_REPLY">
+      <Item Name="REPLY" Offset="0" Points="1" Representation="I" />
+      <Item Name="RESULT" Offset="1" Points="1" Representation="I" />
+    </ItemGroup>
+  </ItemGroupCollection>
+  <BlockMap>
+    <Block Name="PORT_STATE_01_BLOCK" DeviceCode="D" HeadDevice="1000" Points="12">
+      <ItemGroup Name="IG_PORT_STATE" />
+    </Block>
+    <Block Name="PORT_STATE_02_BLOCK" DeviceCode="D" HeadDevice="1020" Points="12">
+      <ItemGroup Name="IG_PORT_STATE" />
+    </Block>
+    <Block Name="PORT_MOVE_REQUEST_01_BLOCK" DeviceCode="D" HeadDevice="1100" Points="11">
+      <ItemGroup Name="IG_PORT_MOVE_REQUEST" />
+    </Block>
+    <Block Name="PORT_MOVE_REQUEST_02_BLOCK" DeviceCode="D" HeadDevice="1120" Points="11">
+      <ItemGroup Name="IG_PORT_MOVE_REQUEST" />
+    </Block>
+    <Block Name="PORT_MOVE_REPLY_01_BLOCK" DeviceCode="D" HeadDevice="1200" Points="2">
+      <ItemGroup Name="IG_PORT_MOVE_REPLY" />
+    </Block>
+    <Block Name="PORT_MOVE_REPLY_02_BLOCK" DeviceCode="D" HeadDevice="1220" Points="2">
+      <ItemGroup Name="IG_PORT_MOVE_REPLY" />
+    </Block>
+  </BlockMap>
+</PLCDriver>

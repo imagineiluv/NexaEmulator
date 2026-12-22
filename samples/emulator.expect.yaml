@@ -15,17 +15,17 @@ name: EQ01 샘플 연기 시험
 timeout: 30s
 expectations:
   - name: 시작하면 원격 모드와 준비
-    then: EQ01_STATUS.MODE = 1; EQ01_SIGNAL.READY = 1
+    then: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY = 1
     within: 3s
   - name: ALIVE가 1초마다 바뀐다
-    when: EQ01_STATUS.ALIVE = 1
-    then: EQ01_STATUS.ALIVE = 0
+    when: EQ_STATUS.ALIVE = 1
+    then: EQ_STATUS.ALIVE = 0
     within: 2s
     count: 2
   - name: LOT 시작 요청에 3초 안에 응답
-    when: EQ01_LOT_START_REQ.REQ = 1
-    then: EQ01_LOT_START_REPLY.REPLY = 1
+    when: LOT_START_REQ.REQ = 1
+    then: LOT_START_REPLY.REPLY = 1
     within: 3s
     count: 0                 # 클라이언트가 요청하지 않으면 보지 않는다
   - name: 바쁨 비트를 켜지 않는다
-    never: EQ01_SIGNAL.BUSY = 1
+    never: EQ_SIGNAL.BUSY = 1

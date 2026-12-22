@@ -9,10 +9,12 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Microsoft.Win32;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
+using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
 
 namespace NexaEmulator.Desktop
@@ -28,6 +30,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             var watch = _device != null && _tagWatches.TryGetValue(_device, out var w) ? w : null;
             UpdateWatchSummary();
+            UpdateIoNameColumns();
             if (device is null)
             {
                 ShowTagWarnings(_device?.Error ?? string.Empty, _device?.Error != null);
@@ -40,7 +43,7 @@ namespace NexaEmulator.Desktop
                 foreach (var item in block.Items) _tags.Add(new TagRow(block, item, ioTags) { Pinned = watch?.IsPinned(item) == true });
             }
 
-            var summary = "MAP " + device.Catalog.Blocks.Count + "블록, IOConfig " + device.Catalog.IoTags.Count + "태그.";
+            var summary = "MAP " + device.Catalog.Blocks.Count + "블록" + (device.Catalog.IoTags.Count > 0 ? ", IOConfig " + device.Catalog.IoTags.Count + "태그." : ".");
             var initValues = _device!.InitValues;
             var snapshot = _device.Snapshot;
             if (initValues.Written.Count > 0) summary += " 띄울 때 IOConfig 초기값 " + initValues.Written.Count + "개를 썼다.";
@@ -51,6 +54,15 @@ namespace NexaEmulator.Desktop
             else
                 ShowTagWarnings(summary + " 경고 " + warnings.Count + "개" + Environment.NewLine + string.Join(Environment.NewLine, warnings), true);
             RefreshTagValues();
+        }
+
+        /// <summary>IOConfig 없이 MAP만 쓰면 IOName 열은 늘 비므로 숨긴다. 값 기록은 모든 장치의 값이라 한 장치라도 있으면 보인다.</summary>
+        private void UpdateIoNameColumns()
+        {
+            var hasIoNames = _device?.Device?.Catalog.IoTags.Count > 0;
+            _gridLayouts[TagGrid].SetAvailable(TagIoNameColumn, hasIoNames);
+            TagSearchHint.Text = hasIoNames ? "블록, IOName, 항목, 주소 검색…" : "블록, 항목, 주소 검색…";
+            _gridLayouts[WatchGrid].SetAvailable(WatchIoNameColumn, _host?.Devices.Any(d => d.Device?.Catalog.IoTags.Count > 0) == true);
         }
 
         private void ShowTagWarnings(string text, bool warning)
@@ -132,6 +144,43 @@ namespace NexaEmulator.Desktop
             }
         }
 
+        /// <summary>IOConfig의 초기값을 메모리 상태 파일로 저장한다. 그 파일을 시작 값으로 쓰면 IOConfig가 없어도 된다.</summary>
+        private void OnExportInitValues(object sender, RoutedEventArgs e)
+        {
+            var device = TagListDevice("내보내지");
+            if (device is null) return;
+            var problems = new List<string>();
+            var snapshot = InitValues.ToSnapshot(device.Name, device.Catalog, problems);
+            if (snapshot.Blocks.Count == 0)
+            {
+                Notify(NoticeLevel.Warning, "내보낼 IOConfig 초기값이 없다", string.Join(Environment.NewLine, problems));
+                return;
+            }
+
+            var dialog = new SaveFileDialog
+            {
+                Filter = SettingsWindow.MemoryStateFilter,
+                FileName = device.Name + "-init" + MemorySnapshot.Extension,
+                Title = device.Name + " IOConfig 초기값 내보내기",
+            };
+            if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                snapshot.Save(dialog.FileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Notify(NoticeLevel.Error, "IOConfig 초기값을 내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                return;
+            }
+
+            var text = "블록 " + snapshot.Blocks.Count + "개의 초기값을 저장했다: " + Path.GetFileName(dialog.FileName);
+            const string next = "설정 편집에서 이 장치의 \"메모리 상태\"로 고르면 띄울 때 쓴다.";
+            if (problems.Count == 0) Notify(NoticeLevel.Success, text, next);
+            else Notify(NoticeLevel.Warning, text + ", " + problems.Count + "개는 건너뜀", string.Join(Environment.NewLine, problems.Concat(new[] { next })));
+        }
+
         private void OnLoadMemory(object sender, RoutedEventArgs e)
         {
             var device = _device?.Device;
@@ -170,6 +219,8 @@ namespace NexaEmulator.Desktop
 
         private void OnTagListMenu(object sender, RoutedEventArgs e)
         {
+            var hasInitValues = _device?.Device is PlcDevice device && InitValues.Find(device.Catalog).Any();
+            ExportInitValuesItem.Visibility = InitValuesSeparator.Visibility = hasInitValues ? Visibility.Visible : Visibility.Collapsed;
             var menu = TagListButton.ContextMenu;
             menu.PlacementTarget = TagListButton;
             menu.Placement = PlacementMode.Bottom;
@@ -305,7 +356,7 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
-            var preview = new TagImportWindow(plan, source) { Owner = this };
+            var preview = new TagImportWindow(plan, source, _layout) { Owner = this };
             if (preview.ShowDialog() != true)
             {
                 SetStatus("목록 넣기를 취소했다. 아무것도 쓰지 않았다.");
@@ -328,6 +379,87 @@ namespace NexaEmulator.Desktop
             }
 
             Notify(NoticeLevel.Warning, summary + ", " + report.Problems.Count + "개는 쓰지 못했다", string.Join(Environment.NewLine, report.Problems));
+        }
+
+        // ───────────────────────── 태그를 노드로 ─────────────────────────
+
+        /// <summary>태그 줄의 오른쪽 단추 메뉴: 그 항목을 고른 노드나 트리거에 넣는다. 줄이 아닌 곳에서는 열지 않는다.</summary>
+        private void OnTagMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            // 키보드(메뉴 키)로 열면 자리가 -1이고, 고른 줄에 연다.
+            var row = e.CursorLeft < 0 && e.CursorTop < 0 ? TagGrid.SelectedItem as TagRow : RowAt(e.OriginalSource as DependencyObject);
+            if (row is null)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            TagGrid.SelectedItem = row;
+            CommitPendingEdits();
+            var menu = TagGrid.ContextMenu;
+            menu.Items.Clear();
+            foreach (var target in TagTarget.Of(_editing, _shownNode))
+            {
+                var item = new MenuItem { Header = target.Text, InputGestureText = target.Where, IsEnabled = target.CanApply };
+                item.Click += (s, args) => PutTag(target, row);
+                menu.Items.Add(item);
+            }
+        }
+
+        private static TagRow? RowAt(DependencyObject? at)
+        {
+            while (at != null && !(at is DataGridRow)) at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at);
+            return (at as DataGridRow)?.Item as TagRow;
+        }
+
+        /// <summary>항목을 고른 곳에 넣는다. 조건에는 항목의 지금 값을 적는다. 탭은 그대로 두어 이어서 넣을 수 있다.</summary>
+        private void PutTag(TagTarget target, TagRow row)
+        {
+            string? done;
+            try
+            {
+                done = target.Apply(row.Block, row.Item, CurrentValue(row));
+            }
+            catch (FormatException ex)
+            {
+                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + "을 넣지 못했다", ex.Message);
+                return;
+            }
+
+            if (done is null)
+            {
+                SetStatus("이미 그렇게 적혀 있다: " + row.BlockName + "." + row.ItemName);
+                return;
+            }
+
+            MarkDirty();
+            var wasLoading = _loading;
+            _loading = true;
+            try
+            {
+                ShowTrigger();
+            }
+            finally
+            {
+                _loading = wasLoading;
+            }
+
+            ShowSelectedNode();
+            FlowCanvas.Redraw();
+            SetStatus(done + " (저장 안 함)");
+        }
+
+        private string CurrentValue(TagRow row)
+        {
+            try
+            {
+                return _device?.Device?.ReadItem(row.Block, row.Item) ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                // 읽지 못한 값은 비워 두고 사람이 적는다.
+                return string.Empty;
+            }
         }
 
         /// <summary>핀을 누르거나 화면 읽기 프로그램이 바꿀 때. 줄을 다시 쓸 때 바인딩이 바꾼 것은 값이 같아 그냥 지나간다.</summary>

@@ -1,0 +1,109 @@
+<UserControl x:Class="NexaEmulator.Desktop.Controls.TagListEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
+             xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
+             x:Name="Root" Focusable="False">
+  <UserControl.Resources>
+    <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource Nx.IconButton}">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
+    </Style>
+    <!-- 빈 글 칸에 무엇을 적는지 보이는 흐린 글 -->
+    <Style x:Key="CellHint" TargetType="TextBlock">
+      <Setter Property="Margin" Value="11,0,6,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Nx.TextSubtle}" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Visibility" Value="Collapsed" />
+    </Style>
+  </UserControl.Resources>
+  <StackPanel>
+    <DockPanel MinHeight="28">
+      <Button x:Name="ModeButton" DockPanel.Dock="Right" Style="{StaticResource Nx.GhostButton}" Padding="8,2" MinHeight="24" FontSize="{StaticResource Nx.FontSmall}"
+              VerticalAlignment="Center" Click="OnToggleMode" />
+      <TextBlock Text="{Binding Label, ElementName=Root}" ToolTip="{Binding Help, ElementName=Root}" Style="{StaticResource Nx.FormLabel}" />
+    </DockPanel>
+
+    <StackPanel x:Name="TablePanel">
+      <ItemsControl x:Name="Items" Focusable="False" controls:TagPicker.Picked="OnCellPicked" controls:TagPicker.Committed="OnCellCommitted">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Background="{DynamicResource Nx.SurfaceAlt}" CornerRadius="6" Padding="6" Margin="0,0,0,6">
+              <StackPanel>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="&#xE711;" Click="OnRemove" ToolTip="이 줄 빼기" />
+                  <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="&#xE70D;" Click="OnMoveDown" ToolTip="아래로" />
+                  <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="&#xE70E;" Click="OnMoveUp" ToolTip="위로" />
+                  <controls:TagPicker x:Name="TagBox" Text="{Binding Tag, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" Hint="{Binding TagHint}" ToolTip="{Binding TagTip}"
+                                      AutomationProperties.Name="줄의 태그" />
+                </DockPanel>
+                <Grid Margin="0,4,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Grid Visibility="{Binding IsRead, Converter={StaticResource Nx.BoolToVisibility}}">
+                    <TextBox x:Name="VariableBox" Text="{Binding Variable, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="줄의 변수"
+                             ToolTip="값을 넣을 변수. 뒤에서 {$이름}으로 쓴다. 항목이 *이면 항목 이름 앞에 붙일 글" />
+                    <TextBlock Text="변수">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellHint}">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text.Length, ElementName=VariableBox}" Value="0">
+                              <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </Grid>
+                  <controls:TagPicker Grid.Column="{Binding ItemColumn}" Text="{Binding Item, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" BlockSource="{Binding BlockSource}"
+                                      Hint="{Binding ItemHint}" ToolTip="{Binding ItemTip}" AutomationProperties.Name="줄의 항목" />
+                  <TextBlock Grid.Column="1" Text="=" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextMuted}">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsCondition}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                  <ComboBox Grid.Column="1" Width="56" Margin="4,0" ItemsSource="{x:Static vm:TagListRow.Operators}" SelectedValuePath="Value" DisplayMemberPath="Text"
+                            SelectedValue="{Binding Op}" AutomationProperties.Name="줄의 비교" Visibility="{Binding IsCondition, Converter={StaticResource Nx.BoolToVisibility}}" />
+                  <Grid Grid.Column="2" Visibility="{Binding HasValue, Converter={StaticResource Nx.BoolToVisibility}}">
+                    <TextBox x:Name="ValueBox" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding ValueTip}" AutomationProperties.Name="줄의 값" />
+                    <TextBlock Text="값">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellHint}">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text.Length, ElementName=ValueBox}" Value="0">
+                              <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </Grid>
+                </Grid>
+                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Visibility="{Binding HasError, Converter={StaticResource Nx.BoolToVisibility}}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button x:Name="AddButton" HorizontalAlignment="Left" Padding="8,2" MinHeight="26" FontSize="{StaticResource Nx.FontSmall}" Click="OnAdd" />
+    </StackPanel>
+
+    <StackPanel x:Name="TextPanel" Visibility="Collapsed">
+      <TextBox x:Name="RawBox" Text="{Binding Text, ElementName=Root, UpdateSourceTrigger=LostFocus}" Style="{StaticResource Nx.MultilineBox}" MinHeight="76" MaxHeight="220"
+               ToolTip="{Binding Help, ElementName=Root}" />
+      <TextBlock x:Name="NoteText" Foreground="{DynamicResource Nx.TextMuted}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

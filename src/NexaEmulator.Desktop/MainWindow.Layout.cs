@@ -1,14 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Runtime;
 
 namespace NexaEmulator.Desktop
 {
-    /// <summary>메인 창: 칸 너비.</summary>
+    /// <summary>메인 창: 칸 너비와 표의 열.</summary>
     public partial class MainWindow
     {
         // ───── 칸 너비(끌어서 바꾸고 %LOCALAPPDATA%\NexaEmulator\layout.txt에 기억한다) ─────
@@ -19,23 +21,23 @@ namespace NexaEmulator.Desktop
         private static string LayoutFile =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexaEmulator", "layout.txt");
 
+        private LayoutStore _layout = new LayoutStore();
+        private readonly Dictionary<DataGrid, GridLayout> _gridLayouts = new Dictionary<DataGrid, GridLayout>();
+
         private void LoadLayout()
         {
             try
             {
-                if (!File.Exists(LayoutFile)) return;
-                foreach (var line in File.ReadAllLines(LayoutFile))
-                {
-                    var parts = line.Split('=');
-                    if (parts.Length != 2 || !double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var width)) continue;
-                    if (parts[0].Trim() == "side") SetColumnWidth(SideColumn, width);
-                    else if (parts[0].Trim() == "inspector") SetColumnWidth(InspectorColumn, width);
-                }
+                if (File.Exists(LayoutFile)) _layout = LayoutStore.Parse(File.ReadAllText(LayoutFile));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 // 기억한 너비를 못 읽으면 처음 너비로 둔다.
             }
+
+            RestoreColumnWidth(SideColumn, "side");
+            RestoreColumnWidth(InspectorColumn, "inspector");
+            foreach (var grid in new[] { RunGrid, TagGrid, WatchGrid, CommGrid, ParseGrid }) _gridLayouts[grid] = new GridLayout(grid, grid.Name, _layout);
         }
 
         private void SaveLayout()
@@ -43,7 +45,10 @@ namespace NexaEmulator.Desktop
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(LayoutFile)!);
-                File.WriteAllText(LayoutFile, "side=" + ColumnWidth(SideColumn) + "\ninspector=" + ColumnWidth(InspectorColumn) + "\n");
+                _layout["side"] = ColumnWidth(SideColumn);
+                _layout["inspector"] = ColumnWidth(InspectorColumn);
+                foreach (var grid in _gridLayouts.Values) grid.Save(_layout);
+                File.WriteAllText(LayoutFile, _layout.ToString());
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -51,9 +56,9 @@ namespace NexaEmulator.Desktop
             }
         }
 
-        private static void SetColumnWidth(ColumnDefinition column, double width)
+        private void RestoreColumnWidth(ColumnDefinition column, string name)
         {
-            if (double.IsNaN(width) || double.IsInfinity(width)) return;
+            if (!double.TryParse(_layout[name], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) || double.IsNaN(width) || double.IsInfinity(width)) return;
             column.Width = new GridLength(Math.Max(column.MinWidth, Math.Min(column.MaxWidth, width)));
         }
 

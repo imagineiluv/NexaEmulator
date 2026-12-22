@@ -3,7 +3,7 @@
   "metadata": {
     "id": "reference",
     "name": "참고: 워크플로우 기능 모음",
-    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로, {태그.항목+1%}는 더한 값이 항목 폭을 넘으면 돌아간 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 여러 조건(아래 줄 ①~⑤): 값 확인을 true로 이으면 '그리고', false로 이으면 '또는'. 노드 하나에 \"함께 볼 조건\"(;로 나눔)과 \"조건 묶기\"(모두·하나라도)를 적으면 여러 태그를 한 번에 본다. 값 기다리기에 적으면 묶은 조건이 같은 순간에 맞을 때까지 기다린다. 쓰기 트리거에도 같은 칸이 있다.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 반복(flow.repeat)·호출(flow.call) 노드로 부른다. 변수·무작위·반복·호출은 '참고: 변수·무작위·반복·호출'(reference-flow)을 본다.",
+    "description": "워크플로우에 쓸 수 있는 기능을 한 번씩 써 본 참고용이다. 화면에서 \"실행\"으로 돌리고 진행 탭에서 노드 순서를 본다.\n- 노드: 값 쓰기(항목 하나, 블록 전체), 값 확인(숫자 ge, 글자 eq, ne), 값 기다리기(matched/timeout), 값 복사, 기다리기, 기록.\n- 자리표시: 값과 기록 내용에 {태그.항목}을 넣으면 그 항목의 지금 값으로, {태그.항목+1}은 1을 더한 값으로, {태그.항목+1%}는 더한 값이 항목 폭을 넘으면 돌아간 값으로 바뀐다(lot_same, done 기록). 응답에 요청 값을 돌려줄 때 쓴다.\n- 값 모양: 비트 장치(B), 워드 비트(W1000.1), 정수 2워드, EXP, Multiplier 0.1, 글자(A).\n- 흐름: 한 노드에서 두 갈래로 나가면 동시에 돈다. 두 갈래를 모두 기다릴 때는 joinPolicy all, 참/거짓처럼 한쪽만 오는 갈래를 합칠 때는 any.\n- 여러 조건(아래 줄 ①~⑤): 노드 하나에 \"함께 볼 조건\"(;로 나눔)과 \"조건 묶기\"(모두·하나라도)를 적으면 여러 태그를 한 번에 본다(①③④). 갈래마다 다른 일을 하려면 값 확인을 이어 붙인다. false로 이으면 '또는'(②), true로 이으면 '그리고'다. 값 기다리기에 적으면 묶은 조건이 같은 순간에 맞을 때까지 기다린다. 쓰기 트리거에도 같은 칸이 있다.\n- 트리거: 이 파일은 수동(실행 중에 또 누르면 끝난 뒤 이어서). 다른 트리거는 startup(장치 시작), interval(간격), write(클라이언트가 블록에 쓸 때) — samples의 다른 워크플로우를 본다.\n- 되돌아가는 연결은 만들 수 없다. 반복할 부분은 다른 워크플로우로 두고 반복(flow.repeat)·호출(flow.call) 노드로 부른다. 변수·무작위·반복·호출은 '참고: 변수·무작위·반복·호출'(reference-flow)을 본다.",
     "extensions": {
       "nexa.plcemu": {
         "trigger": {
@@ -39,7 +39,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "BUSY",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "1"
         },
         "ports": [
@@ -59,7 +59,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "TEMPERATURE",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "1.25E3"
         },
         "ports": [
@@ -79,7 +79,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "PRESSURE",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "1.5"
         },
         "ports": [
@@ -99,7 +99,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COUNT",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "70000"
         },
         "ports": [
@@ -137,7 +137,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "RUN",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "1"
         },
         "ports": [
@@ -157,7 +157,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "LOT_ID",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "value": "LOT-0001"
         },
         "ports": [
@@ -196,7 +196,7 @@
         "properties": {
           "item": "COUNT",
           "op": "ge",
-          "tag": "EQ01_PROCESS_DATA",
+          "tag": "PROCESS_DATA",
           "value": "70000"
         },
         "ports": [
@@ -220,7 +220,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "MODE",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "2"
         },
         "ports": [
@@ -259,7 +259,7 @@
         "properties": {
           "item": "LOT_ID",
           "op": "eq",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "value": "LOT-0001"
         },
         "ports": [
@@ -282,7 +282,7 @@
         "typeId": "log",
         "joinPolicy": "all",
         "properties": {
-          "message": "로트 ID가 맞다: {EQ01_LOT_START_REQ.LOT_ID}. 값에 {{태그.항목}}을 넣으면 지금 값으로 바뀐다."
+          "message": "로트 ID가 맞다: {LOT_START_REQ.LOT_ID}. 값에 {{태그.항목}}을 넣으면 지금 값으로 바뀐다."
         },
         "ports": [
           {
@@ -318,7 +318,7 @@
         "typeId": "plc.write",
         "joinPolicy": "any",
         "properties": {
-          "tag": "EQ01_LOT_START_REPLY",
+          "tag": "LOT_START_REPLY",
           "value": "1,1"
         },
         "ports": [
@@ -339,7 +339,7 @@
         "properties": {
           "item": "REQ",
           "op": "eq",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "timeoutMs": 3000,
           "value": "1"
         },
@@ -400,9 +400,9 @@
         "joinPolicy": "any",
         "properties": {
           "fromItem": "REQ",
-          "fromTag": "EQ01_LOT_START_REQ",
+          "fromTag": "LOT_START_REQ",
           "item": "REPLY",
-          "tag": "EQ01_LOT_START_REPLY"
+          "tag": "LOT_START_REPLY"
         },
         "ports": [
           {
@@ -420,7 +420,7 @@
         "typeId": "plc.write",
         "joinPolicy": "all",
         "properties": {
-          "tag": "EQ01_LOT_START_REPLY",
+          "tag": "LOT_START_REPLY",
           "value": "0,0"
         },
         "ports": [
@@ -441,7 +441,7 @@
         "properties": {
           "item": "ALARM_CODE",
           "op": "ne",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "0"
         },
         "ports": [
@@ -483,7 +483,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COMPLETE",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "1"
         },
         "ports": [
@@ -503,7 +503,7 @@
         "joinPolicy": "any",
         "properties": {
           "item": "BUSY",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "0"
         },
         "ports": [
@@ -541,7 +541,7 @@
         "joinPolicy": "all",
         "properties": {
           "item": "COMPLETE",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "0"
         },
         "ports": [
@@ -560,7 +560,7 @@
         "typeId": "log",
         "joinPolicy": "any",
         "properties": {
-          "message": "참고 워크플로우가 끝났다. COUNT {EQ01_PROCESS_DATA.COUNT}, 하나 더하면 {EQ01_PROCESS_DATA.COUNT+1}, 폭에 맞춰 돌리면 {EQ01_PROCESS_DATA.COUNT+1%}, 중괄호 글자는 {{ }}."
+          "message": "참고 워크플로우가 끝났다. COUNT {PROCESS_DATA.COUNT}, 하나 더하면 {PROCESS_DATA.COUNT+1}, 폭에 맞춰 돌리면 {PROCESS_DATA.COUNT+1%}, 중괄호 글자는 {{ }}."
         },
         "ports": [
           {
@@ -574,39 +574,15 @@
         ]
       },
       {
-        "id": "and_mode",
-        "typeId": "plc.check",
-        "joinPolicy": "all",
-        "properties": {
-          "item": "MODE",
-          "op": "eq",
-          "tag": "EQ01_STATUS",
-          "value": "2"
-        },
-        "ports": [
-          {
-            "id": "in",
-            "direction": "input"
-          },
-          {
-            "id": "true",
-            "direction": "output"
-          },
-          {
-            "id": "false",
-            "direction": "output"
-          }
-        ]
-      },
-      {
         "id": "and_run",
         "typeId": "plc.check",
         "joinPolicy": "all",
         "properties": {
-          "item": "RUN",
+          "also": "EQ_STATUS.RUN = 1",
+          "item": "MODE",
           "op": "eq",
-          "tag": "EQ01_STATUS",
-          "value": "1"
+          "tag": "EQ_STATUS",
+          "value": "2"
         },
         "ports": [
           {
@@ -628,7 +604,7 @@
         "typeId": "log",
         "joinPolicy": "all",
         "properties": {
-          "message": "MODE=2 그리고 RUN=1이다. 값 확인을 true 포트로 이어 붙이면 '그리고'가 된다."
+          "message": "MODE=2 그리고 RUN=1이다. 조건 묶기가 모두이면 함께 볼 조건까지 다 맞아야 true로 나간다."
         },
         "ports": [
           {
@@ -666,7 +642,7 @@
         "properties": {
           "item": "ALARM_CODE",
           "op": "ne",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "0"
         },
         "ports": [
@@ -691,7 +667,7 @@
         "properties": {
           "item": "BUSY",
           "op": "eq",
-          "tag": "EQ01_SIGNAL",
+          "tag": "EQ_SIGNAL",
           "value": "1"
         },
         "ports": [
@@ -750,10 +726,10 @@
         "typeId": "plc.check",
         "joinPolicy": "any",
         "properties": {
-          "also": "EQ01_STATUS.RUN = 1; EQ01_SIGNAL.COMPLETE = 0; EQ01_LOT_START_REPLY.REPLY = {EQ01_LOT_START_REQ.REQ}",
+          "also": "EQ_STATUS.RUN = 1; EQ_SIGNAL.COMPLETE = 0; LOT_START_REPLY.REPLY = {LOT_START_REQ.REQ}",
           "item": "MODE",
           "op": "eq",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "2"
         },
         "ports": [
@@ -812,11 +788,11 @@
         "typeId": "plc.check",
         "joinPolicy": "any",
         "properties": {
-          "also": "EQ01_SIGNAL.BUSY = 1; EQ01_PROCESS_DATA.COUNT >= 70000",
+          "also": "EQ_SIGNAL.BUSY = 1; PROCESS_DATA.COUNT >= 70000",
           "item": "ALARM_CODE",
           "match": "any",
           "op": "ne",
-          "tag": "EQ01_STATUS",
+          "tag": "EQ_STATUS",
           "value": "0"
         },
         "ports": [
@@ -875,10 +851,10 @@
         "typeId": "plc.wait",
         "joinPolicy": "any",
         "properties": {
-          "also": "EQ01_STATUS.MODE = 1",
+          "also": "EQ_STATUS.MODE = 1",
           "item": "REQ",
           "op": "eq",
-          "tag": "EQ01_LOT_START_REQ",
+          "tag": "LOT_START_REQ",
           "timeoutMs": 1500,
           "value": "1"
         },
@@ -921,6 +897,42 @@
         "joinPolicy": "all",
         "properties": {
           "message": "1.5초 안에 REQ=1 그리고 MODE=1이 함께 오지 않았다."
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "read_all",
+        "typeId": "plc.read",
+        "joinPolicy": "all",
+        "properties": {
+          "reads": "mode = EQ_STATUS.MODE\nreq_ = LOT_START_REQ.*"
+        },
+        "ports": [
+          {
+            "id": "in",
+            "direction": "input"
+          },
+          {
+            "id": "out",
+            "direction": "output"
+          }
+        ]
+      },
+      {
+        "id": "read_log",
+        "typeId": "log",
+        "joinPolicy": "all",
+        "properties": {
+          "message": "한 번에 읽은 값: 모드 {$mode}, 로트 {$req_LOT_ID}, 수량 {$req_QTY}"
         },
         "ports": [
           {
@@ -1283,29 +1295,7 @@
           "portId": "out"
         },
         "to": {
-          "nodeId": "and_mode",
-          "portId": "in"
-        }
-      },
-      {
-        "id": "e33",
-        "from": {
-          "nodeId": "and_mode",
-          "portId": "true"
-        },
-        "to": {
           "nodeId": "and_run",
-          "portId": "in"
-        }
-      },
-      {
-        "id": "e34",
-        "from": {
-          "nodeId": "and_mode",
-          "portId": "false"
-        },
-        "to": {
-          "nodeId": "and_ng",
           "portId": "in"
         }
       },
@@ -1550,6 +1540,28 @@
           "nodeId": "done",
           "portId": "in"
         }
+      },
+      {
+        "id": "e57",
+        "from": {
+          "nodeId": "done",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "read_all",
+          "portId": "in"
+        }
+      },
+      {
+        "id": "e58",
+        "from": {
+          "nodeId": "read_all",
+          "portId": "out"
+        },
+        "to": {
+          "nodeId": "read_log",
+          "portId": "in"
+        }
       }
     ]
   },
@@ -1591,13 +1603,6 @@
         },
         "label": "여러 조건 ④ 함께 볼 조건(하나라도), 합치기(any)"
       },
-      "and_mode": {
-        "position": {
-          "x": 40,
-          "y": 800
-        },
-        "label": "여러 조건 ① 이어 붙이기(그리고): MODE=2?"
-      },
       "and_ng": {
         "position": {
           "x": 580,
@@ -1615,9 +1620,9 @@
       "and_run": {
         "position": {
           "x": 310,
-          "y": 735
+          "y": 800
         },
-        "label": "① 그리고 RUN=1? (true로 잇는다)"
+        "label": "여러 조건 ① 한 노드에서 그리고: MODE=2, RUN=1?"
       },
       "any_no": {
         "position": {
@@ -1709,6 +1714,20 @@
           "y": 800
         },
         "label": "끝"
+      },
+      "read_all": {
+        "position": {
+          "x": 3550,
+          "y": 800
+        },
+        "label": "여러 값을 변수로 읽기"
+      },
+      "read_log": {
+        "position": {
+          "x": 3820,
+          "y": 800
+        },
+        "label": "읽은 변수 쓰기"
       },
       "echo": {
         "position": {

@@ -36,7 +36,7 @@ namespace NexaEmulator.Tests
         {
             var original = WorkflowModel.Load(TestSupport.Sample("workflows", "EQ01_PLC", "lot-start-reply.workflow"));
             Assert.Equal(TriggerKind.Write, original.Trigger.Kind);
-            Assert.Equal("EQ01_LOT_START_REQ", original.Trigger.Tag);
+            Assert.Equal("LOT_START_REQ", original.Trigger.Tag);
             Assert.Equal(7, original.Nodes.Count);
             Assert.Equal(8, original.Edges.Count);
             Assert.All(original.Nodes, n => Assert.True(n.X > 0, n.Id + ": 위치가 없는 파일은 자동 배치한다"));
@@ -119,8 +119,8 @@ namespace NexaEmulator.Tests
             Assert.Equal(6, runtime.Engine!.Workflows.Count(w => w.IsRunnable));
 
             // 시작 트리거: 초기값. 시작 워크플로우는 스레드 풀에서 돌아 장치 시작이 끝난 뒤에 쓸 수 있다.
-            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1" && device.ReadItem("EQ01_SIGNAL", "READY") == "1" &&
-                                                    device.ReadItem("EQ01_PROCESS_DATA", "TEMPERATURE") == "255E-1",
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ_STATUS", "MODE") == "1" && device.ReadItem("EQ_SIGNAL", "READY") == "1" &&
+                                                    device.ReadItem("PROCESS_DATA", "TEMPERATURE") == "255E-1",
                 "시작 워크플로우가 MODE, READY, TEMPERATURE를 쓴다");
 
             using var client = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port);
@@ -191,28 +191,29 @@ namespace NexaEmulator.Tests
 
             List<RunEvent> run;
             lock (events) run = events.Where(e => e.Kind == RunEventKind.NodeFinished).ToList();
-            // 45개 중 지나지 않는 갈래 9개를 뺀 수
+            // 46개 중 지나지 않는 갈래 9개를 뺀 수
             var skipped = new[] { "small", "lot_diff", "got_req", "alarm", "and_ng", "or_ok", "all_no", "any_no", "both_came" };
-            Assert.Equal(36, run.Count);
+            Assert.Equal(37, run.Count);
             string Port(string id) => run.Single(e => e.NodeId == id).Status!;
             Assert.Equal("true", Port("check_count"));
             Assert.Equal("true", Port("check_lot"));
             Assert.Equal("timeout", Port("wait_req"));
             Assert.Equal("false", Port("check_alarm"));
-            // 여러 조건: 이어 붙인 그리고·또는, 함께 볼 조건(모두·하나라도), 함께 기다리기
-            Assert.Equal("true", Port("and_mode"));
+            // 여러 조건: 이어 붙인 또는, 함께 볼 조건(모두·하나라도), 함께 기다리기
             Assert.Equal("true", Port("and_run"));
+            Assert.Equal("EQ_STATUS.MODE = 2 (= 2 → 참) 그리고 EQ_STATUS.RUN = 1 (= 1 → 참) → 모두 참", run.Single(e => e.NodeId == "and_run").Message);
             Assert.Equal("false", Port("or_alarm"));
             Assert.Equal("false", Port("or_busy"));
             Assert.Equal("true", Port("also_all"));
-            Assert.Equal("EQ01_STATUS.MODE = 2 (= 2 → 참) 그리고 EQ01_STATUS.RUN = 1 (= 1 → 참) 그리고 EQ01_SIGNAL.COMPLETE = 0 (= 0 → 참) 그리고 " +
-                         "EQ01_LOT_START_REPLY.REPLY = 0 (= 0 → 참) → 모두 참", run.Single(e => e.NodeId == "also_all").Message);
+            Assert.Equal("EQ_STATUS.MODE = 2 (= 2 → 참) 그리고 EQ_STATUS.RUN = 1 (= 1 → 참) 그리고 EQ_SIGNAL.COMPLETE = 0 (= 0 → 참) 그리고 " +
+                         "LOT_START_REPLY.REPLY = 0 (= 0 → 참) → 모두 참", run.Single(e => e.NodeId == "also_all").Message);
             Assert.Equal("true", Port("also_any"));
-            Assert.Contains("EQ01_PROCESS_DATA.COUNT = 70000 (≥ 70000 → 참)", run.Single(e => e.NodeId == "also_any").Message);
+            Assert.Contains("PROCESS_DATA.COUNT = 70000 (≥ 70000 → 참)", run.Single(e => e.NodeId == "also_any").Message);
             Assert.Equal("timeout", Port("wait_both"));
-            Assert.Contains("REPLY ← EQ01_LOT_START_REQ.REQ (0)", run.Single(e => e.NodeId == "echo").Message);
+            Assert.Contains("REPLY ← LOT_START_REQ.REQ (0)", run.Single(e => e.NodeId == "echo").Message);
             Assert.Equal("로트 ID가 맞다: LOT-0001. 값에 {태그.항목}을 넣으면 지금 값으로 바뀐다.", run.Single(e => e.NodeId == "lot_same").Message);
             Assert.Equal("참고 워크플로우가 끝났다. COUNT 70000, 하나 더하면 70001, 폭에 맞춰 돌리면 70001, 중괄호 글자는 { }.", run.Single(e => e.NodeId == "done").Message);
+            Assert.Equal("한 번에 읽은 값: 모드 2, 로트 LOT-0001, 수량 0", run.Single(e => e.NodeId == "read_log").Message);
             Assert.DoesNotContain(run, e => skipped.Contains(e.NodeId));
         }
 

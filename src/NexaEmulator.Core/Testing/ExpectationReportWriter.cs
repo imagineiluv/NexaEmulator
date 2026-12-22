@@ -45,7 +45,9 @@ namespace NexaEmulator.Testing
 
         private static void WriteJUnit(ExpectationReport report, XmlWriter xml)
         {
-            var tests = report.Results.Count.ToString(CultureInfo.InvariantCulture);
+            // 중간에 멈췄으면 오류인 시험 하나를 더해, 보고 도구가 통과로 읽지 않게 한다.
+            var tests = (report.Results.Count + (report.Stopped ? 1 : 0)).ToString(CultureInfo.InvariantCulture);
+            var errors = report.Stopped ? "1" : "0";
             var failures = report.FailedCount.ToString(CultureInfo.InvariantCulture);
             var time = Seconds(report.EndedAt - report.StartedAt);
             xml.WriteStartDocument();
@@ -53,14 +55,14 @@ namespace NexaEmulator.Testing
             xml.WriteAttributeString("name", report.Name);
             xml.WriteAttributeString("tests", tests);
             xml.WriteAttributeString("failures", failures);
-            xml.WriteAttributeString("errors", "0");
+            xml.WriteAttributeString("errors", errors);
             xml.WriteAttributeString("time", time);
 
             xml.WriteStartElement("testsuite");
             xml.WriteAttributeString("name", report.Name);
             xml.WriteAttributeString("tests", tests);
             xml.WriteAttributeString("failures", failures);
-            xml.WriteAttributeString("errors", "0");
+            xml.WriteAttributeString("errors", errors);
             xml.WriteAttributeString("skipped", "0");
             xml.WriteAttributeString("time", time);
             xml.WriteAttributeString("timestamp", report.StartedAt.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture));
@@ -86,6 +88,19 @@ namespace NexaEmulator.Testing
                 }
 
                 if (result.Log.Count > 0) xml.WriteElementString("system-out", string.Join("\n", result.Log));
+                xml.WriteEndElement();
+            }
+
+            if (report.Stopped)
+            {
+                xml.WriteStartElement("testcase");
+                xml.WriteAttributeString("name", "끝까지 보기");
+                xml.WriteAttributeString("classname", "NexaEmulator");
+                xml.WriteAttributeString("time", time);
+                xml.WriteStartElement("error");
+                xml.WriteAttributeString("message", report.Ending);
+                xml.WriteAttributeString("type", "Stopped");
+                xml.WriteEndElement();
                 xml.WriteEndElement();
             }
 
@@ -186,7 +201,7 @@ namespace NexaEmulator.Testing
             xml.WriteEndElement();
 
             xml.WriteStartElement("ResultSummary", TrxNamespace);
-            xml.WriteAttributeString("outcome", report.Passed ? "Completed" : "Failed");
+            xml.WriteAttributeString("outcome", report.Stopped ? "Aborted" : report.Passed ? "Completed" : "Failed");
             xml.WriteStartElement("Counters", TrxNamespace);
             var total = report.Results.Count.ToString(CultureInfo.InvariantCulture);
             xml.WriteAttributeString("total", total);

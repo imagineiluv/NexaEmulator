@@ -7,7 +7,7 @@ using System.Threading;
 namespace NexaEmulator.Runtime
 {
     /// <summary>
-    /// 같은 설정 파일로 콘솔 모드를 두 번 띄우지 않게 막는다. 설정 파일의 전체 경로로 이름을 지은 시스템 전체(Global) 세마포어를 잡는다.
+    /// 같은 설정 파일로 콘솔 모드나 화면을 두 번 띄우지 않게 막는다. 설정 파일의 전체 경로로 이름을 지은 시스템 전체(Global) 세마포어를 잡는다.
     /// 세마포어는 스레드에 묶이지 않아 async 흐름 어디서 놓아도 되고, 프로세스가 죽으면 핸들과 함께 사라진다.
     /// </summary>
     public sealed class InstanceGuard : IDisposable
@@ -53,7 +53,7 @@ namespace NexaEmulator.Runtime
                 }
                 catch (UnauthorizedAccessException)
                 {
-                    // 다른 계정(예: 서비스의 LocalSystem)이 만든 것을 열 권한이 없다. 그쪽이 돌고 있다.
+                    // 다른 계정(예: 서비스의 LocalService)이 만든 것을 열 권한이 없다. 그쪽이 돌고 있다.
                     busy = "다른 계정(서비스 등)에서 같은 설정 파일로 돌고 있다.";
                     return null;
                 }

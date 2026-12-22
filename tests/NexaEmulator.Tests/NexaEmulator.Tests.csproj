@@ -29,6 +29,11 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <!-- 화면 부품 시험(WpfThread)이 쓴다. -->
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
     <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
@@ -45,6 +50,10 @@
       <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F01}</Project>
       <Name>NexaEmulator.Core</Name>
     </ProjectReference>
+    <ProjectReference Include="..\..\src\NexaEmulator.Desktop\NexaEmulator.Desktop.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F02}</Project>
+      <Name>NexaEmulator.Desktop</Name>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <!-- Visual Studio 2019 테스트 탐색기에서도 도는 버전. -->
@@ -59,6 +68,9 @@
     <Compile Include="ClientToolTests.cs" />
     <Compile Include="CommFaultTests.cs" />
     <Compile Include="ConditionListTests.cs" />
+    <Compile Include="ContextMenuTests.cs" />
+    <Compile Include="GridTests.cs" />
+    <Compile Include="GridLayoutTests.cs" />
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
     <Compile Include="ExpectationTests.cs" />
@@ -67,6 +79,7 @@
     <Compile Include="MemorySnapshotTests.cs" />
     <Compile Include="TagValueListTests.cs" />
     <Compile Include="MessageBoxTests.cs" />
+    <Compile Include="NameSuggestTests.cs" />
     <Compile Include="NoticeLogTests.cs" />
     <Compile Include="TagWatchTests.cs" />
     <Compile Include="TypeScaleTests.cs" />
@@ -76,15 +89,28 @@
     <Compile Include="RemoteControlTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="ServiceTests.cs" />
+    <Compile Include="WorkflowCanvasTests.cs" />
     <Compile Include="WorkflowFlowTests.cs" />
     <Compile Include="SettingsTests.cs" />
+    <Compile Include="TagListEditorTests.cs" />
+    <Compile Include="TagTargetTests.cs" />
+    <Compile Include="RenameTests.cs" />
+    <Compile Include="WorkflowCopyTests.cs" />
+    <Compile Include="NameFixesTests.cs" />
+    <Compile Include="TagPickerTests.cs" />
     <Compile Include="TagTests.cs" />
     <Compile Include="TestSupport.cs" />
     <Compile Include="ValueTemplateTests.cs" />
     <Compile Include="WorkflowHistoryTests.cs" />
     <Compile Include="WorkflowTests.cs" />
     <Compile Include="WorkflowWatchTests.cs" />
+    <Compile Include="WpfThread.cs" />
+    <Compile Include="NameTemplateTests.cs" />
+    <Compile Include="PatternTriggerTests.cs" />
+    <Compile Include="ReadListTests.cs" />
+    <Compile Include="WorkflowRowTests.cs" />
     <Compile Include="WriteDecoderTests.cs" />
+    <Compile Include="WriteListTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

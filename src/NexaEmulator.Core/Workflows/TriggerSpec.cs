@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace NexaEmulator.Workflows
 {
@@ -31,7 +32,10 @@ namespace NexaEmulator.Workflows
 
         public TriggerKind Kind { get; set; } = TriggerKind.Manual;
 
-        /// <summary>Write: 지켜볼 IOName 또는 블록 이름.</summary>
+        /// <summary>
+        /// Write: 지켜볼 IOName 또는 블록 이름. <c>PORT_MOVE_REQUEST_{$port}_BLOCK</c>처럼 변수를 넣으면 맞는 블록을 모두 지켜보고,
+        /// 쓰인 블록의 그 자리 글을 변수에 넣어 실행한다. 항목·값·함께 볼 조건에서도 그 변수를 쓴다.
+        /// </summary>
         public string? Tag { get; set; }
 
         /// <summary>Write: 지켜볼 항목. 블록에 항목이 하나뿐이면 비워도 된다.</summary>
@@ -103,6 +107,28 @@ namespace NexaEmulator.Workflows
             {
                 return " + " + Also!.Trim();
             }
+        }
+
+        private static readonly Regex UsedVariable = new Regex(@"\{\s*\$(?<name>[\p{L}_][\p{L}\p{N}_]*)", RegexOptions.CultureInvariant);
+
+        /// <summary>항목·값·함께 볼 조건이 쓰는 변수 가운데 트리거를 볼 때 값이 없는 것. 그런 조건은 늘 거짓이라 트리거가 걸리지 않는다.</summary>
+        internal IEnumerable<TagProblem> FindUnknownVariables()
+        {
+            var known = new HashSet<string>(NameTemplate.VariablesOf(Tag), StringComparer.OrdinalIgnoreCase) { TriggerTarget.BlockVariable };
+            IEnumerable<string> Used(string? text) => UsedVariable.Matches(text ?? string.Empty).Cast<Match>().Select(m => m.Groups["name"].Value);
+            var also = Used(Also);
+            try
+            {
+                also = also.Concat(AlsoConditions.Where(c => ValueTemplate.IsVariable(c.Tag)).Select(c => c.Tag.Substring(1)));
+            }
+            catch (FormatException)
+            {
+                // 읽지 못하는 조건은 따로 알린다.
+            }
+
+            foreach (var (where, property, names) in new[] { ("트리거 항목", "item", Used(Item)), ("트리거 값", "value", Used(Value)), ("트리거 함께 볼 조건", "also", also) })
+                foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !known.Contains(n)))
+                    yield return new TagProblem(where, "변수 $" + name + "의 값을 알 수 없어 트리거가 걸리지 않는다. 트리거에는 태그에 넣은 변수와 $" + TriggerTarget.BlockVariable + "만 쓴다.", null, null, property);
         }
 
         /// <summary>실행할 수 없는 설정이면 그 이유. 괜찮으면 null.</summary>

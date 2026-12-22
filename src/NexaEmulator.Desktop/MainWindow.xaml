@@ -267,16 +267,47 @@
       <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="Cell" TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
       <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
     </Style>
+
+    <!-- 칸 아래 경고: 노란 글과, 누르면 그 이름으로 고치는 단추 -->
+    <DataTemplate x:Key="FieldWarningTemplate">
+      <StackPanel Margin="0,4,0,0">
+        <TextBlock Text="{Binding Text}" Foreground="{DynamicResource Nx.Warning}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding Fixes}" Focusable="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <!-- 글로 바로 넣으면 이름의 첫 _가 단축키 표시로 읽혀 사라진다. -->
+              <Button Click="OnFixField" Padding="8,2" MinHeight="24" Margin="0,4,6,0" FontSize="{StaticResource Nx.FontSmall}" ToolTip="{Binding Hint}">
+                <TextBlock Text="{Binding Name}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- 목록 속성(함께 볼 조건·쓸 값·읽을 값)의 표. 목록이 아닌 속성에는 만들지 않는다. -->
+    <DataTemplate x:Key="PropertyListTemplate">
+      <controls:TagListEditor Kind="{Binding ListKind, Mode=OneTime}" NodeTag="{Binding NodeTag}" Text="{Binding Value, Mode=TwoWay}"
+                              CatalogSource="{Binding CatalogSource}" Label="{Binding Label}" Help="{Binding DisplayName}"
+                              AutomationProperties.Name="{Binding Info.DisplayName}" />
+    </DataTemplate>
 
     <Style x:Key="ToolbarSeparator" TargetType="Border">
       <Setter Property="Width" Value="1" />
@@ -290,6 +321,11 @@
       <MenuItem Header="열기" Click="OnOpenWorkflowMenu">
         <MenuItem.Icon>
           <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" />
+        </MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="번호 바꿔 복제…" Click="OnDuplicateWorkflowMenu" ToolTip="01 → 02처럼 이름과 블록 이름의 번호를 바꾼 사본을 만든다">
+        <MenuItem.Icon>
+          <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" />
         </MenuItem.Icon>
       </MenuItem>
       <MenuItem Header="{Binding PauseMenuText}" Click="OnTogglePauseWorkflowMenu" IsEnabled="{Binding CanPause}">
@@ -343,13 +379,13 @@
             </StackPanel>
           </Button>
           <Button x:Name="EditSettingsButton" AutomationProperties.Name="설정 편집" Click="OnEditSettings" Margin="8,0,0,0"
-                  ToolTip="설정을 만들거나 고친다(장치·주소·포트·MAP·IOConfig·워크플로우 폴더)">
+                  ToolTip="설정을 만들거나 고친다(장치·주소·포트·MAP·워크플로우 폴더)">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE713;" />
               <TextBlock Text="설정 편집" />
             </StackPanel>
           </Button>
-          <Button x:Name="RestartButton" AutomationProperties.Name="다시 시작" Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·IOConfig·워크플로우를 다시 읽고 장치를 다시 띄운다">
+          <Button x:Name="RestartButton" AutomationProperties.Name="다시 시작" Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·워크플로우를 다시 읽고 장치를 다시 띄운다">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE72C;" />
               <TextBlock Text="다시 시작" />
@@ -503,6 +539,21 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                   <Button Style="{StaticResource Nx.IconButton}" Content="&#xE710;" ToolTip="새 워크플로우" Click="OnNewWorkflow" />
                   <Button Style="{StaticResource Nx.IconButton}" Content="&#xE72C;" ToolTip="워크플로우 폴더를 다시 읽는다" Click="OnReloadWorkflows" />
+                  <Button x:Name="WorkflowToolsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE712;" ToolTip="여러 워크플로우 한꺼번에 고치기"
+                          Click="OnWorkflowTools">
+                    <Button.ContextMenu>
+                      <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                        <MenuItem x:Name="FixMissingNamesItem" Header="MAP에 없는 이름 고치기…" Click="OnFixMissingNames"
+                                  ToolTip="MAP이 바뀌어 없어진 블록·항목 이름을 모든 워크플로우와 기대 시험 파일에서 모아 새 이름으로 바꾼다. 미리 본 뒤 바꾼다">
+                          <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE90F;" /></MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="RenameIoNamesItem" Header="IOName을 블록 이름으로 바꾸기…" Click="OnRenameIoNames"
+                                  ToolTip="워크플로우와 기대 시험 파일의 IOName을 MAP의 블록 이름으로 바꾼다. 미리 본 뒤 바꾼다">
+                          <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8AC;" /></MenuItem.Icon>
+                        </MenuItem>
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                  </Button>
                 </StackPanel>
                 <TextBlock Text="워크플로우" Style="{StaticResource Nx.H2}" />
               </DockPanel>
@@ -520,9 +571,21 @@
                       </DockPanel>
                       <TextBlock Text="{Binding Subtitle}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
-                      <TextBlock Text="{Binding Problem}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.Danger}" Margin="20,4,0,0" TextWrapping="Wrap"
-                                 MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding Problem}"
-                                 Visibility="{Binding HasProblem, Converter={StaticResource Nx.BoolToVisibility}}" />
+                      <!-- 돌지 못하거나 실패한 것은 빨강, 실행을 막지 않는 경고는 노랑. -->
+                      <TextBlock Text="{Binding Problem}" FontSize="{StaticResource Nx.FontSmall}" Margin="20,4,0,0" TextWrapping="Wrap"
+                                 MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProblemDetail}"
+                                 Visibility="{Binding HasProblem, Converter={StaticResource Nx.BoolToVisibility}}">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsProblemError}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Nx.Danger}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
                       <Border Style="{StaticResource Nx.Pill}" Margin="20,6,0,0" Background="{DynamicResource Nx.Accent}" BorderThickness="0"
                               Visibility="{Binding HasBadge, Converter={StaticResource Nx.BoolToVisibility}}">
                         <TextBlock Text="{Binding Badge}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource Nx.AccentText}" />
@@ -790,11 +853,39 @@
                                 <Grid.RowDefinitions>
                                   <RowDefinition Height="Auto" />
                                   <RowDefinition Height="Auto" />
+                                  <RowDefinition Height="Auto" />
+                                  <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Hint}" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasHint, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Warnings}" Focusable="False"
+                                              ItemTemplate="{StaticResource FieldWarningTemplate}" />
+                                <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}"
+                                           Visibility="{Binding HasSideLabel, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <!-- 줄마다 칸이 여럿이라 이름을 위에 두고 두 칸을 모두 쓴다. -->
+                                <ContentControl Grid.ColumnSpan="2" Focusable="False" Content="{Binding}">
+                                  <ContentControl.Style>
+                                    <Style TargetType="ContentControl">
+                                      <Setter Property="Visibility" Value="Collapsed" />
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsList}" Value="True">
+                                          <Setter Property="ContentTemplate" Value="{StaticResource PropertyListTemplate}" />
+                                          <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </ContentControl.Style>
+                                </ContentControl>
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}"
                                          desktop:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
                                          Visibility="{Binding IsText, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.MultilineBox}"
+                                         MinHeight="76" MaxHeight="220" AutomationProperties.Name="{Binding Info.DisplayName}"
+                                         Visibility="{Binding IsLines, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <controls:TagPicker Grid.Column="1" Text="{Binding Value, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" BlockSource="{Binding BlockSource}"
+                                                    Picked="OnTagPicked" ErrorText="{Binding Error}" ToolTip="{Binding DisplayName}"
+                                                    AutomationProperties.Name="{Binding Info.DisplayName}"
+                                                    Visibility="{Binding IsTag, Converter={StaticResource Nx.BoolToVisibility}}" />
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Error}" Foreground="{DynamicResource Nx.Danger}"
                                            FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Visibility="{Binding HasError, Converter={StaticResource Nx.BoolToVisibility}}" />
@@ -859,17 +950,21 @@
                       <TextBlock Text="언제 실행할지 정한다." Style="{StaticResource Nx.Muted}" />
                       <TextBlock Text="종류" Style="{StaticResource Nx.FieldLabel}" />
                       <ComboBox x:Name="TriggerKindBox" SelectionChanged="OnTriggerChanged" />
-                      <TextBlock Text="태그(IOName 또는 블록)" Style="{StaticResource Nx.FieldLabel}" />
-                      <ComboBox x:Name="TriggerTagBox" IsEditable="True" LostFocus="OnTriggerChanged" SelectionChanged="OnTriggerChanged" />
+                      <TextBlock x:Name="TriggerTagLabel" Text="태그(블록)" Style="{StaticResource Nx.FieldLabel}" />
+                      <controls:TagPicker x:Name="TriggerTagBox" Committed="OnTriggerChanged" Picked="OnTriggerTagPicked" AutomationProperties.Name="트리거 태그" />
+                      <TextBlock x:Name="TriggerTagHint" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+                      <ItemsControl x:Name="TriggerTagWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="항목" Style="{StaticResource Nx.FieldLabel}" />
-                      <ComboBox x:Name="TriggerItemBox" IsEditable="True" LostFocus="OnTriggerChanged" SelectionChanged="OnTriggerChanged" />
+                      <controls:TagPicker x:Name="TriggerItemBox" Committed="OnTriggerChanged" AutomationProperties.Name="트리거 항목" />
+                      <ItemsControl x:Name="TriggerItemWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="비교" Style="{StaticResource Nx.FieldLabel}" />
                       <ComboBox x:Name="TriggerOpBox" SelectionChanged="OnTriggerChanged" />
                       <TextBlock Text="값" Style="{StaticResource Nx.FieldLabel}" />
                       <TextBox x:Name="TriggerValueBox" LostFocus="OnTriggerChanged" />
-                      <TextBlock Text="함께 볼 조건 (선택)" Style="{StaticResource Nx.FieldLabel}" />
-                      <TextBox x:Name="TriggerAlsoBox" LostFocus="OnTriggerChanged" AutomationProperties.Name="함께 볼 조건"
-                               ToolTip="다른 태그의 조건을 ;로 나눠 적는다. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0. 묶은 조건이 거짓에서 참으로 바뀔 때 실행한다(어느 태그가 쓰여 바뀌어도)." />
+                      <ItemsControl x:Name="TriggerValueWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
+                      <controls:TagListEditor x:Name="TriggerAlsoBox" Edited="OnTriggerChanged" Label="함께 볼 조건 (선택)" Margin="0,10,0,0" AutomationProperties.Name="함께 볼 조건"
+                               Help="다른 태그의 조건을 ;로 나눠 적는다. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0. 묶은 조건이 거짓에서 참으로 바뀔 때 실행한다(어느 태그가 쓰여 바뀌어도)." />
+                      <ItemsControl x:Name="TriggerAlsoWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="조건 묶기" Style="{StaticResource Nx.FieldLabel}" />
                       <ComboBox x:Name="TriggerMatchBox" SelectionChanged="OnTriggerChanged" AutomationProperties.Name="조건 묶기" />
                       <TextBlock Text="간격(ms)" Style="{StaticResource Nx.FieldLabel}" />
@@ -950,8 +1045,17 @@
                 <CheckBox x:Name="HideIntervalRunsBox" Style="{StaticResource Nx.Switch}" IsChecked="True" Content="간격 트리거 실행 숨기기" />
               </StackPanel>
             </DockPanel>
+            <!-- 고른 실행에서 이름 안의 변수를 푼 것. 없으면 숨는다. -->
+            <Border x:Name="RunNamesPanel" DockPanel.Dock="Bottom" Style="{StaticResource Nx.Card}" Padding="14,10" Margin="0,12,0,0" Visibility="Collapsed">
+              <DockPanel>
+                <TextBlock x:Name="RunNamesTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto">
+                  <TextBlock x:Name="RunNamesText" FontFamily="{StaticResource Nx.MonoFont}" TextWrapping="Wrap" />
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True">
+              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
@@ -967,14 +1071,14 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="워크플로우" Width="180">
+                  <DataGridTemplateColumn Header="워크플로우" Width="1.2*" MinWidth="110">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Workflow}" Style="{StaticResource Cell}" FontWeight="SemiBold" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="실행" Width="60">
+                  <DataGridTemplateColumn Header="실행" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding RunId}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
@@ -990,7 +1094,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="노드" Width="130">
+                  <DataGridTemplateColumn Header="노드" Width="*" MinWidth="80">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Node}" Style="{StaticResource MonoCell}" />
@@ -1004,10 +1108,10 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="내용" Width="*">
+                  <DataGridTemplateColumn Header="내용" Width="4*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
-                        <TextBlock Text="{Binding Message}" Style="{StaticResource MutedCell}" ToolTip="{Binding Message}" />
+                        <TextBlock Text="{Binding Message}" Style="{StaticResource MutedCell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
@@ -1038,6 +1142,11 @@
                       <MenuItem x:Name="ImportTagListItem" Header="목록 불러오기(CSV·탭 구분)…" Click="OnImportTagList" ToolTip="표 파일을 지금 값과 맞춰 보여 준 뒤 쓴다">
                         <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8E5;" /></MenuItem.Icon>
                       </MenuItem>
+                      <Separator x:Name="InitValuesSeparator" />
+                      <MenuItem x:Name="ExportInitValuesItem" Header="IOConfig 초기값을 상태 파일로 내보내기…" Click="OnExportInitValues"
+                                ToolTip="IOConfig의 initValue를 메모리 상태 파일(*.memory.json)로 저장한다. 설정의 메모리 상태로 고르면 IOConfig 없이도 띄울 때 쓴다">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                      </MenuItem>
                     </ContextMenu>
                   </Button.ContextMenu>
                   <StackPanel Orientation="Horizontal">
@@ -1063,7 +1172,7 @@
                 <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
                 <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                <TextBlock x:Name="TagSearchHint" Text="IOName, 블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
+                <TextBlock x:Name="TagSearchHint" Text="블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
               </Grid>
               <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextWrapping="Wrap"
@@ -1074,7 +1183,7 @@
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" x:Name="TagWarningsIcon" Style="{StaticResource Nx.Icon}" Text="&#xE946;" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource Nx.TextMuted}" />
-                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="MAP·IOConfig 경고" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
+                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="태그 경고" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
                          Background="Transparent" Padding="0" />
               </DockPanel>
             </Border>
@@ -1085,7 +1194,12 @@
                 <RowDefinition Height="220" MinHeight="110" />
               </Grid.RowDefinitions>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited">
+              <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited"
+                        ContextMenuOpening="OnTagMenuOpening">
+                <DataGrid.ContextMenu>
+                  <!-- 줄은 열 때마다 고른 노드에 맞춰 채운다. -->
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}" />
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="고정" Width="52" IsReadOnly="True">
                     <DataGridTemplateColumn.CellTemplate>
@@ -1095,12 +1209,12 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="200" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="160" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="140" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="100" ElementStyle="{StaticResource MonoCell}" />
-                  <DataGridTextColumn Header="표현" Binding="{Binding Representation}" IsReadOnly="True" Width="90" ElementStyle="{StaticResource MutedCell}" />
-                  <DataGridTextColumn Header="값 (눌러서 고친다)" Binding="{Binding Value, UpdateSourceTrigger=LostFocus}" Width="*"
+                  <DataGridTextColumn x:Name="TagIoNameColumn" Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="1.3*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="1.3*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="*" MinWidth="80" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="SizeToCells" MinWidth="90" ElementStyle="{StaticResource MonoCell}" />
+                  <DataGridTextColumn Header="표현" Binding="{Binding Representation}" IsReadOnly="True" Width="SizeToCells" MinWidth="80" ElementStyle="{StaticResource MutedCell}" />
+                  <DataGridTextColumn Header="값 (눌러서 고친다)" Binding="{Binding Value, UpdateSourceTrigger=LostFocus}" Width="1.5*" MinWidth="130"
                                       ElementStyle="{StaticResource MonoCell}" EditingElementStyle="{StaticResource Nx.CellEditor}" />
                 </DataGrid.Columns>
               </DataGrid>
@@ -1133,10 +1247,10 @@
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" ElementStyle="{StaticResource MonoCell}" />
                     <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" ElementStyle="{StaticResource MutedCell}" />
-                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="220" ElementStyle="{StaticResource Cell}" />
-                    <DataGridTextColumn Header="IOName" Binding="{Binding IoNames}" Width="180" ElementStyle="{StaticResource MutedCell}" />
-                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="1.5*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                    <DataGridTextColumn x:Name="WatchIoNameColumn" Header="IOName" Binding="{Binding IoNames}" Width="1.2*" MinWidth="90" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
                     <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" ElementStyle="{StaticResource MutedCell}" />
                   </DataGrid.Columns>
                 </DataGrid>
@@ -1338,17 +1452,17 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="주소" Width="150">
+                  <DataGridTemplateColumn Header="주소" Width="SizeToCells" MinWidth="110">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Address}" Style="{StaticResource MonoCell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="태그" Width="190">
+                  <DataGridTemplateColumn Header="태그" Width="*" MinWidth="110">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
-                        <TextBlock Text="{Binding Tags}" Style="{StaticResource Cell}" ToolTip="{Binding Tags}" />
+                        <TextBlock Text="{Binding Tags}" Style="{StaticResource Cell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
@@ -1359,7 +1473,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="데이터 미리보기" Width="*">
+                  <DataGridTemplateColumn Header="데이터 미리보기" Width="2*" MinWidth="130">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Preview}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
@@ -1403,15 +1517,15 @@
                           <DataGridTemplateColumn Header="항목" Width="1.2*">
                             <DataGridTemplateColumn.CellTemplate>
                               <DataTemplate>
-                                <StackPanel Orientation="Horizontal">
+                                <DockPanel ToolTip="{Binding ItemToolTip}">
                                   <Ellipse Style="{StaticResource ToneDot}" />
-                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" ToolTip="{Binding Block}" />
-                                </StackPanel>
+                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" desktop:TrimmedToolTip.IsEnabled="False" />
+                                </DockPanel>
                               </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                           </DataGridTemplateColumn>
-                          <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="90" ElementStyle="{StaticResource MonoCell}" />
-                          <DataGridTextColumn Header="타입" Binding="{Binding Type}" Width="80" ElementStyle="{StaticResource MutedCell}" />
+                          <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="SizeToCells" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
+                          <DataGridTextColumn Header="타입" Binding="{Binding Type}" Width="SizeToCells" MinWidth="70" ElementStyle="{StaticResource MutedCell}" />
                           <DataGridTextColumn Header="값" Binding="{Binding Value}" Width="1.5*" ElementStyle="{StaticResource MonoCell}" />
                         </DataGrid.Columns>
                       </DataGrid>

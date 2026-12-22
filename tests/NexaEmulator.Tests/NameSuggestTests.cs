@@ -1,0 +1,122 @@
+using System;
+using System.IO;
+using System.Linq;
+using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Tags;
+using NexaEmulator.Workflows;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    /// <summary>없는 이름의 제안, 편집용 태그 목록, 이름만 바꾸기, 칸 아래 경고.</summary>
+    public class NameSuggestTests
+    {
+        private static readonly string[] Names =
+        {
+            "LOT_START_REQ", "LOT_START_REPLY", "LOT_END_REQ", "EQ_STATUS", "EQ_SIGNAL", "PORT_CARR_ID_01_BLOCK", "PORT_CARR_ID_02_BLOCK", "QTY",
+        };
+
+        [Theory]
+        [InlineData("lot-start req", "LOT_START_REQ")]            // 구분 글자와 대소문자만 다름
+        [InlineData("LOT_STRAT_REQ", "LOT_START_REQ")]            // 이웃 글자 자리바꿈
+        [InlineData("EQ01_STATUS", "EQ_STATUS")]                  // 두 글자 더함
+        [InlineData("PORT_CARR_ID_03_BLOCK", "PORT_CARR_ID_01_BLOCK,PORT_CARR_ID_02_BLOCK")]
+        [InlineData("REQ_START_LOT", "LOT_START_REQ,LOT_START_REPLY,LOT_END_REQ")] // 단어 순서만 다름, 절반 넘게 겹침
+        [InlineData("QTX", "QTY")]
+        [InlineData("ABC", "")]                                   // 짧은 이름은 한 글자까지만
+        [InlineData("TEMPERATURE", "")]
+        [InlineData("", "")]
+        public void Close_names_come_nearest_first(string name, string expected) =>
+            Assert.Equal(expected, string.Join(",", NameSuggest.Find(name, Names)));
+
+        [Theory]
+        [InlineData("", "", 0)]
+        [InlineData("ABC", "", 3)]
+        [InlineData("ABC", "ACB", 1)]
+        [InlineData("KITTEN", "SITTING", 3)]
+        public void Distance_counts_swaps_as_one(string a, string b, int expected) => Assert.Equal(expected, NameSuggest.Distance(a, b));
+
+        private static TagCatalog MapOnly() => TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null);
+
+        [Fact]
+        public void Missing_names_are_reported_with_suggestions_and_where_the_item_is()
+        {
+            var model = new WorkflowModel("w", "w");
+            model.Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = "LOT_START_REQQ", Item = "REQ", Value = "1" };
+            var check = model.AddNode(EmulatorNodeTypes.Find("plc.check")!, 0, 0);
+            var info = check.Type!.Properties.ToDictionary(p => p.Name);
+            check.SetText(info["tag"], "LOT_START_REPLY");
+            check.SetText(info["item"], "QTY");
+            check.SetText(info["value"], "{LOT_STRAT_REQ.QTY+1}");
+            check.SetText(info["also"], "EQ_STATUS.MOED = 1; EQSTATUS.RUN = 0");
+
+            var problems = model.FindTagProblems(MapOnly());
+            Assert.Equal(new[]
+            {
+                "트리거: 태그(블록) 'LOT_START_REQQ'가 없다. 혹시 LOT_START_REQ?",
+                "노드 check1: 블록 LOT_START_REPLY에 항목 'QTY'가 없다. 같은 이름의 항목이 LOT_START_REQ에 있다.",
+                "노드 check1 값: {LOT_STRAT_REQ.QTY+1}의 태그(블록) 'LOT_STRAT_REQ'가 없다. 혹시 LOT_START_REQ?",
+                "노드 check1 함께 볼 조건: EQ_STATUS.MOED = 1의 블록 EQ_STATUS에 항목 'MOED'가 없다. 혹시 MODE?",
+                "노드 check1 함께 볼 조건: EQSTATUS.RUN = 0의 태그(블록) 'EQSTATUS'가 없다. 혹시 EQ_STATUS?",
+            }, problems.Select(p => p.ToString()));
+            Assert.Equal(problems.Select(p => p.ToString()), model.CheckTags(MapOnly()));
+            Assert.Equal(new[] { (null, "tag"), ("check1", "item"), ("check1", "value"), ("check1", "also"), ("check1", "also") },
+                problems.Select(p => (p.NodeId, p.Property!)));
+
+            // 칸 아래 경고: 없는 이름만 바꾼 글을 넣는다.
+            var value = Assert.Single(FieldWarning.For(problems, "value", check.GetText("value")));
+            Assert.Equal("{LOT_START_REQ.QTY+1}", Assert.Single(value.Fixes).Value);
+            var also = FieldWarning.For(problems, "also", check.GetText("also"));
+            Assert.Equal(new[] { "EQ_STATUS.MODE = 1; EQSTATUS.RUN = 0", "EQ_STATUS.MOED = 1; EQ_STATUS.RUN = 0" }, also.Select(w => Assert.Single(w.Fixes).Value));
+            Assert.Equal(new[] { "LOT_START_REQ" }, FieldWarning.For(problems.Where(p => p.NodeId is null), "tag", "LOT_START_REQQ").Single().Fixes.Select(f => f.Value));
+        }
+
+        [Theory]
+        [InlineData("{A.X} {{A}} {A.X+1%} {B.X} { A.X - 2 }", "{NEW.X} {{A}} {NEW.X+1%} {B.X} {NEW.X - 2}")]
+        [InlineData("{A.X-1}{$A}{A}", "{NEW.X-1}{$A}{NEW}")]
+        [InlineData("A.X 그냥 글", "A.X 그냥 글")]
+        [InlineData("{ B.X }", "{ B.X }")]                 // 바꿀 것이 없으면 글을 그대로
+        [InlineData("{A.X", "{A.X")]                         // 읽지 못하는 글도 그대로
+        public void Only_names_in_placeholders_are_renamed(string text, string expected) =>
+            Assert.Equal(expected, ValueTemplate.Rewrite(text, (tag, item) => (tag == "A" ? "NEW" : tag, item)));
+
+        [Fact]
+        public void Only_names_in_conditions_are_renamed() =>
+            Assert.Equal(" NEW.X  =  A ;\r\nNEW ge 3; $A = {NEW.X}; 이상한 글; B.X ≠ 1",
+                ConditionList.Rewrite(" A.X  =  A ;\r\nA ge 3; $A = {A.X}; 이상한 글; B.X ≠ 1", (tag, item) => (tag == "A" ? "NEW" : tag, item)));
+
+        [Fact]
+        public void Editor_catalog_reads_the_files_again_only_when_they_change()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-catalog-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var map = Path.Combine(folder, "map.xml");
+                var io = Path.Combine(folder, "io.json");
+                var catalogs = new EditorCatalog();
+                Assert.Null(catalogs.Get(map, null, null));
+                Assert.NotNull(catalogs.Error);
+
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), map);
+                var first = catalogs.Get(map, null, null);
+                Assert.NotNull(first!.FindBlock("EQ_STATUS"));
+                Assert.Null(catalogs.Error);
+                Assert.Same(first, catalogs.Get(map, null, null));
+
+                File.WriteAllText(map, File.ReadAllText(map).Replace("\"EQ_STATUS\"", "\"EQ_STATE_X\""));
+                var second = catalogs.Get(map, null, null);
+                Assert.NotNull(second!.FindBlock("EQ_STATE_X"));
+
+                // IOConfig만 못 읽으면 MAP의 이름은 쓴다.
+                File.WriteAllText(io, "{ 틀린 글");
+                Assert.NotNull(catalogs.Get(map, io, null)!.FindBlock("EQ_STATE_X"));
+                Assert.NotNull(catalogs.Error);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+    }
+}

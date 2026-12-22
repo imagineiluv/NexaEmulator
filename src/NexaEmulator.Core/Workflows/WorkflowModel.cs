@@ -82,6 +82,12 @@ namespace NexaEmulator.Workflows
                     if (ConditionList.NormalizeMatch(value) == ConditionList.All) Properties.Remove(property.Name);
                     else Properties[property.Name] = JsonValues.String(ConditionList.Any);
                     break;
+                case NodePropertyKind.Conditions:
+                case NodePropertyKind.Writes:
+                case NodePropertyKind.Reads:
+                case NodePropertyKind.Args:
+                    Properties[property.Name] = JsonValues.String(value.Replace("\r\n", "\n"));
+                    break;
                 default:
                     Properties[property.Name] = JsonValues.String(text ?? string.Empty);
                     break;
@@ -110,6 +116,30 @@ namespace NexaEmulator.Workflows
             }
         }
 
+        /// <summary>넘길 값을 괄호에.</summary>
+        private string PassedText()
+        {
+            var lines = Lines(GetText("args"));
+            return lines.Count == 0 ? string.Empty : " (" + string.Join(", ", lines) + ")";
+        }
+
+        private static List<string> Lines(string text) => text.Split(new[] { '\n', ';' }).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+
+        /// <summary>쓸 값 목록을 앞의 두 줄과 남은 수로.</summary>
+        private string WritesSummary()
+        {
+            try
+            {
+                var tag = GetText("tag").Trim();
+                var entries = WriteList.Combine(tag, GetText("item"), GetText("value"), GetText("writes"));
+                return string.Join(", ", entries.Take(2).Select(e => (e.Tag is null ? tag + "." : string.Empty) + e)) + (entries.Count > 2 ? " 외 " + (entries.Count - 2) + "개" : string.Empty);
+            }
+            catch (FormatException)
+            {
+                return GetText("writes").Trim();
+            }
+        }
+
         /// <summary>캔버스에 보일 짧은 설명.</summary>
         public string Summary()
         {
@@ -118,6 +148,7 @@ namespace NexaEmulator.Workflows
                 case "plc.write":
                     var item = GetText("item");
                     var value = GetText("value");
+                    if (GetText("writes").Trim().Length > 0) return WritesSummary();
                     return GetText("tag") + (item.Length == 0 ? string.Empty : "." + item) + " ← " + (value.Length == 0 ? "(빈 값)" : value);
                 case "plc.wait":
                     return Target() + " " + Condition.Describe(GetText("op")) + " " + GetText("value") + AlsoSummary() +
@@ -127,6 +158,9 @@ namespace NexaEmulator.Workflows
                 case "plc.copy":
                     var from = GetText("fromItem");
                     return Target() + " ← " + GetText("fromTag") + (from.Length == 0 ? string.Empty : "." + from);
+                case "plc.read":
+                    var lines = Lines(GetText("reads"));
+                    return string.Join(", ", lines.Take(2)) + (lines.Count > 2 ? " 외 " + (lines.Count - 2) + "개" : string.Empty);
                 case "delay":
                     return GetText("ms") + "ms";
                 case "log":
@@ -140,12 +174,13 @@ namespace NexaEmulator.Workflows
                 case "flow.chance":
                     return GetText("percent") + "%";
                 case "flow.call":
-                    return "→ " + GetText("workflow");
+                    return "→ " + GetText("workflow") + PassedText();
                 case "flow.repeat":
+                    var items = GetText("items").Trim();
                     var count = GetText("count");
                     var condition = GetText("while").Trim();
-                    return "→ " + GetText("workflow") + " " + (count == "0" ? string.Empty : "×" + count) +
-                           (condition.Length == 0 ? string.Empty : (count == "0" ? string.Empty : ", ") + condition + " 동안");
+                    return "→ " + GetText("workflow") + " " + (items.Length > 0 ? "[" + items + "]" : count == "0" ? string.Empty : "×" + count) +
+                           (condition.Length == 0 ? string.Empty : (items.Length == 0 && count == "0" ? string.Empty : ", ") + condition + " 동안") + PassedText();
                 default:
                     return string.Join(", ", Properties.Select(p => p.Key + "=" + Condition.ToText(p.Value)));
             }
@@ -208,23 +243,33 @@ namespace NexaEmulator.Workflows
 
         public NodeModel? FindNode(string id) => Nodes.FirstOrDefault(n => n.Id == id);
 
-        public static WorkflowModel Load(string path)
+        public static WorkflowModel Load(string path) => Parse(File.ReadAllBytes(path), Path.GetFileName(path));
+
+        /// <summary>워크플로우 파일의 내용을 읽는다. 읽지 못하면 <paramref name="source"/>(파일 이름)와 이유를 적은 <see cref="InvalidDataException"/>.</summary>
+        internal static WorkflowModel Parse(byte[] content, string source)
         {
-            var read = new WorkflowDocumentCodec().Read(File.ReadAllBytes(path));
+            var read = new WorkflowDocumentCodec().Read(content);
             if (!read.IsSuccess || read.Definition is null)
-                throw new InvalidDataException(Path.GetFileName(path) + "을 읽지 못했다: " +
+                throw new InvalidDataException(source + "을 읽지 못했다: " +
                                                string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)));
             return FromDefinition(read.Definition);
         }
 
         public void Save(string path)
         {
+            var content = ToBytes();
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            AtomicFile.WriteAllBytes(path, content);
+        }
+
+        /// <summary><see cref="Save"/>가 파일에 적는 내용.</summary>
+        internal byte[] ToBytes()
+        {
             var written = new WorkflowDocumentCodec().Write(ToDefinition());
             if (!written.IsSuccess)
                 throw new InvalidDataException("워크플로우를 파일로 바꾸지 못했다: " +
                                                string.Join(" / ", written.Diagnostics.Select(d => d.Code + " " + d.Message)));
-            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
             // 코덱 출력은 한 줄이고 한글을 \uXXXX로 적는다. git 비교와 사람이 읽기 쉽게 들여쓰고 한글을 그대로 둔다(내용은 같다).
             using var document = JsonDocument.Parse(written.Utf8Json);
@@ -234,7 +279,7 @@ namespace NexaEmulator.Workflows
                 document.WriteTo(writer);
             }
 
-            AtomicFile.WriteAllBytes(path, stream.ToArray());
+            return stream.ToArray();
         }
 
         public static WorkflowModel FromDefinition(WorkflowDefinition definition)
@@ -310,6 +355,10 @@ namespace NexaEmulator.Workflows
             var errors = new List<string>();
             var trigger = Trigger.Problem();
             if (trigger != null) errors.Add(trigger);
+            errors.AddRange(Nodes.Where(n => n.TypeId == "plc.write" && n.GetText("tag").Trim().Length == 0 && n.GetText("writes").Trim().Length == 0)
+                .Select(n => "쓸 태그나 쓸 값 목록을 적어야 한다. (" + n.Id + ")"));
+            errors.AddRange(Nodes.Where(n => n.TypeId == "flow.repeat" && n.GetText("count").Trim().Length == 0 && n.GetText("items").Trim().Length == 0)
+                .Select(n => "횟수나 돌 값을 적어야 한다. (" + n.Id + ")"));
 
             WorkflowCompilationResult result;
             try
@@ -328,33 +377,64 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>태그·항목 이름이 장치에 있는지. 없는 것을 글로 돌려준다(실행은 막지 않는다).</summary>
-        public IReadOnlyList<string> CheckTags(TagCatalog catalog)
+        public IReadOnlyList<string> CheckTags(TagCatalog catalog) => FindTagProblems(catalog).Select(p => p.ToString()).ToList();
+
+        /// <summary><see cref="CheckTags"/>와 같은 문제를 노드·속성·없는 이름과 함께.</summary>
+        public IReadOnlyList<TagProblem> FindTagProblems(TagCatalog catalog)
         {
-            var problems = new List<string>();
-            void Check(string where, string tag, string item, bool emptyItemMeansBlock)
+            var problems = new List<TagProblem>();
+            void Add(NodeModel node, string? property, string message) => problems.Add(new TagProblem("노드 " + node.Id, message, null, node.Id, property));
+            void AddAll(NodeModel? node, string property, IEnumerable<TagProblem> found) => problems.AddRange(found.Select(p => p.At(node?.Id, property)));
+            void Check(string where, NodeModel? node, string tagProperty, string tag, string itemProperty, string item, bool emptyItemMeansBlock)
             {
                 if (tag.Length == 0) return;
+                if (NameTemplate.HasVariables(tag) || NameTemplate.HasVariables(item))
+                {
+                    var problem = NameTemplate.Problem(tag, item.Length == 0 ? null : item, catalog, !emptyItemMeansBlock);
+                    if (problem != null) problems.Add(new TagProblem(where, problem.Value.Message, null, node?.Id, problem.Value.OfItem ? itemProperty : tagProperty));
+                    return;
+                }
+
                 var block = catalog.FindBlock(tag);
-                if (block is null) problems.Add(where + ": 태그(블록) '" + tag + "'가 없다.");
-                else if (item.Length > 0 && block.FindItem(item) is null) problems.Add(where + ": 블록 " + block.Name + "에 항목 '" + item + "'가 없다.");
+                if (block is null)
+                {
+                    var missing = catalog.MissingBlock(tag);
+                    problems.Add(new TagProblem(where, "태그(블록) '" + tag + "'가 없다." + missing.Hint, missing, node?.Id, tagProperty));
+                }
+                else if (item.Length > 0 && block.FindItem(item) is null)
+                {
+                    var missing = catalog.MissingItem(block, tag, item);
+                    problems.Add(new TagProblem(where, "블록 " + block.Name + "에 항목 '" + item + "'가 없다." + missing.Hint, missing, node?.Id, itemProperty));
+                }
                 else if (item.Length == 0 && !emptyItemMeansBlock && block.Items.Count != 1)
-                    problems.Add(where + ": 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목을 적어야 한다.");
+                    problems.Add(new TagProblem(where, "블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목을 적어야 한다.", null, node?.Id, itemProperty));
             }
 
             if (Trigger.Kind == TriggerKind.Write)
             {
-                Check("트리거", Trigger.Tag ?? string.Empty, Trigger.Item ?? string.Empty, false);
-                if (!string.IsNullOrWhiteSpace(Trigger.Also)) problems.AddRange(ConditionList.Check("트리거 함께 볼 조건", Trigger.Also, Trigger.Match, catalog));
+                Check("트리거", null, "tag", Trigger.Tag ?? string.Empty, "item", Trigger.Item ?? string.Empty, false);
+                AddAll(null, "value", ValueTemplate.Find("트리거 값", Trigger.Value ?? string.Empty, catalog));
+                problems.AddRange(Trigger.FindUnknownVariables());
+                if (!string.IsNullOrWhiteSpace(Trigger.Also)) AddAll(null, "also", ConditionList.Find("트리거 함께 볼 조건", Trigger.Also, Trigger.Match, catalog));
             }
 
             foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("plc.", StringComparison.Ordinal)))
             {
-                Check("노드 " + node.Id, node.GetText("tag"), node.GetText("item"), node.TypeId == "plc.write");
-                if (node.TypeId == "plc.copy") Check("노드 " + node.Id + "(읽을 쪽)", node.GetText("fromTag"), node.GetText("fromItem"), false);
-                if (node.TypeId != "plc.copy") problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 값", node.GetText("value"), catalog));
+                Check("노드 " + node.Id, node, "tag", node.GetText("tag"), "item", node.GetText("item"), node.TypeId == "plc.write");
+                if (node.TypeId == "plc.read") AddAll(node, "reads", ReadList.Find("노드 " + node.Id + " 읽을 값 목록", node.GetText("reads"), catalog));
+                if (node.TypeId == "plc.copy") Check("노드 " + node.Id + "(읽을 쪽)", node, "fromTag", node.GetText("fromTag"), "fromItem", node.GetText("fromItem"), false);
+                if (node.TypeId != "plc.copy") AddAll(node, "value", ValueTemplate.Find("노드 " + node.Id + " 값", node.GetText("value"), catalog));
                 if (node.GetText("also").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)
-                    problems.AddRange(ConditionList.Check("노드 " + node.Id + " 함께 볼 조건", node.GetText("also"), node.GetText("match"), catalog));
-                if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0)
+                    AddAll(node, "also", ConditionList.Find("노드 " + node.Id + " 함께 볼 조건", node.GetText("also"), node.GetText("match"), catalog));
+                var writes = node.TypeId == "plc.write" && node.GetText("writes").Trim().Length > 0;
+                if (writes)
+                {
+                    if (node.GetText("tag").Trim().Length == 0 && (node.GetText("item").Trim().Length > 0 || node.GetText("value").Trim().Length > 0))
+                        Add(node, "tag", "항목이나 값을 적었으면 쓸 태그도 적어야 한다.");
+                    AddAll(node, "writes", WriteList.Find("노드 " + node.Id + " 쓸 값 목록", node.GetText("tag"), node.GetText("item"), node.GetText("value"), node.GetText("writes"), catalog));
+                }
+
+                if (node.TypeId == "plc.write" && node.GetText("value").Trim().Length == 0 && (!writes || node.GetText("item").Trim().Length > 0))
                 {
                     var block = catalog.FindBlock(node.GetText("tag"));
                     var item = node.GetText("item");
@@ -362,36 +442,59 @@ namespace NexaEmulator.Workflows
                         : item.Length == 0 ? block.Items.Take(1)
                         : block.Items.Where(i => string.Equals(i.Name, item, StringComparison.OrdinalIgnoreCase));
                     if (targets.Any(i => i.Representation != ItemRepresentation.A))
-                        problems.Add("노드 " + node.Id + ": 값이 비어 있다. 빈 값은 글자(A) 항목에만 쓸 수 있다.");
+                        Add(node, "value", "값이 비어 있다. 빈 값은 글자(A) 항목에만 쓸 수 있다.");
                 }
+
+                if (node.TypeId == "plc.write") AddAll(node, "value", FindWrongValues(node, catalog));
             }
             foreach (var node in Nodes.Where(n => n.TypeId == "log"))
-                problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 내용", node.GetText("message"), catalog));
+                AddAll(node, "message", ValueTemplate.Find("노드 " + node.Id + " 내용", node.GetText("message"), catalog));
             foreach (var node in Nodes.Where(n => n.TypeId.StartsWith("var.", StringComparison.Ordinal)))
             {
                 var name = node.GetText("name").Trim().TrimStart('$');
-                if (!RunVariables.IsValidName(name)) problems.Add("노드 " + node.Id + ": 변수 이름 '" + node.GetText("name") + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
-                if (node.TypeId != "var.random") problems.AddRange(ValueTemplate.Check("노드 " + node.Id + " 값", node.GetText("value"), catalog));
+                if (!RunVariables.IsValidName(name)) Add(node, "name", "변수 이름 '" + node.GetText("name") + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
+                if (node.TypeId != "var.random") AddAll(node, "value", ValueTemplate.Find("노드 " + node.Id + " 값", node.GetText("value"), catalog));
                 if (node.TypeId == "var.random" && int.TryParse(node.GetText("min"), out var min) && int.TryParse(node.GetText("max"), out var max) && min > max)
-                    problems.Add("노드 " + node.Id + ": 최소 " + min + "가 최대 " + max + "보다 크다.");
+                    Add(node, "max", "최소 " + min + "가 최대 " + max + "보다 크다.");
             }
 
             foreach (var node in Nodes.Where(n => n.TypeId == "flow.chance"))
-                if (int.TryParse(node.GetText("percent"), out var percent) && percent > 100) problems.Add("노드 " + node.Id + ": 확률 " + percent + "는 0~100%다.");
+                if (int.TryParse(node.GetText("percent"), out var percent) && percent > 100) Add(node, "percent", "확률 " + percent + "는 0~100%다.");
             foreach (var node in Nodes.Where(n => n.TypeId == "flow.call" || n.TypeId == "flow.repeat"))
             {
                 var target = node.GetText("workflow").Trim();
                 if (target.Length > 0 && (string.Equals(target, Id, StringComparison.OrdinalIgnoreCase) || string.Equals(target, Name, StringComparison.OrdinalIgnoreCase)))
-                    problems.Add("노드 " + node.Id + ": 자기 자신(" + target + ")을 부른다. 호출은 " + WorkflowEngine.MaxCallDepth + "단계에서 멈춘다.");
+                    Add(node, "workflow", "자기 자신(" + target + ")을 부른다. 호출은 " + WorkflowEngine.MaxCallDepth + "단계에서 멈춘다.");
+                if (node.GetText("args").Trim().Length > 0) AddAll(node, "args", ArgumentList.Find("노드 " + node.Id + " 넘길 값", node.GetText("args"), catalog));
                 if (node.TypeId != "flow.repeat") continue;
+                AddAll(node, "items", ValueTemplate.Find("노드 " + node.Id + " 돌 값", node.GetText("items"), catalog));
                 var index = node.GetText("index").Trim().TrimStart('$');
-                if (index.Length > 0 && !RunVariables.IsValidName(index)) problems.Add("노드 " + node.Id + ": 차례 변수 이름 '" + index + "'이 틀렸다.");
+                if (index.Length > 0 && !RunVariables.IsValidName(index)) Add(node, "index", "차례 변수 이름 '" + index + "'이 틀렸다.");
                 if (node.GetText("while").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)
-                    problems.AddRange(ConditionList.Check("노드 " + node.Id + " 조건", node.GetText("while"), node.GetText("match"), catalog));
-                else if (node.GetText("count").Trim() == "0") problems.Add("노드 " + node.Id + ": 횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
+                    AddAll(node, "while", ConditionList.Find("노드 " + node.Id + " 조건", node.GetText("while"), node.GetText("match"), catalog));
+                else if (node.GetText("count").Trim() == "0" && node.GetText("items").Trim().Length == 0) Add(node, "while", "횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
             }
 
             return problems;
+        }
+
+        /// <summary>쓰기 노드의 값 칸에 적은 고정 값이 항목에 들어가는지, 쉼표 값의 수가 항목 수와 맞는지.</summary>
+        private static IEnumerable<TagProblem> FindWrongValues(NodeModel node, TagCatalog catalog)
+        {
+            var where = "노드 " + node.Id + " 값";
+            var (tag, item, value) = (node.GetText("tag"), node.GetText("item"), node.GetText("value"));
+            if (NameTemplate.HasVariables(item)) yield break;
+            if (WriteValueCheck.OfItem(tag, item, value, catalog) is string error) yield return new TagProblem(where, error);
+            if (item.Trim().Length > 0) yield break;
+            foreach (var (message, lines) in WriteValueCheck.OfBlock(tag, value, catalog))
+            {
+                var writes = node.GetText("writes").Trim();
+                yield return new TagProblem(where, message, fix: lines is null ? null : new TagFix("항목별 줄로 바꾸기", "쉼표 값을 쓸 값 목록의 줄로 옮긴다(항목 = 값)", new Dictionary<string, string>
+                {
+                    ["value"] = string.Empty,
+                    ["writes"] = WriteList.Format(lines) + (writes.Length == 0 ? string.Empty : "\n" + writes),
+                }));
+            }
         }
 
         public string NewNodeId(string typeId)

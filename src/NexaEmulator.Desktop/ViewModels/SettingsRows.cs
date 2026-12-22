@@ -96,6 +96,9 @@ namespace NexaEmulator.Desktop.ViewModels
             set => Set(ref _ioDriverName, value);
         }
 
+        /// <summary>IOConfig 쪽 칸에 적은 것이 있는지.</summary>
+        public bool UsesIoConfig => !string.IsNullOrWhiteSpace(_ioConfigFile) || !string.IsNullOrWhiteSpace(_ioDriverName) || _writeInitValues;
+
         public string WorkflowFolder
         {
             get => _workflowFolder;

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Runtime;
@@ -150,7 +152,7 @@ namespace NexaEmulator.Tests
             var commands = ServiceCommands.Install(@"C:\Program Files\Nexa\NexaEmulator.Console.exe", options);
             Assert.Equal(new[]
             {
-                "create NexaEmulator-EQ01 binPath= \"\\\"C:\\Program Files\\Nexa\\NexaEmulator.Console.exe\\\" --service \\\"C:\\emu\\emulator.yaml\\\" --service-name NexaEmulator-EQ01 --remote 8790 --verbose\" start= delayed-auto DisplayName= \"NexaEmulator (NexaEmulator-EQ01)\"",
+                "create NexaEmulator-EQ01 binPath= \"\\\"C:\\Program Files\\Nexa\\NexaEmulator.Console.exe\\\" --service \\\"C:\\emu\\emulator.yaml\\\" --service-name NexaEmulator-EQ01 --remote 8790 --verbose\" obj= \"NT AUTHORITY\\LocalService\" start= delayed-auto DisplayName= \"NexaEmulator (NexaEmulator-EQ01)\"",
                 "description NexaEmulator-EQ01 \"설비 쪽 PLC 에뮬레이터 콘솔 모드: C:\\emu\\emulator.yaml\"",
                 "failure NexaEmulator-EQ01 reset= 86400 actions= restart/5000/restart/5000/restart/60000",
             }, commands);
@@ -158,14 +160,9 @@ namespace NexaEmulator.Tests
 
             var calls = new List<string>();
             var output = new StringWriter();
-            Assert.Equal(HeadlessExitCode.Ok, ServiceCommands.Run(options, @"C:\x.exe", output, args => { calls.Add(args); return (0, "[SC] 성공"); }));
-            Assert.Equal(3, calls.Count);
-            Assert.Contains("서비스 NexaEmulator-EQ01를 설치했다(자동 시작, 지연). 지금 시작: sc.exe start NexaEmulator-EQ01", output.ToString());
-
-            output = new StringWriter();
-            Assert.Equal(HeadlessExitCode.Service, ServiceCommands.Run(options, @"C:\x.exe", output, args => (5, "[SC] OpenSCManager 실패 5:\r\n\r\n액세스가 거부되었습니다.\r\n")));
-            Assert.Contains("sc.exe create 실패(5): [SC] OpenSCManager 실패 5:", output.ToString());
-            Assert.Contains("관리자 권한이 필요하다.", output.ToString());
+            Assert.Equal(HeadlessExitCode.Settings, ServiceCommands.Run(options, @"C:\x.exe", output, args => { calls.Add(args); return (0, "x"); }));
+            Assert.Contains("설정을 읽지 못해 설치하지 않았다", output.ToString());
+            Assert.Empty(calls);
 
             // 지우기: 돌고 있지 않아 멈추지 못해도(1062) 지운다.
             var uninstall = HeadlessOptions.Parse(new[] { "--uninstall-service" });
@@ -179,6 +176,59 @@ namespace NexaEmulator.Tests
             Assert.Contains("sc.exe stop 실패(1060)", output.ToString());
             Assert.Contains("sc.exe delete 실패(1060)", output.ToString());
         }
+
+        /// <summary>LocalService가 읽지 못할 파일이 있으면 설치하지 않고, 설치하면 기록 폴더에만 쓰기 권한을 준다.</summary>
+        [Fact]
+        public void Install_checks_that_the_service_account_can_read_and_write()
+        {
+            var folder = NewFolder();
+            try
+            {
+                // 사용자 임시 폴더라도 PC마다 권한이 다를 수 있어, 물려받은 권한을 끊고 나에게만 준다.
+                var info = new DirectoryInfo(folder);
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(true, false);
+                security.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                info.SetAccessControl(security);
+                var yaml = WriteSettings(folder);
+                var exe = Path.Combine(folder, "x.exe");
+                File.WriteAllText(exe, string.Empty);
+                var options = HeadlessOptions.Parse(new[] { yaml, "--install-service" });
+
+                var calls = new List<string>();
+                var output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Service, ServiceCommands.Run(options, exe, output, args => { calls.Add(args); return (0, "x"); }));
+                Assert.Empty(calls);
+                Assert.Contains("이 계정이 읽지 못하는 파일이 3개 있어 설치하지 않았다", output.ToString());
+                Assert.Contains("EQ01_PLC_MAP.xml", output.ToString());
+                Assert.Contains("icacls \"" + folder + "\" /grant \"*S-1-5-19:(OI)(CI)RX\"", output.ToString());
+
+                security = info.GetAccessControl();
+                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier("S-1-5-19"), FileSystemRights.ReadAndExecute,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                info.SetAccessControl(security);
+                output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Ok, ServiceCommands.Run(options, exe, output, args => { calls.Add(args); return (0, "[SC] 성공"); }));
+                Assert.Equal(3, calls.Count);
+                Assert.Contains("서비스 NexaEmulator를 설치했다(LocalService 계정, 자동 시작, 지연). 지금 시작: sc.exe start NexaEmulator", output.ToString());
+                Assert.True(LocalServiceRights(Path.Combine(folder, "logs")).HasFlag(FileSystemRights.Modify));
+                Assert.False(LocalServiceRights(folder).HasFlag(FileSystemRights.WriteData));
+
+                output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Service, ServiceCommands.Run(options, exe, output, args => (5, "[SC] OpenSCManager 실패 5:\r\n\r\n액세스가 거부되었습니다.\r\n")));
+                Assert.Contains("sc.exe create 실패(5): [SC] OpenSCManager 실패 5:", output.ToString());
+                Assert.Contains("관리자 권한이 필요하다.", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        private static FileSystemRights LocalServiceRights(string folder) =>
+            new DirectoryInfo(folder).GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                .Where(r => r.IdentityReference.Value == "S-1-5-19").Aggregate((FileSystemRights)0, (all, r) => all | r.FileSystemRights);
 
         [Fact]
         public void Service_options_are_parsed()

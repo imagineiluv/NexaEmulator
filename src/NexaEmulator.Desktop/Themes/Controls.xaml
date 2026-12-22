@@ -206,6 +206,50 @@
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
   </Style>
 
+  <!-- ───────── 접는 묶음 ───────── -->
+
+  <Style TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <StackPanel>
+            <ToggleButton x:Name="HeaderSite" HorizontalAlignment="Left" Cursor="Hand" Background="Transparent" Foreground="{TemplateBinding Foreground}"
+                          AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="6,5,10,5">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="Arrow" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontCaption}" Text="&#xE76C;" Width="18" />
+                      <ContentPresenter VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="Arrow" Property="Text" Value="&#xE70D;" />
+                    </Trigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+              <TextBlock Text="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}" FontWeight="SemiBold" />
+            </ToggleButton>
+            <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ───────── 글 상자 ───────── -->
 
   <Style TargetType="TextBox">
@@ -613,6 +657,8 @@
               </Grid.ColumnDefinitions>
               <ContentPresenter ContentSource="Icon" Width="16" Margin="0,0,10,0" VerticalAlignment="Center"
                                 TextElement.Foreground="{TemplateBinding Foreground}" />
+              <TextBlock x:Name="Check" Text="&#xE73E;" Style="{StaticResource Nx.Icon}" Foreground="{DynamicResource Nx.Accent}" Width="16" Margin="0,0,10,0"
+                         VerticalAlignment="Center" Visibility="Collapsed" />
               <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
                                 TextElement.Foreground="{TemplateBinding Foreground}" />
               <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="24,0,0,0" VerticalAlignment="Center"
@@ -623,6 +669,9 @@
             <Trigger Property="IsHighlighted" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.Hover}" />
             </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.45" />
             </Trigger>
@@ -632,9 +681,24 @@
     </Setter>
   </Style>
 
+  <Style x:Key="Nx.MenuSeparator" TargetType="Separator">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Separator">
+          <Border Height="1" Margin="6,4" Background="{DynamicResource Nx.Border}" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 항목 스타일을 ItemContainerStyle로 주면 구분선(Separator)에도 MenuItem 스타일을 씌우려다 메뉴를 열 때 예외가 난다. -->
   <Style x:Key="Nx.ContextMenu" TargetType="ContextMenu">
+    <Style.Resources>
+      <Style TargetType="MenuItem" BasedOn="{StaticResource Nx.MenuItem}" />
+      <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator" BasedOn="{StaticResource Nx.MenuSeparator}" />
+    </Style.Resources>
     <Setter Property="HasDropShadow" Value="False" />
-    <Setter Property="ItemContainerStyle" Value="{StaticResource Nx.MenuItem}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
@@ -661,6 +725,30 @@
 
   <!-- ───────── 표 ───────── -->
 
+  <!-- 열 너비를 끄는 손잡이. 두 번 누르면 내용에 맞춘다. DataGrid가 PART_ 이름으로 찾는다. -->
+  <Style x:Key="Nx.GridHeaderGripper" TargetType="Thumb">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Cursor" Value="SizeWE" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Border Background="Transparent">
+            <Border x:Name="Line" Width="2" HorizontalAlignment="Center" Background="{DynamicResource Nx.Accent}" Visibility="Hidden" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="Nx.GridHeader" TargetType="DataGridColumnHeader">
     <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
     <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
@@ -669,10 +757,31 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="DataGridColumnHeader">
-          <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,0,1"
-                  Padding="12,9">
-            <ContentPresenter VerticalAlignment="Center" />
-          </Border>
+          <Grid>
+            <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,0,1"
+                    Padding="12,9">
+              <DockPanel LastChildFill="True">
+                <Path x:Name="SortArrow" DockPanel.Dock="Right" Data="M0,4 L4,0 L8,4 Z" Fill="{DynamicResource Nx.TextMuted}" Margin="4,0,0,0"
+                      VerticalAlignment="Center" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5" />
+                <ContentPresenter VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+            <Thumb x:Name="PART_LeftHeaderGripper" HorizontalAlignment="Left" Style="{StaticResource Nx.GridHeaderGripper}" />
+            <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right" Style="{StaticResource Nx.GridHeaderGripper}" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="SortDirection" Value="Ascending">
+              <Setter TargetName="SortArrow" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="SortDirection" Value="Descending">
+              <Setter TargetName="SortArrow" Property="Visibility" Value="Visible" />
+              <Setter TargetName="SortArrow" Property="RenderTransform">
+                <Setter.Value>
+                  <RotateTransform Angle="180" />
+                </Setter.Value>
+              </Setter>
+            </Trigger>
+          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -723,6 +832,7 @@
     <Setter Property="HeadersVisibility" Value="Column" />
     <Setter Property="RowHeight" Value="34" />
     <Setter Property="CanUserResizeRows" Value="False" />
+    <Setter Property="MinColumnWidth" Value="52" />
     <Setter Property="SelectionMode" Value="Single" />
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource Nx.GridHeader}" />
     <Setter Property="CellStyle" Value="{StaticResource Nx.GridCell}" />

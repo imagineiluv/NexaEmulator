@@ -5,10 +5,12 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Presentation;
+using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using Condition = NexaEmulator.Workflows.Condition;
 
@@ -17,32 +19,69 @@ namespace NexaEmulator.Desktop
     /// <summary>메인 창: 편집기 오른쪽 칸(트리거·노드·연결).</summary>
     public partial class MainWindow
     {
+        /// <summary>
+        /// 이름 고르기와 검사에 쓰는 태그 목록. 설정이 가리키는 MAP을 직접 읽어 장치를 띄우지 못했어도 쓸 수 있다.
+        /// 파일을 읽지 못하면 도는 장치의 목록을 쓴다.
+        /// </summary>
+        private TagCatalog? EditingCatalog =>
+            _device is null || _host is null ? null : _editorCatalog.Get(_host.Settings, _device.Settings) ?? _device.Device?.Catalog;
+
+        /// <summary>IOConfig가 있어 IOName으로도 블록을 가리킬 수 있는지. 없으면 화면에서 IOName을 말하지 않는다.</summary>
+        private bool UsesIoNames => EditingCatalog?.IoTags.Count > 0;
+
+        private readonly EditorCatalog _editorCatalog = new EditorCatalog();
+
+        // ── 칸 아래 경고
+
+        /// <summary>고른 노드와 트리거의 칸마다 없는 이름 같은 문제를 다시 보인다. 칸 하나를 고치면 다른 칸의 경고도 바뀔 수 있다(태그와 항목).</summary>
+        private void ShowFieldWarnings()
+        {
+            var problems = _editing != null && EditingCatalog is TagCatalog catalog ? _editing.FindTagProblems(catalog) : Array.Empty<TagProblem>();
+            FlowCanvas.SetWarnings(problems);
+            var nodeId = _shownNode?.Id;
+            var ofNode = nodeId is null ? new List<TagProblem>() : problems.Where(p => p.NodeId == nodeId).ToList();
+            foreach (var row in _properties)
+            {
+                row.NodeTag = _shownNode?.GetText("tag") ?? string.Empty;
+                row.Warnings = FieldWarning.For(ofNode, row.Info.Name, row.Value, _shownNode?.GetText("tag"));
+                row.Hint = row.Info.Kind == NodePropertyKind.Tag && EditingCatalog is TagCatalog tags ? NameTemplate.DescribeMatches(row.Value, tags) : string.Empty;
+            }
+
+            var ofTrigger = problems.Where(p => p.NodeId is null).ToList();
+            TriggerTagWarnings.ItemsSource = FieldWarning.For(ofTrigger, "tag", TriggerTagBox.Text);
+            TriggerTagHint.Text = EditingCatalog is TagCatalog names ? NameTemplate.DescribeMatches(TriggerTagBox.Text, names) : string.Empty;
+            TriggerTagHint.Visibility = TriggerTagHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            TriggerValueWarnings.ItemsSource = FieldWarning.For(ofTrigger, "value", TriggerValueBox.Text);
+            TriggerItemWarnings.ItemsSource = FieldWarning.For(ofTrigger, "item", TriggerItemBox.Text);
+            TriggerAlsoWarnings.ItemsSource = FieldWarning.For(ofTrigger, "also", TriggerAlsoBox.Text);
+        }
+
+        private void OnFixField(object sender, RoutedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.DataContext is FieldFix fix)) return;
+            if (_shownNode is NodeModel node && _properties.Any(r => r.Warnings.Any(w => w.Fixes.Contains(fix))))
+            {
+                foreach (var row in _properties)
+                    if (fix.Changes.TryGetValue(row.Info.Name, out var value)) node.SetText(row.Info, value);
+                MarkDirty();
+                ShowSelectedNode();
+                FlowCanvas.Redraw();
+                return;
+            }
+
+            if (fix.Property == "tag") TriggerTagBox.Text = fix.Value;
+            else if (fix.Property == "item") TriggerItemBox.Text = fix.Value;
+            else if (fix.Property == "also") TriggerAlsoBox.Text = fix.Value;
+            ApplyTrigger();
+        }
+
         // ── 트리거
-
-        private void FillTriggerTags()
-        {
-            var catalog = _device?.Device?.Catalog;
-            TriggerTagBox.ItemsSource = catalog is null
-                ? new List<string>()
-                : catalog.IoTags.Select(t => t.IoName).Concat(catalog.Blocks.Select(b => b.Name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        }
-
-        private void FillTriggerItems()
-        {
-            var block = _device?.Device?.Catalog.FindBlock(TriggerTagBox.Text);
-            var items = new List<string> { string.Empty };
-            if (block != null) items.AddRange(block.Items.Select(i => i.Name));
-            var text = TriggerItemBox.Text;
-            TriggerItemBox.ItemsSource = items;
-            TriggerItemBox.Text = text;
-        }
 
         private void ShowTrigger()
         {
             var trigger = _editing?.Trigger ?? new TriggerSpec();
             TriggerKindBox.SelectedItem = TriggerKindBox.Items.Cast<Choice<TriggerKind>>().First(c => c.Value == trigger.Kind);
             TriggerTagBox.Text = trigger.Tag ?? string.Empty;
-            FillTriggerItems();
             TriggerItemBox.Text = trigger.Item ?? string.Empty;
             TriggerOpBox.SelectedItem = TriggerOpBox.Items.Cast<Choice<string>>().FirstOrDefault(c => c.Value == Condition.Normalize(trigger.Op));
             TriggerValueBox.Text = trigger.Value ?? string.Empty;
@@ -51,7 +90,9 @@ namespace NexaEmulator.Desktop
             TriggerIntervalBox.Text = trigger.IntervalMs.ToString(CultureInfo.InvariantCulture);
             TriggerAnySourceBox.IsChecked = trigger.AnySource;
             TriggerQueueBox.IsChecked = trigger.QueueWhileRunning;
+            TriggerTagLabel.Text = UsesIoNames ? "태그(블록 또는 IOName)" : "태그(블록)";
             EnableTriggerFields(trigger.Kind);
+            ShowFieldWarnings();
         }
 
         private void EnableTriggerFields(TriggerKind kind)
@@ -67,6 +108,14 @@ namespace NexaEmulator.Desktop
             TriggerIntervalBox.IsEnabled = kind == TriggerKind.Interval;
             TriggerQueueBox.IsEnabled = write || kind == TriggerKind.Manual;
         }
+
+        /// <summary>태그 칸에서 항목 줄을 고르면 항목 칸도 채운다. 트리거에는 두 값이 한 번에 들어간다.</summary>
+        private void OnTriggerTagPicked(object sender, TagPickedEventArgs e) =>
+            TriggerItemBox.Text = ItemFor(e.Match, TriggerItemBox.Text);
+
+        /// <summary>태그를 고른 뒤 항목 칸에 둘 글: 고른 항목, 없으면 새 블록에도 있는 지금 항목, 아니면 빈 글.</summary>
+        private static string ItemFor(TagMatch match, string current) =>
+            match.Item != null ? match.Item.Name : match.Block.FindItem(current) != null ? current : string.Empty;
 
         private void OnTriggerChanged(object sender, RoutedEventArgs e)
         {
@@ -98,6 +147,7 @@ namespace NexaEmulator.Desktop
                 return;
             _editing.Trigger = trigger;
             MarkDirty();
+            ShowFieldWarnings();
             var problem = trigger.Problem();
             if (problem != null) Notify(NoticeLevel.Warning, "트리거: " + problem);
         }
@@ -147,12 +197,21 @@ namespace NexaEmulator.Desktop
                 {
                     foreach (var property in node.Type.Properties)
                     {
-                        var row = new PropertyRow(property, node.GetText(property.Name));
+                        var row = new PropertyRow(property, node.GetText(property.Name)) { NodeTag = node.GetText("tag") };
+                        row.CatalogSource = () => EditingCatalog;
+                        if (row.Info.Kind == NodePropertyKind.Tag && UsesIoNames) row.Note = " · IOName도 된다";
                         row.PropertyChanged += OnPropertyRowChanged;
                         _properties.Add(row);
                     }
+
+                    foreach (var row in _properties.Where(r => r.Info.TagProperty != null))
+                    {
+                        var tag = _properties.First(r => r.Info.Name == row.Info.TagProperty);
+                        row.BlockSource = () => tag.Value;
+                    }
                 }
 
+                ShowFieldWarnings();
                 ShowPorts();
                 EdgeHintText.Text = node is null
                     ? "캔버스에서 노드를 고르면 그 노드에서 나가는 연결을 만든다."
@@ -257,6 +316,17 @@ namespace NexaEmulator.Desktop
             MarkDirty();
         }
 
+        /// <summary>노드의 태그 칸에서 골랐다. 항목 줄이면 항목 칸을 채우고, 블록 줄이면(항목이 여럿이면) 항목 칸으로 넘어간다.</summary>
+        private void OnTagPicked(object sender, TagPickedEventArgs e)
+        {
+            if (!((sender as FrameworkElement)?.DataContext is PropertyRow row) || row.Info.Kind != NodePropertyKind.Tag) return;
+            var item = _properties.FirstOrDefault(r => r.Info.TagProperty == row.Info.Name);
+            if (item is null) return;
+            item.Value = ItemFor(e.Match, item.Value);
+            if (e.Match.Item is null && e.Match.Block.Items.Count > 1 && PropertyItems.ItemContainerGenerator.ContainerFromItem(item) is FrameworkElement container)
+                Dispatcher.BeginInvoke(new Action(() => container.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))));
+        }
+
         private void OnPropertyRowChanged(object? sender, PropertyChangedEventArgs e)
         {
             var node = _shownNode;
@@ -283,6 +353,7 @@ namespace NexaEmulator.Desktop
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 row.Reset(node.GetText(row.Info.Name));
+                ShowFieldWarnings();
                 FlowCanvas.Redraw();
             }));
         }

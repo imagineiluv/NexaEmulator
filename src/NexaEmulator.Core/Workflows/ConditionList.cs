@@ -32,6 +32,14 @@ namespace NexaEmulator.Workflows
 
         public string Target => Item is null ? Tag : Tag + "." + Item;
 
+        /// <summary>태그·항목 이름의 변수를 푼 조건.</summary>
+        internal TagCondition WithNames(TagCatalog catalog, IReadOnlyDictionary<string, string>? variables, ICollection<ResolvedName>? resolved = null)
+        {
+            if (ValueTemplate.IsVariable(Tag) || !NameTemplate.HasVariables(Target)) return this;
+            var (tag, item) = NameTemplate.Expand(Tag, Item, catalog, variables, resolved);
+            return new TagCondition(tag, item, Op, Value);
+        }
+
         /// <summary>값의 자리표시를 바꾼 조건.</summary>
         public TagCondition WithValue(string value) => new TagCondition(Tag, Item, Op, value);
 
@@ -109,6 +117,35 @@ namespace NexaEmulator.Workflows
             return result;
         }
 
+        private static readonly Regex Separators = new Regex(@"([;\r\n])", RegexOptions.CultureInvariant);
+
+        /// <summary>함께 볼 조건 글에서 태그 이름만 바꾼다(값의 자리표시까지). 읽지 못하는 조건은 그대로 둔다.</summary>
+        public static string Rewrite(string text, TagRename rename)
+        {
+            if (text is null) throw new ArgumentNullException(nameof(text));
+            if (rename is null) throw new ArgumentNullException(nameof(rename));
+            return string.Concat(Separators.Split(text).Select(part =>
+            {
+                var trimmed = part.Trim();
+                var match = WordPattern.Match(trimmed);
+                if (!match.Success) match = SymbolPattern.Match(trimmed);
+                if (!match.Success) return part;
+                var value = match.Groups["value"];
+                var changed = trimmed;
+                if (value.Success && value.Length > 0) changed = changed.Remove(value.Index, value.Length).Insert(value.Index, ValueTemplate.Rewrite(value.Value, rename));
+                var reference = match.Groups["ref"];
+                var dot = reference.Value.IndexOf('.');
+                var tag = dot < 0 ? reference.Value : reference.Value.Substring(0, dot);
+                if (tag.Length > 0 && !ValueTemplate.IsVariable(tag))
+                {
+                    var (newTag, newItem) = rename(tag, dot < 0 ? null : reference.Value.Substring(dot + 1));
+                    changed = changed.Remove(reference.Index, reference.Length).Insert(reference.Index, newItem is null ? newTag : newTag + "." + newItem);
+                }
+
+                return changed == trimmed ? part : part.Replace(trimmed, changed);
+            }));
+        }
+
         /// <summary>
         /// 조건들을 지금 값으로 본다. 결과와, 조건마다 "태그.항목 = 지금 값 (비교 값 → 참/거짓)"을 이은 글.
         /// 값의 자리표시는 미리 바꿔 둔다(<see cref="TagCondition.WithValue"/>).
@@ -135,9 +172,14 @@ namespace NexaEmulator.Workflows
         /// <summary>값의 자리표시를 장치의 지금 값으로 바꾼 조건들.</summary>
         public static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device) => Expand(conditions, device, null);
 
-        /// <summary>값의 자리표시를 장치의 지금 값과 실행 변수로 바꾼 조건들.</summary>
+        /// <summary>이름의 변수를 풀고, 값의 자리표시를 장치의 지금 값과 실행 변수로 바꾼 조건들.</summary>
         public static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device, IReadOnlyDictionary<string, string>? variables) =>
-            conditions.Select(c => ValueTemplate.HasBraces(c.Value) ? c.WithValue(ValueTemplate.Expand(c.Value, device, variables)) : c).ToList();
+            Expand(conditions, device, variables, null);
+
+        internal static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device, IReadOnlyDictionary<string, string>? variables,
+            ICollection<ResolvedName>? resolved) =>
+            conditions.Select(c => c.WithNames(device.Catalog, variables, resolved))
+                .Select(c => ValueTemplate.HasBraces(c.Value) ? c.WithValue(ValueTemplate.Expand(c.Value, device, variables, resolved)) : c).ToList();
 
         /// <summary>조건이 보는 블록(값이 바뀌면 다시 볼 곳). 없는 태그는 뺀다.</summary>
         public static IReadOnlyList<PlcBlock> Blocks(IEnumerable<TagCondition> conditions, TagCatalog catalog) =>
@@ -146,16 +188,20 @@ namespace NexaEmulator.Workflows
         /// <summary>
         /// 편집기 경고: 글을 읽을 수 없거나, 없는 태그·항목을 가리키거나, 값의 자리표시가 틀린 것.
         /// </summary>
-        public static IEnumerable<string> Check(string where, string? text, string? match, TagCatalog catalog)
+        public static IEnumerable<string> Check(string where, string? text, string? match, TagCatalog catalog) =>
+            Find(where, text, match, catalog).Select(p => p.ToString());
+
+        internal static IReadOnlyList<TagProblem> Find(string where, string? text, string? match, TagCatalog catalog)
         {
-            var problems = new List<string>();
+            var problems = new List<TagProblem>();
+            void Add(string message, MissingName? missing = null) => problems.Add(new TagProblem(where, message, missing));
             try
             {
                 NormalizeMatch(match);
             }
             catch (FormatException ex)
             {
-                problems.Add(where + ": " + ex.Message);
+                Add(ex.Message);
             }
 
             IReadOnlyList<TagCondition> conditions;
@@ -165,7 +211,7 @@ namespace NexaEmulator.Workflows
             }
             catch (FormatException ex)
             {
-                problems.Add(where + ": " + ex.Message);
+                Add(ex.Message);
                 return problems;
             }
 
@@ -174,19 +220,34 @@ namespace NexaEmulator.Workflows
                 if (ValueTemplate.IsVariable(condition.Tag))
                 {
                     var name = condition.Tag.Substring(1);
-                    if (!RunVariables.IsValidName(name)) problems.Add(where + ": " + condition + "의 변수 이름 '" + name + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
-                    else if (condition.Item != null) problems.Add(where + ": " + condition + ": 변수에는 항목이 없다.");
-                    problems.AddRange(ValueTemplate.Check(where + " " + condition.Target + " 값", condition.Value, catalog));
+                    if (!RunVariables.IsValidName(name)) Add(condition + "의 변수 이름 '" + name + "'이 틀렸다(글자·숫자·_, 숫자로 시작하지 않음).");
+                    else if (condition.Item != null) Add(condition + ": 변수에는 항목이 없다.");
+                    problems.AddRange(ValueTemplate.Find(where + " " + condition.Target + " 값", condition.Value, catalog));
+                    continue;
+                }
+
+                if (NameTemplate.HasVariables(condition.Target))
+                {
+                    var problem = NameTemplate.Problem(condition.Tag, condition.Item, catalog, needsOneItem: true);
+                    if (problem != null) Add(condition + ": " + problem.Value.Message);
+                    problems.AddRange(ValueTemplate.Find(where + " " + condition.Target + " 값", condition.Value, catalog));
                     continue;
                 }
 
                 var block = catalog.FindBlock(condition.Tag);
-                if (block is null) problems.Add(where + ": " + condition + "의 태그(블록) '" + condition.Tag + "'가 없다.");
+                if (block is null)
+                {
+                    var missing = catalog.MissingBlock(condition.Tag);
+                    Add(condition + "의 태그(블록) '" + condition.Tag + "'가 없다." + missing.Hint, missing);
+                }
                 else if (condition.Item != null && block.FindItem(condition.Item) is null)
-                    problems.Add(where + ": " + condition + "의 블록 " + block.Name + "에 항목 '" + condition.Item + "'가 없다.");
+                {
+                    var missing = catalog.MissingItem(block, condition.Tag, condition.Item);
+                    Add(condition + "의 블록 " + block.Name + "에 항목 '" + condition.Item + "'가 없다." + missing.Hint, missing);
+                }
                 else if (condition.Item is null && block.Items.Count != 1)
-                    problems.Add(where + ": " + condition + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 '" + condition.Tag + ".항목'처럼 적어야 한다.");
-                problems.AddRange(ValueTemplate.Check(where + " " + condition.Target + " 값", condition.Value, catalog));
+                    Add(condition + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 '" + condition.Tag + ".항목'처럼 적어야 한다.");
+                problems.AddRange(ValueTemplate.Find(where + " " + condition.Target + " 값", condition.Value, catalog));
             }
 
             return problems;

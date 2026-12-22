@@ -64,6 +64,9 @@ namespace NexaEmulator.Desktop
         private string? _settingsPath;
         private EmulatorHost? _host;
         private EmulatorLogFiles? _logFiles;
+
+        /// <summary>같은 설정 파일로 다른 창·콘솔·서비스가 돌지 않게 잡은 것. 장치를 닫을 때 놓는다.</summary>
+        private InstanceGuard? _guard;
         private DeviceRuntime? _device;
         private WorkflowModel? _editing;
         private string? _editingPath;
@@ -138,7 +141,10 @@ namespace NexaEmulator.Desktop
             FlowCanvas.NodeMoved += (s, e) => MarkDirty();
             FlowCanvas.ZoomChanged += (s, e) => ZoomText.Text = (FlowCanvas.Zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
             FlowCanvas.KeyDown += OnCanvasKeyDown;
-            TriggerTagBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => FillTriggerItems()));
+            TriggerTagBox.CatalogSource = () => EditingCatalog;
+            TriggerItemBox.CatalogSource = () => EditingCatalog;
+            TriggerAlsoBox.CatalogSource = () => EditingCatalog;
+            TriggerItemBox.BlockSource = () => TriggerTagBox.Text;
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
             PreviewKeyDown += OnWindowKeyDown;
             EmulatorLog.Logged += OnEmulatorLog;
@@ -221,6 +227,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
+                if (_host is null) ReleaseGuard(); // 아무것도 돌지 않으니 다른 쪽이 띄울 수 있게 한다.
                 Notify(NoticeLevel.Error, "장치를 띄우지 못했다", ex.Message);
             }
             finally
@@ -256,6 +263,15 @@ namespace NexaEmulator.Desktop
             catch (Exception ex)
             {
                 Notify(NoticeLevel.Error, "설정을 읽지 못했다: " + Path.GetFileName(settingsPath), ex.Message);
+                return;
+            }
+
+            // 둘이 돌면 포트가 겹치고 같은 기록 파일에 섞어 쓴다. 콘솔·서비스와 같은 표시를 잡는다.
+            _guard = InstanceGuard.TryAcquire(settingsPath, out var running);
+            if (_guard is null)
+            {
+                Notify(NoticeLevel.Error, "이미 돌고 있는 설정이라 띄우지 않았다: " + Path.GetFileName(settingsPath),
+                    running + " 다른 창·콘솔·서비스를 멈춘 뒤 다시 시작을 누른다.");
                 return;
             }
 
@@ -321,7 +337,8 @@ namespace NexaEmulator.Desktop
         {
             if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어를 켜지 못했다", host.RemoteError);
             if (!(host.Remote is RemoteControlServer remote)) return;
-            Notify(NoticeLevel.Info, "원격 제어 " + remote.BaseUrl + " (127.0.0.1만, 인증 없음)");
+            Notify(NoticeLevel.Info, remote.Description);
+            _logFiles?.Watch(remote);
             remote.Acted += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_host != host) return;
@@ -337,6 +354,12 @@ namespace NexaEmulator.Desktop
                 if (_devices.FirstOrDefault(r => r.Runtime == runtime) is DeviceRow row) row.Refresh();
                 UpdateStatusBar();
             }));
+        }
+
+        private void ReleaseGuard()
+        {
+            _guard?.Dispose();
+            _guard = null;
         }
 
         private async Task StopAsync()
@@ -361,6 +384,7 @@ namespace NexaEmulator.Desktop
                 var logFiles = _logFiles;
                 _logFiles = null;
                 if (logFiles != null) await Task.Run(logFiles.Dispose);
+                ReleaseGuard();
             }
         }
 
