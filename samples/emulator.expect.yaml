@@ -11,6 +11,13 @@
 # 조건은 워크플로우의 "함께 볼 조건"과 같다: "태그.항목 = 값"을 ;로 나눠 여럿, match: any면 하나라도.
 # when·then 기대가 모두 정해지면 일찍 끝나고, 아니면 timeout(기본 60s)에 끝난다.
 # run에 워크플로우(id나 이름)를 적으면 띄운 뒤 delay만큼 기다렸다가 실행한다.
+#
+# client: 클라이언트처럼 MC 3E 프레임으로 장치에 쓰고 기다리는 단계를 차례로 한다.
+#   write : "태그.항목 = 값"을 ;로 나눠 여럿. 블록마다 일괄 쓰기 하나를 보낸다. 클라이언트 쓰기이므로
+#           source: client 쓰기 트리거(여기서는 lot-start-reply 워크플로우)가 걸린다.
+#   wait  : 조건이 within(기본 3s) 안에 참이 될 때까지 기다린다. 아니면 실패하고 남은 단계는 하지 않는다.
+#   delay : 이 단계 전에 쉬는 시간. write·wait 없이 delay만 적으면 쉬기만 한다.
+# 결과에는 "클라이언트 단계" 하나로 나온다. client 단계가 있으면 단계가 끝나고 when·then 기대가 모두 정해질 때 끝난다.
 name: EQ01 샘플 연기 시험
 timeout: 30s
 expectations:
@@ -22,10 +29,21 @@ expectations:
     then: EQ_STATUS.ALIVE = 0
     within: 2s
     count: 2
-  - name: LOT 시작 요청에 3초 안에 응답
+  - name: LOT 시작 요청에 3초 안에 승인 응답
     when: LOT_START_REQ.REQ = 1
-    then: LOT_START_REPLY.REPLY = 1
+    then: LOT_START_REPLY.REPLY = 1; LOT_START_REPLY.RESULT = 1
     within: 3s
-    count: 0                 # 클라이언트가 요청하지 않으면 보지 않는다
+  - name: 요청을 내리면 응답도 내린다   # 시작할 때 이미 0인 것은 세지 않는다. 클라이언트가 1→0으로 내릴 때 본다
+    when: LOT_START_REQ.REQ = 0
+    then: LOT_START_REPLY.REPLY = 0; LOT_START_REPLY.RESULT = 0
+    within: 3s
   - name: 바쁨 비트를 켜지 않는다
     never: EQ_SIGNAL.BUSY = 1
+client:
+  - write: LOT_START_REQ.LOT_ID = LOT-0001; LOT_START_REQ.QTY = 25; LOT_START_REQ.REQ = 1
+    delay: 1s                # 시작 워크플로우가 초기값을 쓴 뒤에 요청한다
+  - wait: LOT_START_REPLY.REPLY = 1
+    within: 3s
+  - write: LOT_START_REQ.REQ = 0
+  - wait: LOT_START_REPLY.REPLY = 0
+    within: 3s

@@ -1,0 +1,428 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace NexaEmulator.Workflows
+{
+    /// <summary>
+    /// 손으로(또는 에이전트가) 적은 축약형 워크플로우를 NexaFramework.Workflow가 읽는 모양으로 채운다.
+    /// <list type="bullet">
+    /// <item>보통 모양에서 빼도 되는 것: <c>version</c>(2.0), <c>metadata</c>·<c>metadata.id</c>(파일 이름), <c>graph.edges</c>(없음),
+    /// 노드의 <c>joinPolicy</c>(all)·<c>properties</c>(빈 것)·<c>ports</c>(노드 형식의 포트), 연결의 <c>id</c>(e1, e2, …),
+    /// <c>from.portId</c>(나가는 포트가 하나뿐인 노드면 그것), <c>to.portId</c>(in), 기본값이 있는 속성(비교 eq, 제한 시간 5000).</item>
+    /// <item>정수 속성은 "3000"처럼 글로, 비교는 "&gt;="처럼 적어도 된다.</item>
+    /// <item>노드에 <c>label</c>을 적으면 화면에 보일 이름(editor)으로 옮긴다. <c>typeId</c> 대신 <c>type</c>도 받는다.</item>
+    /// <item>연결은 글로도 적는다: <c>"check.true -> ok"</c>, <c>"a -> b -> c"</c>. <c>from</c>·<c>to</c>도 <c>"check.true"</c>처럼 글로 적는다.</item>
+    /// <item>맨 위에 <c>id</c>, <c>name</c>, <c>description</c>, <c>trigger</c>, <c>nodes</c>, <c>edges</c>를 바로 적는 납작한 모양도 받는다.</item>
+    /// </list>
+    /// 채울 것이 없으면 받은 바이트를 그대로 돌려준다. 위치가 없으면 읽은 뒤 자동 배치한다(<see cref="WorkflowModel.FromDefinition"/>).
+    /// 화면에서 저장하면 보통 모양으로 다시 적힌다.
+    /// </summary>
+    internal static class CompactWorkflow
+    {
+        internal const string Arrow = "->";
+
+        private static readonly string[] FlatKeys = { "version", "id", "name", "description", "trigger", "nodes", "edges" };
+
+        /// <summary>
+        /// 축약형이면 채운 JSON을, 아니면 <paramref name="content"/>를 그대로 돌려준다. JSON이 아니면 그대로 돌려준다(코덱이 이유를 알린다).
+        /// 채우다가 틀린 곳을 찾으면 <paramref name="source"/>와 이유를 적은 <see cref="InvalidDataException"/>.
+        /// </summary>
+        public static byte[] Expand(byte[] content, string source)
+        {
+            if (content is null) throw new ArgumentNullException(nameof(content));
+            JsonNode? parsed;
+            try
+            {
+                parsed = JsonNode.Parse(WithoutBom(content));
+            }
+            catch (JsonException)
+            {
+                return content;
+            }
+
+            if (!(parsed is JsonObject root)) return content;
+
+            var errors = new List<string>();
+            var changed = false;
+            if (!root.ContainsKey("graph") && root.ContainsKey("nodes"))
+            {
+                root = FromFlat(root, source, errors);
+                changed = true;
+            }
+
+            if (!root.ContainsKey("version"))
+            {
+                root["version"] = "2.0";
+                changed = true;
+            }
+
+            var id = Path.GetFileNameWithoutExtension(source);
+            if (!root.ContainsKey("metadata"))
+            {
+                root["metadata"] = new JsonObject { ["id"] = id };
+                changed = true;
+            }
+            else if (root["metadata"] is JsonObject metadata && !metadata.ContainsKey("id"))
+            {
+                metadata["id"] = id;
+                changed = true;
+            }
+
+            if (root["graph"] is JsonObject graph)
+                changed |= FillGraph(root, graph, errors);
+
+            if (errors.Count > 0) throw new InvalidDataException(source + "을 읽지 못했다: " + string.Join(" / ", errors));
+            if (!changed) return content;
+
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream)) root.WriteTo(writer);
+            return stream.ToArray();
+        }
+
+        /// <summary>맨 위에 id·name·trigger·nodes·edges를 적은 모양을 version·metadata·graph 모양으로 옮긴다.</summary>
+        private static JsonObject FromFlat(JsonObject flat, string source, List<string> errors)
+        {
+            var unknown = flat.Select(p => p.Key).Where(k => !FlatKeys.Contains(k, StringComparer.Ordinal)).ToList();
+            if (unknown.Count > 0)
+                errors.Add("맨 위에 nodes를 적는 축약형에는 " + string.Join(", ", FlatKeys) + "만 적는다(모르는 키: " + string.Join(", ", unknown) + ").");
+
+            var metadata = new JsonObject { ["id"] = Clone(flat["id"]) ?? Path.GetFileNameWithoutExtension(source) };
+            if (flat.ContainsKey("name")) metadata["name"] = Clone(flat["name"]);
+            if (flat.ContainsKey("description")) metadata["description"] = Clone(flat["description"]);
+            if (flat.ContainsKey("trigger"))
+            {
+                if (flat["trigger"] is JsonObject trigger)
+                    metadata["extensions"] = new JsonObject { [TriggerSpec.ExtensionKey] = new JsonObject { ["trigger"] = trigger.DeepClone() } };
+                else
+                    errors.Add("trigger는 { \"on\": \"write\", \"tag\": …, \"value\": … } 같은 객체로 적는다.");
+            }
+
+            var graph = new JsonObject { ["nodes"] = Clone(flat["nodes"]), ["edges"] = Clone(flat["edges"]) ?? new JsonArray() };
+            return new JsonObject { ["version"] = Clone(flat["version"]) ?? "2.0", ["metadata"] = metadata, ["graph"] = graph };
+        }
+
+        private static bool FillGraph(JsonObject root, JsonObject graph, List<string> errors)
+        {
+            var changed = false;
+            if (!graph.ContainsKey("edges"))
+            {
+                graph["edges"] = new JsonArray();
+                changed = true;
+            }
+
+            // 노드 id → 나가는 포트(형식을 모르고 포트도 안 적었으면 null).
+            var outputs = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
+            var labels = new List<KeyValuePair<string, JsonNode?>>();
+            if (graph["nodes"] is JsonArray nodes)
+            {
+                var number = 0;
+                foreach (var node in nodes.OfType<JsonObject>())
+                {
+                    number++;
+                    changed |= FillNode(node, number, outputs, labels, errors);
+                }
+            }
+
+            if (graph["edges"] is JsonArray edges) changed |= FillEdges(graph, edges, outputs, errors);
+
+            if (labels.Count > 0)
+            {
+                if (!(root["editor"] is JsonObject editor))
+                {
+                    editor = new JsonObject { ["version"] = "1.0", ["nodes"] = new JsonObject(), ["edges"] = new JsonObject() };
+                    root["editor"] = editor;
+                }
+
+                if (!(editor["nodes"] is JsonObject editorNodes))
+                {
+                    editorNodes = new JsonObject();
+                    editor["nodes"] = editorNodes;
+                }
+
+                foreach (var label in labels)
+                {
+                    if (!(editorNodes[label.Key] is JsonObject entry))
+                    {
+                        entry = new JsonObject();
+                        editorNodes[label.Key] = entry;
+                    }
+
+                    entry["label"] = label.Value;
+                }
+
+                changed = true;
+            }
+
+            return changed;
+        }
+
+        private static bool FillNode(JsonObject node, int number, Dictionary<string, IReadOnlyList<string>?> outputs, List<KeyValuePair<string, JsonNode?>> labels, List<string> errors)
+        {
+            var changed = false;
+            var id = Text(node["id"]);
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                errors.Add(number + "번째 노드에 id가 없다.");
+                id = "#" + number;
+            }
+
+            if (!node.ContainsKey("typeId") && node.ContainsKey("type"))
+            {
+                node["typeId"] = Clone(node["type"]);
+                node.Remove("type");
+                changed = true;
+            }
+
+            var typeId = Text(node["typeId"]);
+            var type = EmulatorNodeTypes.Find(typeId);
+            if (!node.ContainsKey("joinPolicy"))
+            {
+                node["joinPolicy"] = "all";
+                changed = true;
+            }
+
+            if (!node.ContainsKey("properties"))
+            {
+                node["properties"] = new JsonObject();
+                changed = true;
+            }
+
+            if (type != null && node["properties"] is JsonObject properties)
+                changed |= FillProperties(type, properties, id!, errors);
+
+            if (!node.ContainsKey("ports"))
+            {
+                if (type is null)
+                {
+                    errors.Add("노드 '" + id + "'의 형식 " + (typeId is null ? "(typeId)이 없어" : "'" + typeId + "'를 몰라") + " 포트를 채우지 못했다. " +
+                               "있는 형식: " + string.Join(", ", EmulatorNodeTypes.All.Select(t => t.TypeId)) + ".");
+                }
+                else
+                {
+                    var ports = new JsonArray { new JsonObject { ["id"] = EmulatorNodeTypes.InputPort, ["direction"] = "input" } };
+                    foreach (var port in type.OutputPorts) ports.Add(new JsonObject { ["id"] = port, ["direction"] = "output" });
+                    node["ports"] = ports;
+                }
+
+                changed = true;
+            }
+
+            if (node.ContainsKey("label"))
+            {
+                labels.Add(new KeyValuePair<string, JsonNode?>(id!, Clone(node["label"])));
+                node.Remove("label");
+                changed = true;
+            }
+
+            outputs[id!] = type?.OutputPorts ?? DeclaredOutputs(node);
+            return changed;
+        }
+
+        /// <summary>
+        /// 화면에서 노드를 더할 때처럼 기본값이 있는 속성(비교 eq, 제한 시간 5000)을 채운다. 정수 속성을 "3000"처럼 글로 적었으면 수로,
+        /// 비교를 "&gt;="처럼 적었으면 ge로 바꾼다. 이미 맞게 적힌 값은 건드리지 않는다.
+        /// </summary>
+        private static bool FillProperties(NodeTypeInfo type, JsonObject properties, string id, List<string> errors)
+        {
+            var changed = false;
+            foreach (var property in type.Properties)
+            {
+                if (!properties.ContainsKey(property.Name))
+                {
+                    if (property.DefaultValue is null) continue;
+                    properties[property.Name] = property.Kind == NodePropertyKind.Integer && TryCount(property.DefaultValue, out var count)
+                        ? (JsonNode)count
+                        : property.DefaultValue;
+                    changed = true;
+                    continue;
+                }
+
+                var text = Text(properties[property.Name]);
+                if (text is null) continue;
+                if (property.Kind == NodePropertyKind.Integer && TryCount(text, out var number))
+                {
+                    properties[property.Name] = number;
+                    changed = true;
+                }
+                else if (property.Kind == NodePropertyKind.Operator && !Condition.Operators.Contains(text, StringComparer.Ordinal))
+                {
+                    try
+                    {
+                        properties[property.Name] = Condition.Normalize(text);
+                        changed = true;
+                    }
+                    catch (FormatException ex)
+                    {
+                        errors.Add("노드 '" + id + "'의 " + property.Name + ": " + ex.Message);
+                    }
+                }
+            }
+
+            return changed;
+        }
+
+        private static bool TryCount(string text, out long value) =>
+            long.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value) && value >= 0;
+
+        /// <summary>파일에 적힌 포트 중 나가는 것. 포트를 적지 않았으면 null.</summary>
+        private static IReadOnlyList<string>? DeclaredOutputs(JsonObject node) =>
+            node["ports"] is JsonArray ports
+                ? ports.OfType<JsonObject>().Where(p => Text(p["direction"]) == "output").Select(p => Text(p["id"])).Where(p => p != null).Select(p => p!).ToList()
+                : null;
+
+        private static bool FillEdges(JsonObject graph, JsonArray edges, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
+        {
+            var changed = false;
+            var result = new List<JsonObject>();
+            var number = 0;
+            foreach (var edge in edges.ToList())
+            {
+                number++;
+                var where = number + "번째 연결";
+                if (edge is JsonValue value && value.TryGetValue<string>(out var text))
+                {
+                    result.AddRange(FromText(text, where, outputs, errors));
+                    changed = true;
+                    continue;
+                }
+
+                if (!(edge is JsonObject item))
+                {
+                    errors.Add(where + "은 \"a.out -> b\" 같은 글이나 { \"from\": …, \"to\": … } 객체로 적는다.");
+                    changed = true;
+                    continue;
+                }
+
+                changed |= FillEnd(item, "from", where, outputs, errors);
+                changed |= FillEnd(item, "to", where, outputs, errors);
+                result.Add(item);
+            }
+
+            var used = new HashSet<string>(result.Select(e => Text(e["id"])).Where(i => i != null).Select(i => i!), StringComparer.Ordinal);
+            var next = 1;
+            foreach (var edge in result.Where(e => !e.ContainsKey("id")))
+            {
+                while (used.Contains("e" + next)) next++;
+                edge["id"] = "e" + next;
+                used.Add("e" + next);
+                changed = true;
+            }
+
+            if (!changed) return false;
+            var array = new JsonArray();
+            foreach (var edge in result)
+            {
+                edges.Remove(edge);
+                array.Add(edge);
+            }
+
+            graph["edges"] = array;
+            return true;
+        }
+
+        /// <summary>연결 객체의 from·to 한쪽: 글이면 {nodeId, portId}로, portId가 없으면 채운다.</summary>
+        private static bool FillEnd(JsonObject edge, string side, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
+        {
+            var from = side == "from";
+            switch (edge[side])
+            {
+                case JsonValue value when value.TryGetValue<string>(out var text):
+                {
+                    var (node, port) = SplitEnd(text, outputs);
+                    edge[side] = End(node, from ? FromPort(node, port, where, outputs, errors) : ToPort(node, port, where, outputs, errors));
+                    return true;
+                }
+                case JsonObject end when !end.ContainsKey("portId"):
+                {
+                    var node = Text(end["nodeId"]) ?? string.Empty;
+                    end["portId"] = from ? FromPort(node, null, where, outputs, errors) : ToPort(node, null, where, outputs, errors);
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>"a -> b.in", "a.true -> b -> c": 이어진 두 노드마다 연결 하나. 가운데 노드의 ".포트"는 거기서 나가는 포트다.</summary>
+        private static IEnumerable<JsonObject> FromText(string text, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
+        {
+            var parts = text.Split(new[] { Arrow }, StringSplitOptions.None).Select(p => p.Trim()).ToList();
+            where += " '" + text + "'";
+            if (parts.Count < 2 || parts.Any(p => p.Length == 0))
+            {
+                errors.Add(where + ": \"보내는노드.포트 -> 받는노드\"처럼 적는다(예: check.true -> ok).");
+                yield break;
+            }
+
+            var ends = parts.Select(p => SplitEnd(p, outputs)).ToList();
+            for (var i = 0; i + 1 < ends.Count; i++)
+            {
+                var (fromNode, fromPort) = ends[i];
+                var (toNode, toPort) = ends[i + 1];
+                // 가운데 노드의 포트는 다음 연결의 보내는 포트이므로 받는 쪽에서는 보지 않는다.
+                var last = i + 1 == ends.Count - 1;
+                yield return new JsonObject
+                {
+                    ["from"] = End(fromNode, FromPort(fromNode, fromPort, where, outputs, errors)),
+                    ["to"] = End(toNode, ToPort(toNode, last ? toPort : null, where, outputs, errors)),
+                };
+            }
+        }
+
+        /// <summary>"노드" 또는 "노드.포트". 글 전체가 노드 id면 점이 있어도 노드다.</summary>
+        private static (string Node, string? Port) SplitEnd(string text, Dictionary<string, IReadOnlyList<string>?> outputs)
+        {
+            text = text.Trim();
+            if (outputs.ContainsKey(text)) return (text, null);
+            var dot = text.LastIndexOf('.');
+            if (dot > 0 && dot < text.Length - 1 && outputs.ContainsKey(text.Substring(0, dot)))
+                return (text.Substring(0, dot), text.Substring(dot + 1).Trim());
+            return (text, null);
+        }
+
+        private static string FromPort(string node, string? port, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
+        {
+            if (!outputs.TryGetValue(node, out var ports))
+            {
+                errors.Add(where + ": 노드 '" + node + "'가 없다.");
+                return port ?? "out";
+            }
+
+            if (port != null)
+            {
+                if (ports != null && !ports.Contains(port, StringComparer.Ordinal))
+                    errors.Add(where + ": 노드 '" + node + "'에 나가는 포트 '" + port + "'가 없다(있는 포트: " + string.Join(", ", ports) + ").");
+                return port;
+            }
+
+            if (ports != null && ports.Count == 1) return ports[0];
+            errors.Add(where + ": 노드 '" + node + "'는 나가는 포트가 " + (ports is null ? "무엇인지 몰라" : string.Join(", ", ports) + "라") +
+                       " '" + node + "." + (ports?.FirstOrDefault() ?? "포트") + "'처럼 포트를 적는다.");
+            return "out";
+        }
+
+        private static string ToPort(string node, string? port, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
+        {
+            if (!outputs.ContainsKey(node)) errors.Add(where + ": 노드 '" + node + "'가 없다.");
+            if (port != null && port != EmulatorNodeTypes.InputPort)
+                errors.Add(where + ": 받는 쪽 포트는 " + EmulatorNodeTypes.InputPort + " 하나다('" + node + "." + port + "').");
+            return EmulatorNodeTypes.InputPort;
+        }
+
+        private static JsonObject End(string node, string port) => new JsonObject { ["nodeId"] = node, ["portId"] = port };
+
+        private static JsonNode? Clone(JsonNode? node) => node?.DeepClone();
+
+        private static string? Text(JsonNode? node) =>
+            node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+        private static ReadOnlySpan<byte> WithoutBom(byte[] content) =>
+            content.Length >= 3 && content[0] == 0xEF && content[1] == 0xBB && content[2] == 0xBF
+                ? new ReadOnlySpan<byte>(content, 3, content.Length - 3)
+                : content;
+    }
+}

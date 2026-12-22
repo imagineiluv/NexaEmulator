@@ -26,7 +26,14 @@ namespace NexaEmulator.Testing
     ///     within: 3s
     ///   - name: 거절하지 않는다
     ///     never: EQ01_LOT_START_REPLY.RESULT = 2
+    /// client:                               # 클라이언트처럼 MC 프레임으로 쓰고 기다리는 단계(선택, 차례로)
+    ///   - write: EQ01_LOT_START_REQ.QTY = 25; EQ01_LOT_START_REQ.REQ = 1
+    ///     delay: 1s                         # 이만큼 기다렸다가 쓴다
+    ///   - wait: EQ01_LOT_START_REPLY.REPLY = 1
+    ///     within: 3s
+    ///   - write: EQ01_LOT_START_REQ.REQ = 0
     /// </code>
+    /// expectations와 client 중 하나는 있어야 한다.
     /// </summary>
     public sealed class ExpectationFile
     {
@@ -48,6 +55,12 @@ namespace NexaEmulator.Testing
         public List<ExpectationRun> Run { get; set; } = new List<ExpectationRun>();
 
         public List<Expectation> Expectations { get; set; } = new List<Expectation>();
+
+        /// <summary>
+        /// 클라이언트처럼 차례로 할 단계: MC 3E 프레임으로 쓰기(<c>source: client</c> 트리거가 걸린다), 조건 기다리기, 쉬기.
+        /// 한 단계가 실패하면 남은 단계는 하지 않는다. 결과에는 "클라이언트 단계" 하나로 나온다.
+        /// </summary>
+        public List<ClientStep> Client { get; set; } = new List<ClientStep>();
 
         /// <summary>읽은 파일 경로(없으면 null).</summary>
         [YamlIgnore]
@@ -85,6 +98,7 @@ namespace NexaEmulator.Testing
             file ??= new ExpectationFile();
             file.Run ??= new List<ExpectationRun>();
             file.Expectations ??= new List<Expectation>();
+            file.Client ??= new List<ClientStep>();
             try
             {
                 file.Validate();
@@ -101,10 +115,12 @@ namespace NexaEmulator.Testing
         public void Validate()
         {
             _ = TimeoutValue;
-            if (Expectations.Count == 0) throw new FormatException("expectations에 기대가 하나도 없다.");
+            if (Expectations.Count == 0 && Client.Count == 0) throw new FormatException("expectations에 기대가 하나도 없다(client 단계만 적어도 된다).");
             if (Expectations.Any(e => e is null)) throw new FormatException("expectations에 빈 항목(- 만 있는 줄)이 있다.");
             if (Run.Any(r => r is null)) throw new FormatException("run에 빈 항목(- 만 있는 줄)이 있다.");
+            if (Client.Any(c => c is null)) throw new FormatException("client에 빈 항목(- 만 있는 줄)이 있다.");
             for (var i = 0; i < Expectations.Count; i++) Expectations[i].Validate(i + 1);
+            for (var i = 0; i < Client.Count; i++) Client[i].Validate(i + 1);
             foreach (var run in Run)
             {
                 if (string.IsNullOrWhiteSpace(run.Workflow)) throw new FormatException("run의 workflow가 비어 있다.");
@@ -132,6 +148,69 @@ namespace NexaEmulator.Testing
         public TimeSpan DelayValue => DurationText.Parse(Delay, TimeSpan.Zero, "run.delay");
     }
 
+    /// <summary>클라이언트 단계 하나: <see cref="Write"/>, <see cref="Wait"/>, 또는 <see cref="Delay"/>만(쉬기).</summary>
+    public sealed class ClientStep
+    {
+        /// <summary>장치 이름. 장치가 하나면 생략한다.</summary>
+        public string? Device { get; set; }
+
+        /// <summary>
+        /// 클라이언트로 쓸 값. "태그.항목 = 값"을 ;나 줄바꿈으로 나눠 여럿 적는다(워크플로우 쓰기 목록과 같다). 블록마다 일괄 쓰기 하나를 보낸다.
+        /// 값의 자리표시 {태그.항목}은 쓸 때의 값으로 바꾼다.
+        /// </summary>
+        public string? Write { get; set; }
+
+        /// <summary>참이 될 때까지 기다릴 조건(when·then과 같은 글). 값의 자리표시는 이 단계를 시작할 때의 값으로 바꾼다.</summary>
+        public string? Wait { get; set; }
+
+        /// <summary>wait 조건이 여럿일 때 all(모두, 기본) 또는 any(하나라도).</summary>
+        public string? Match { get; set; }
+
+        /// <summary>wait를 기다리는 시간(예: 3s). 기본 3초. 지나면 실패하고 남은 단계는 하지 않는다.</summary>
+        public string? Within { get; set; }
+
+        /// <summary>이 단계를 하기 전에 기다리는 시간(예: 500ms, 1s). write·wait 없이 적으면 쉬기만 한다.</summary>
+        public string? Delay { get; set; }
+
+        [YamlIgnore]
+        public TimeSpan WithinValue => DurationText.Parse(Within, ExpectationFile.DefaultWithin, "within");
+
+        [YamlIgnore]
+        public TimeSpan DelayValue => DurationText.Parse(Delay, TimeSpan.Zero, "delay");
+
+        [YamlIgnore]
+        public string DisplayName => !string.IsNullOrWhiteSpace(Write) ? "write " + OneLine(Write!)
+            : !string.IsNullOrWhiteSpace(Wait) ? "wait " + OneLine(Wait!)
+            : "delay " + DurationText.Format(DelayValue);
+
+        internal void Validate(int number)
+        {
+            var where = number + "번째 client 단계";
+            var hasWrite = !string.IsNullOrWhiteSpace(Write);
+            var hasWait = !string.IsNullOrWhiteSpace(Wait);
+            if (hasWrite && hasWait) throw new FormatException(where + ": write와 wait는 한 단계에 하나만 적는다(단계를 둘로 나눈다).");
+            if (!hasWrite && !hasWait && string.IsNullOrWhiteSpace(Delay))
+                throw new FormatException(where + ": write(쓸 값), wait(기다릴 조건), delay(쉬기) 중 하나를 적는다.");
+            if (!hasWait && (!string.IsNullOrWhiteSpace(Within) || !string.IsNullOrWhiteSpace(Match)))
+                throw new FormatException(where + ": within·match는 wait와 함께 쓴다.");
+            try
+            {
+                _ = WithinValue;
+                _ = DelayValue;
+                ConditionList.NormalizeMatch(Match);
+                ConditionList.Parse(Wait);
+                WriteList.Parse(Write, null);
+            }
+            catch (FormatException ex)
+            {
+                throw new FormatException(where + ": " + ex.Message, ex);
+            }
+        }
+
+        private static string OneLine(string text) =>
+            string.Join("; ", text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0));
+    }
+
     public enum ExpectationKind
     {
         /// <summary>when이 참이 될 때마다 within 안에 then이 참이 된다.</summary>
@@ -142,6 +221,9 @@ namespace NexaEmulator.Testing
 
         /// <summary>끝날 때까지 never가 한 번도 참이 되지 않는다.</summary>
         Never,
+
+        /// <summary>client 단계를 모두 해냈다(쓰기가 받아지고 wait가 제때 참이 됐다).</summary>
+        Client,
     }
 
     /// <summary>기대 하나.</summary>

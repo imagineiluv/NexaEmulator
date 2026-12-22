@@ -541,7 +541,8 @@ namespace NexaEmulator.Runtime
 
             runner.Message += (device, text) => console.Write(device, null, text);
             var limit = options.Duration is TimeSpan d && d < file.TimeoutValue ? d : file.TimeoutValue;
-            console.Write(null, null, "기대 시험 " + file.DisplayName + ": 기대 " + file.Expectations.Count + "개, 길어도 " + DurationText.Format(limit) + " 본다(Ctrl+C로 멈춘다).");
+            console.Write(null, null, "기대 시험 " + file.DisplayName + ": 기대 " + file.Expectations.Count + "개" +
+                (file.Client.Count > 0 ? ", 클라이언트 단계 " + file.Client.Count + "개" : string.Empty) + ", 길어도 " + DurationText.Format(limit) + " 본다(Ctrl+C로 멈춘다).");
             var report = await runner.RunAsync(options.Duration, stop).ConfigureAwait(false);
             foreach (var result in report.Results)
             {

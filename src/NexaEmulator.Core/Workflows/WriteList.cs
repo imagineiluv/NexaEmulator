@@ -31,6 +31,25 @@ namespace NexaEmulator.Workflows
         public override string ToString() => Target + " ← " + (Value.Length == 0 ? "(빈 값)" : Value);
     }
 
+    /// <summary>한 블록에 한 번에 쓸 항목 값들(<see cref="WriteList.Resolve"/>).</summary>
+    internal sealed class BlockWrite
+    {
+        public BlockWrite(PlcBlock block, string tag)
+        {
+            Block = block;
+            Tag = tag;
+        }
+
+        public PlcBlock Block { get; }
+
+        /// <summary>적은 이름(IOName일 수도 있다).</summary>
+        public string Tag { get; }
+
+        public List<KeyValuePair<PlcItem, string>> Values { get; } = new List<KeyValuePair<PlcItem, string>>();
+
+        public List<string> Texts { get; } = new List<string>();
+    }
+
     /// <summary>
     /// 한 노드에서 쓸 값 여러 개. 줄바꿈이나 <c>;</c>로 나눈 <c>태그.항목 = 값</c>이다. 노드의 태그를 적었으면 점 없는 이름은 그 블록의 항목이고,
     /// 적지 않았으면 항목이 하나뿐인 블록이다. 값에 <c>;</c>나 앞뒤 빈칸이 있으면 <c>"…"</c>로 감싼다(안의 따옴표는 두 번).
@@ -90,7 +109,18 @@ namespace NexaEmulator.Workflows
         /// </summary>
         internal static string Write(PlcDevice device, string? nodeTag, IReadOnlyList<WriteEntry> entries, IReadOnlyDictionary<string, string> variables, ICollection<ResolvedName>? resolved = null)
         {
-            var groups = new List<(PlcBlock Block, string Tag, List<KeyValuePair<PlcItem, string>> Values, List<string> Texts)>();
+            var groups = Resolve(device, nodeTag, entries, variables, resolved);
+            foreach (var group in groups) device.WriteItems(group.Block, group.Values);
+            return Describe(groups);
+        }
+
+        /// <summary>
+        /// 쓰기 전 단계: 이름과 자리표시를 풀고 값을 모두 보고 블록마다 묶는다(블록은 처음 나온 순서). 하나라도 틀리면 <see cref="FormatException"/> 등.
+        /// 에뮬레이터 쓰기(<see cref="Write"/>)와 클라이언트 쓰기(<see cref="Runtime.ClientWriter"/>)가 같이 쓴다.
+        /// </summary>
+        internal static IReadOnlyList<BlockWrite> Resolve(PlcDevice device, string? nodeTag, IReadOnlyList<WriteEntry> entries, IReadOnlyDictionary<string, string> variables, ICollection<ResolvedName>? resolved = null)
+        {
+            var groups = new List<BlockWrite>();
             foreach (var entry in entries)
             {
                 var (tag, item) = NameTemplate.Expand(entry.Tag ?? nodeTag ?? throw new FormatException("쓸 태그가 없다: " + entry), entry.Item, device.Catalog, variables, resolved);
@@ -98,9 +128,9 @@ namespace NexaEmulator.Workflows
                 var value = ValueTemplate.Expand(entry.Value, device, variables, resolved);
                 var pairs = item is null && block.Items.Count > 1 ? SplitBlock(block, value) : new[] { new KeyValuePair<PlcItem, string>(PlcDevice.RequireItem(block, item), value) };
                 var group = groups.FirstOrDefault(g => ReferenceEquals(g.Block, block));
-                if (group.Block is null)
+                if (group is null)
                 {
-                    group = (block, tag, new List<KeyValuePair<PlcItem, string>>(), new List<string>());
+                    group = new BlockWrite(block, tag);
                     groups.Add(group);
                 }
 
@@ -123,9 +153,11 @@ namespace NexaEmulator.Workflows
                 group.Texts.Add((group.Texts.Count == 0 ? tag : string.Empty) + (item is null ? string.Empty : "." + item) + " ← " + shown);
             }
 
-            foreach (var group in groups) device.WriteItems(group.Block, group.Values);
-            return string.Join("; ", groups.Select(g => string.Join(", ", g.Texts)));
+            return groups;
         }
+
+        /// <summary>쓴 것을 적은 글. 예: "REPLY_BLOCK.RESULT ← 1, .REPLY ← 1; STATUS.MODE ← 2".</summary>
+        internal static string Describe(IEnumerable<BlockWrite> groups) => string.Join("; ", groups.Select(g => string.Join(", ", g.Texts)));
 
         /// <summary>편집기 경고: 읽을 수 없는 글, 없는 태그·항목, 같은 항목 두 번, 틀린 자리표시.</summary>
         internal static IReadOnlyList<TagProblem> Find(string where, string? tag, string? item, string? value, string? writes, TagCatalog catalog)

@@ -245,10 +245,13 @@ namespace NexaEmulator.Workflows
 
         public static WorkflowModel Load(string path) => Parse(File.ReadAllBytes(path), Path.GetFileName(path));
 
-        /// <summary>워크플로우 파일의 내용을 읽는다. 읽지 못하면 <paramref name="source"/>(파일 이름)와 이유를 적은 <see cref="InvalidDataException"/>.</summary>
+        /// <summary>
+        /// 워크플로우 파일의 내용을 읽는다. 축약형이면 먼저 채운다(<see cref="CompactWorkflow"/>).
+        /// 읽지 못하면 <paramref name="source"/>(파일 이름)와 이유를 적은 <see cref="InvalidDataException"/>.
+        /// </summary>
         internal static WorkflowModel Parse(byte[] content, string source)
         {
-            var read = new WorkflowDocumentCodec().Read(content);
+            var read = new WorkflowDocumentCodec().Read(CompactWorkflow.Expand(content, source));
             if (!read.IsSuccess || read.Definition is null)
                 throw new InvalidDataException(source + "을 읽지 못했다: " +
                                                string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)));

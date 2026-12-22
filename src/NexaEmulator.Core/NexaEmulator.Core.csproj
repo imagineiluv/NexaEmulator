@@ -79,6 +79,7 @@
     <Compile Include="Runtime\HeadlessRunner.cs" />
     <Compile Include="Runtime\HeadlessService.cs" />
     <Compile Include="Runtime\InstanceGuard.cs" />
+    <Compile Include="Runtime\ClientWriter.cs" />
     <Compile Include="Runtime\McClient.cs" />
     <Compile Include="Runtime\McRelay.cs" />
     <Compile Include="Runtime\PlcDevice.cs" />
@@ -99,6 +100,7 @@
     <Compile Include="Testing\McBench.cs" />
     <Compile Include="Workflows\ArgumentList.cs" />
     <Compile Include="Workflows\AssignmentLine.cs" />
+    <Compile Include="Workflows\CompactWorkflow.cs" />
     <Compile Include="Workflows\Condition.cs" />
     <Compile Include="Workflows\ConditionList.cs" />
     <Compile Include="Workflows\EdgeRoute.cs" />

@@ -1,0 +1,178 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using NexaEmulator.Tags;
+using NexaEmulator.Workflows;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    /// <summary>축약형 워크플로우: 빠진 것을 채우고, 납작한 모양과 글로 적은 연결을 받고, 틀린 곳은 이유를 적어 거절한다.</summary>
+    public class CompactWorkflowTests
+    {
+        /// <summary>samples\workflows\EQ01_PLC\lot-start-reply.workflow와 같은 워크플로우를 납작한 축약형으로 적은 것.</summary>
+        private const string FlatLotStartReply = @"{
+  ""id"": ""lot-start-reply"",
+  ""name"": ""LOT 시작 요청 응답"",
+  ""trigger"": { ""on"": ""write"", ""tag"": ""LOT_START_REQ"", ""item"": ""REQ"", ""value"": ""1"" },
+  ""nodes"": [
+    { ""id"": ""check1"", ""typeId"": ""plc.check"", ""label"": ""수량 확인"", ""properties"": { ""tag"": ""LOT_START_REQ"", ""item"": ""QTY"", ""op"": ""gt"", ""value"": ""0"" } },
+    { ""id"": ""ok"", ""typeId"": ""plc.write"", ""properties"": { ""tag"": ""LOT_START_REPLY"", ""item"": ""RESULT"", ""value"": ""1"" } },
+    { ""id"": ""ng"", ""type"": ""plc.write"", ""properties"": { ""tag"": ""LOT_START_REPLY"", ""item"": ""RESULT"", ""value"": ""2"" } },
+    { ""id"": ""reply_on"", ""typeId"": ""plc.write"", ""joinPolicy"": ""any"", ""properties"": { ""tag"": ""LOT_START_REPLY"", ""item"": ""REPLY"", ""value"": ""1"" } },
+    { ""id"": ""wait_req_off"", ""typeId"": ""plc.wait"", ""properties"": { ""tag"": ""LOT_START_REQ"", ""item"": ""REQ"", ""op"": ""eq"", ""value"": ""0"", ""timeoutMs"": 5000 } },
+    { ""id"": ""log_timeout"", ""typeId"": ""log"", ""properties"": { ""message"": ""클라이언트가 5초 안에 REQ를 내리지 않았다. 응답을 내린다."" } },
+    { ""id"": ""reply_off"", ""typeId"": ""plc.write"", ""joinPolicy"": ""any"", ""properties"": { ""tag"": ""LOT_START_REPLY"", ""value"": ""0,0"" } }
+  ],
+  ""edges"": [
+    ""check1.true -> ok -> reply_on"",
+    ""check1.false -> ng -> reply_on -> wait_req_off"",
+    ""wait_req_off.matched -> reply_off"",
+    { ""from"": ""wait_req_off.timeout"", ""to"": ""log_timeout"" },
+    { ""from"": { ""nodeId"": ""log_timeout"" }, ""to"": { ""nodeId"": ""reply_off"" } }
+  ]
+}";
+
+        private static TagCatalog SampleCatalog() => TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, "EQ01_PLC");
+
+        private static WorkflowModel Parse(string json, string source = "compact.workflow") => WorkflowModel.Parse(Encoding.UTF8.GetBytes(json), source);
+
+        private static string ErrorOf(string json) => Assert.Throws<InvalidDataException>(() => Parse(json)).Message;
+
+        [Fact]
+        public void Flat_compact_form_reads_as_the_same_workflow_as_the_full_sample()
+        {
+            var full = WorkflowModel.Load(TestSupport.Sample("workflows", "EQ01_PLC", "lot-start-reply.workflow"));
+            var compact = Parse(FlatLotStartReply);
+
+            Assert.Equal(full.Id, compact.Id);
+            Assert.Equal(full.Name, compact.Name);
+            Assert.Equal(full.Trigger.Describe(), compact.Trigger.Describe());
+            Assert.False(compact.Trigger.AnySource);
+            Assert.Equal(full.Nodes.Select(n => n.Id + ":" + n.TypeId + ":" + n.JoinPolicy + ":" + n.Summary()),
+                compact.Nodes.Select(n => n.Id + ":" + n.TypeId + ":" + n.JoinPolicy + ":" + n.Summary()));
+            Assert.Equal(full.Edges.Select(e => e.ToString()).OrderBy(e => e, StringComparer.Ordinal),
+                compact.Edges.Select(e => e.ToString()).OrderBy(e => e, StringComparer.Ordinal));
+            Assert.Equal(Enumerable.Range(1, 8).Select(i => "e" + i), compact.Edges.Select(e => e.Id).OrderBy(i => int.Parse(i.Substring(1))));
+            Assert.Equal("수량 확인", compact.Nodes[0].Label);
+            Assert.All(compact.Nodes, n => Assert.True(n.X > 0, n.Id + ": 위치가 없으면 자동 배치한다"));
+
+            var (compiled, errors) = compact.Compile();
+            Assert.True(compiled != null, string.Join(" / ", errors));
+            Assert.Empty(compact.CheckTags(SampleCatalog()));
+        }
+
+        [Fact]
+        public void Usual_form_may_leave_out_ports_join_policy_properties_edge_ids_and_port_ids()
+        {
+            var model = Parse(@"{
+  ""metadata"": { ""name"": ""빠진 것 채우기"" },
+  ""graph"": {
+    ""nodes"": [
+      { ""id"": ""wait"", ""typeId"": ""plc.wait"", ""properties"": { ""tag"": ""LOT_START_REQ"", ""item"": ""REQ"", ""value"": ""1"" } },
+      { ""id"": ""done"", ""typeId"": ""plc.check"", ""properties"": { ""tag"": ""LOT_START_REQ"", ""item"": ""QTY"", ""op"": "">="", ""value"": ""1"" } },
+      { ""id"": ""late"", ""typeId"": ""delay"", ""properties"": { ""ms"": ""200"" } }
+    ],
+    ""edges"": [
+      { ""id"": ""e1"", ""from"": { ""nodeId"": ""wait"", ""portId"": ""matched"" }, ""to"": { ""nodeId"": ""done"" } },
+      { ""from"": ""wait.timeout"", ""to"": ""late"" }
+    ]
+  }
+}", "waiting.workflow");
+
+            Assert.Equal("waiting", model.Id);
+            Assert.Equal("빠진 것 채우기", model.Name);
+            Assert.Equal(new[] { "wait.matched → done", "wait.timeout → late" }, model.Edges.Select(e => e.ToString()));
+            Assert.Equal(new[] { "e1", "e2" }, model.Edges.Select(e => e.Id));
+            Assert.Equal(new[] { "matched", "timeout" }, model.Nodes[0].OutputPorts);
+            Assert.Equal("eq", model.Nodes[0].GetText("op"));
+            Assert.Equal("5000", model.Nodes[0].GetText("timeoutMs"));
+            Assert.Equal("ge", model.Nodes[1].GetText("op"));
+            Assert.Equal(JsonValueKind.Number, model.Nodes[2].Properties["ms"].ValueKind);
+            var (compiled, errors) = model.Compile();
+            Assert.True(compiled != null, string.Join(" / ", errors));
+
+            var bare = Encoding.UTF8.GetString(CompactWorkflow.Expand(Encoding.UTF8.GetBytes(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""plc.write"" } ] }"), "bare.workflow"));
+            Assert.Contains("\"properties\":{}", bare);
+            Assert.Contains("\"id\":\"bare\"", bare);
+            Assert.Contains("\"edges\":[]", bare);
+            Assert.Contains("compact.workflow을 읽지 못했다: 노드 'w'의 op: 비교 연산자 '~'를 모른다",
+                ErrorOf(@"{ ""nodes"": [ { ""id"": ""w"", ""typeId"": ""plc.check"", ""properties"": { ""op"": ""~"" } } ] }"));
+        }
+
+        [Fact]
+        public void Full_files_pass_through_unchanged_and_saving_a_compact_file_writes_the_full_form()
+        {
+            var path = TestSupport.Sample("workflows", "EQ01_PLC", "lot-start-reply.workflow");
+            var bytes = File.ReadAllBytes(path);
+            Assert.Same(bytes, CompactWorkflow.Expand(bytes, "lot-start-reply.workflow"));
+            var withBom = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(bytes).ToArray();
+            Assert.Same(withBom, CompactWorkflow.Expand(withBom, "x.workflow"));
+            var notJson = Encoding.UTF8.GetBytes("{ not json");
+            Assert.Same(notJson, CompactWorkflow.Expand(notJson, "x.workflow"));
+
+            var bomCompact = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(FlatLotStartReply)).ToArray();
+            var model = WorkflowModel.Parse(bomCompact, "lot-start-reply.workflow");
+            var saved = Encoding.UTF8.GetString(model.ToBytes());
+            Assert.Contains("\"ports\"", saved);
+            Assert.Contains("\"joinPolicy\"", saved);
+            Assert.Contains("\"nexa.plcemu\"", saved);
+            Assert.Contains("수량 확인", saved);
+            Assert.Equal(model.Nodes.Select(n => n.Summary()), WorkflowModel.Parse(model.ToBytes(), "x.workflow").Nodes.Select(n => n.Summary()));
+        }
+
+        [Fact]
+        public void Chains_take_the_port_of_the_middle_node_for_the_next_edge()
+        {
+            var model = Parse(@"{ ""nodes"": [
+  { ""id"": ""start"", ""typeId"": ""log"", ""properties"": { ""message"": ""a"" } },
+  { ""id"": ""chk"", ""typeId"": ""var.check"", ""properties"": { ""name"": ""n"", ""op"": ""eq"", ""value"": ""1"" } },
+  { ""id"": ""yes.1"", ""typeId"": ""log"", ""properties"": { ""message"": ""b"" } }
+], ""edges"": [ ""start -> chk.true -> yes.1"" ] }");
+            Assert.Equal(new[] { "start.out → chk", "chk.true → yes.1" }, model.Edges.Select(e => e.ToString()));
+        }
+
+        [Fact]
+        public void Compact_file_in_a_workflow_folder_compiles_and_names_are_checked()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-emu-compact-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.WriteAllText(Path.Combine(folder, "lot.workflow"), FlatLotStartReply.Replace("\"item\": \"REPLY\"", "\"item\": \"REPLAY\""), new UTF8Encoding(false));
+                var entry = Assert.Single(WorkflowEngine.LoadFolder(folder, SampleCatalog()));
+                Assert.NotNull(entry.Compiled);
+                Assert.Empty(entry.Errors);
+                Assert.Contains(entry.Warnings, w => w.Contains("REPLAY"));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Theory]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""plc.wirte"" } ] }", "노드 'a'의 형식 'plc.wirte'를 몰라 포트를 채우지 못했다. 있는 형식: plc.write,")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""a"" } ] }", "노드 'a'의 형식 (typeId)이 없어")]
+        [InlineData(@"{ ""nodes"": [ { ""typeId"": ""log"" } ] }", "1번째 노드에 id가 없다.")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""c"", ""typeId"": ""plc.check"" }, { ""id"": ""d"", ""typeId"": ""log"" } ], ""edges"": [ ""c -> d"" ] }",
+            "1번째 연결 'c -> d': 노드 'c'는 나가는 포트가 true, false라 'c.true'처럼 포트를 적는다.")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""c"", ""typeId"": ""plc.check"" }, { ""id"": ""d"", ""typeId"": ""log"" } ], ""edges"": [ ""c.yes -> d"" ] }",
+            "노드 'c'에 나가는 포트 'yes'가 없다(있는 포트: true, false).")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""log"" } ], ""edges"": [ ""a -> zz"" ] }", "1번째 연결 'a -> zz': 노드 'zz'가 없다.")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""log"" } ], ""edges"": [ ""a"" ] }", "\"보내는노드.포트 -> 받는노드\"처럼 적는다")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""log"" }, { ""id"": ""b"", ""typeId"": ""log"" } ], ""edges"": [ ""a -> b.out"" ] }", "받는 쪽 포트는 in 하나다('b.out')")]
+        [InlineData(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""log"" } ], ""edges"": [ 1 ] }", "1번째 연결은 \"a.out -> b\" 같은 글이나")]
+        [InlineData(@"{ ""nodes"": [], ""graph"": {} }", "NFWF.SCHEMA")]
+        [InlineData(@"{ ""nodes"": [], ""trigger"": ""write"" }", "trigger는 { \"on\": \"write\"")]
+        [InlineData(@"{ ""nodes"": [], ""metadata"": {} }", "모르는 키: metadata")]
+        public void Mistakes_are_reported_with_where_and_how_to_fix(string json, string expected)
+        {
+            var message = ErrorOf(json);
+            Assert.StartsWith("compact.workflow을 읽지 못했다: ", message);
+            Assert.Contains(expected, message);
+        }
+    }
+}
