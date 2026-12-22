@@ -46,17 +46,8 @@ namespace NexaEmulator.Desktop.ViewModels
                 case "item":
                 case "fromItem":
                     return name;
-                case "also":
-                case "while":
-                    return ConditionList.Rewrite(value, Rename);
-                case "args":
-                    return ArgumentList.Rewrite(value, Rename);
-                case "reads":
-                    return ReadList.Rewrite(value, Rename);
-                case "writes":
-                    return WriteList.Rewrite(value, nodeTag, Rename);
                 default:
-                    return ValueTemplate.Rewrite(value, Rename);
+                    return TagRenamer.Text(property, value, nodeTag, Rename)!;
             }
         }
 

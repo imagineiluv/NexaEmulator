@@ -534,6 +534,17 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                   <Button Style="{StaticResource Nx.IconButton}" Content="&#xE710;" ToolTip="새 워크플로우" Click="OnNewWorkflow" />
                   <Button Style="{StaticResource Nx.IconButton}" Content="&#xE72C;" ToolTip="워크플로우 폴더를 다시 읽는다" Click="OnReloadWorkflows" />
+                  <Button x:Name="WorkflowToolsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE712;" ToolTip="여러 워크플로우 한꺼번에 고치기"
+                          Click="OnWorkflowTools">
+                    <Button.ContextMenu>
+                      <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                        <MenuItem x:Name="RenameIoNamesItem" Header="IOName을 블록 이름으로 바꾸기…" Click="OnRenameIoNames"
+                                  ToolTip="워크플로우와 기대 시험 파일의 IOName을 MAP의 블록 이름으로 바꾼다. 미리 본 뒤 바꾼다">
+                          <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8AC;" /></MenuItem.Icon>
+                        </MenuItem>
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                  </Button>
                 </StackPanel>
                 <TextBlock Text="워크플로우" Style="{StaticResource Nx.H2}" />
               </DockPanel>

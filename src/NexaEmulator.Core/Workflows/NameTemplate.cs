@@ -157,6 +157,20 @@ namespace NexaEmulator.Workflows
             return found.Where(f => kept.Contains(f.Block)).Select(f => (f.Block, f.Name, f.Values)).ToList();
         }
 
+        /// <summary>변수가 든 이름이 블록 이름에 맞는지(IOName은 보지 않는다).</summary>
+        internal static bool MatchesBlockName(string name, TagCatalog catalog)
+        {
+            try
+            {
+                var regex = ToRegex(name.Trim());
+                return catalog.Blocks.Any(b => regex.IsMatch(b.Name));
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>변수가 든 태그에 맞는 블록을 적은 글("맞는 블록 2개: …"). 변수가 없거나 맞는 것이 없으면 빈 글.</summary>
         public static string DescribeMatches(string? tag, TagCatalog catalog)
         {

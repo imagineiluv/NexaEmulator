@@ -243,23 +243,33 @@ namespace NexaEmulator.Workflows
 
         public NodeModel? FindNode(string id) => Nodes.FirstOrDefault(n => n.Id == id);
 
-        public static WorkflowModel Load(string path)
+        public static WorkflowModel Load(string path) => Parse(File.ReadAllBytes(path), Path.GetFileName(path));
+
+        /// <summary>워크플로우 파일의 내용을 읽는다. 읽지 못하면 <paramref name="source"/>(파일 이름)와 이유를 적은 <see cref="InvalidDataException"/>.</summary>
+        internal static WorkflowModel Parse(byte[] content, string source)
         {
-            var read = new WorkflowDocumentCodec().Read(File.ReadAllBytes(path));
+            var read = new WorkflowDocumentCodec().Read(content);
             if (!read.IsSuccess || read.Definition is null)
-                throw new InvalidDataException(Path.GetFileName(path) + "을 읽지 못했다: " +
+                throw new InvalidDataException(source + "을 읽지 못했다: " +
                                                string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)));
             return FromDefinition(read.Definition);
         }
 
         public void Save(string path)
         {
+            var content = ToBytes();
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            AtomicFile.WriteAllBytes(path, content);
+        }
+
+        /// <summary><see cref="Save"/>가 파일에 적는 내용.</summary>
+        internal byte[] ToBytes()
+        {
             var written = new WorkflowDocumentCodec().Write(ToDefinition());
             if (!written.IsSuccess)
                 throw new InvalidDataException("워크플로우를 파일로 바꾸지 못했다: " +
                                                string.Join(" / ", written.Diagnostics.Select(d => d.Code + " " + d.Message)));
-            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
             // 코덱 출력은 한 줄이고 한글을 \uXXXX로 적는다. git 비교와 사람이 읽기 쉽게 들여쓰고 한글을 그대로 둔다(내용은 같다).
             using var document = JsonDocument.Parse(written.Utf8Json);
@@ -269,7 +279,7 @@ namespace NexaEmulator.Workflows
                 document.WriteTo(writer);
             }
 
-            AtomicFile.WriteAllBytes(path, stream.ToArray());
+            return stream.ToArray();
         }
 
         public static WorkflowModel FromDefinition(WorkflowDefinition definition)

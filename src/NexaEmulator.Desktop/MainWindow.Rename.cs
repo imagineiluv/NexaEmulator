@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using NexaEmulator.Presentation;
+using NexaEmulator.Tags;
+using NexaEmulator.Workflows;
+
+namespace NexaEmulator.Desktop
+{
+    /// <summary>메인 창: 여러 워크플로우의 이름 한꺼번에 바꾸기.</summary>
+    public partial class MainWindow
+    {
+        private void OnWorkflowTools(object sender, RoutedEventArgs e)
+        {
+            RenameIoNamesItem.IsEnabled = UsesIoNames;
+            RenameIoNamesItem.InputGestureText = UsesIoNames ? string.Empty : "IOConfig 없음";
+            var menu = WorkflowToolsButton.ContextMenu;
+            menu.PlacementTarget = WorkflowToolsButton;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        private void OnRenameIoNames(object sender, RoutedEventArgs e)
+        {
+            if (!(EditingCatalog is TagCatalog catalog)) return;
+            RenameInFiles("IOName을 블록 이름으로 바꾸기",
+                "워크플로우와 기대 시험 파일에 적은 IOName을 MAP의 블록 이름으로 바꾼다. 조건·목록·값의 자리표시까지 바꾸고 뜻은 그대로다. 모두 바꾸면 설정에서 IOConfig를 빼도 된다.",
+                skipped => TagRenamer.ToBlockNames(catalog, skipped));
+        }
+
+        /// <summary>고른 장치의 워크플로우 모두와 설정 폴더의 기대 파일에서 이름을 바꾼다. 미리 보여 주고, 바꾸기를 눌러야 쓴다.</summary>
+        private void RenameInFiles(string heading, string help, Func<Action<string>, TagRename> rules)
+        {
+            var runtime = _device;
+            var engine = runtime?.Engine;
+            if (runtime is null || engine is null || _host is null)
+            {
+                Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 워크플로우의 이름을 바꾸지 못한다.");
+                return;
+            }
+
+            CommitPendingEdits();
+            var wasDirty = _dirty;
+            if (!ConfirmDiscard()) return;
+            if (wasDirty) ReopenEditing();
+
+            var onlyDevice = _host.Devices.Count == 1;
+            var plan = RenamePlan.Create(engine.Workflows.Select(w => w.FilePath).ToList(), ExpectationFiles(),
+                device => device is null ? onlyDevice : string.Equals(device, runtime.Name, StringComparison.OrdinalIgnoreCase), rules);
+            var backup = Path.Combine(Path.GetDirectoryName(LayoutFile)!, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + runtime.Name);
+            var window = new RenameWindow(heading, help, plan, backup, _layout) { Owner = this };
+            if (window.ShowDialog() != true)
+            {
+                SetStatus("이름 바꾸기를 취소했다. 아무것도 바꾸지 않았다.");
+                return;
+            }
+
+            var report = window.Plan.Apply(backup);
+            engine.Reload();
+            ReopenEditing();
+            var done = "파일 " + report.Written.Count + "개의 이름을 바꿨다";
+            var kept = report.Written.Count > 0 ? "바꾸기 전 파일: " + backup : string.Empty;
+            if (report.Problems.Count == 0) Notify(NoticeLevel.Success, done, kept);
+            else Notify(NoticeLevel.Warning, done + ", " + report.Problems.Count + "개는 바꾸지 못했다", string.Join(Environment.NewLine, report.Problems.Concat(new[] { kept })));
+        }
+
+        /// <summary>설정 파일과 같은 폴더의 기대 파일(*.expect.yaml).</summary>
+        private IReadOnlyList<string> ExpectationFiles()
+        {
+            var folder = _settingsPath is null ? null : Path.GetDirectoryName(Path.GetFullPath(_settingsPath));
+            if (folder is null || !Directory.Exists(folder)) return Array.Empty<string>();
+            return Directory.GetFiles(folder, "*.expect.yaml").Concat(Directory.GetFiles(folder, "*.expect.yml")).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>열어 둔 워크플로우를 파일 내용으로 다시 연다. 고르던 노드는 그대로 고른다.</summary>
+        private void ReopenEditing()
+        {
+            var path = _editingPath;
+            if (path is null) return;
+            var selected = FlowCanvas.SelectedNodeId;
+            try
+            {
+                ShowEditor(WorkflowModel.Load(path), path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                ShowEditor(null, null);
+                Notify(NoticeLevel.Error, "워크플로우를 열지 못했다: " + Path.GetFileName(path), ex.Message);
+                return;
+            }
+
+            if (selected is null || _editing?.FindNode(selected) is null) return;
+            FlowCanvas.Select(selected);
+            ShowSelectedNode();
+        }
+    }
+}

@@ -1,0 +1,70 @@
+<Window x:Class="NexaEmulator.Desktop.RenameWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
+        Title="이름 바꾸기" Height="620" Width="1000" MinWidth="720" MinHeight="420"
+        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
+        Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style x:Key="Cell" TargetType="TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
+    </Style>
+    <Style x:Key="MonoCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+      <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
+    </Style>
+    <Style x:Key="OldCell" TargetType="TextBlock" BasedOn="{StaticResource MonoCell}">
+      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+    </Style>
+  </Window.Resources>
+
+  <DockPanel>
+    <!-- ───────── 머리 ───────── -->
+    <StackPanel DockPanel.Dock="Top" Margin="20,16,20,12">
+      <TextBlock x:Name="HeadingText" FontSize="{StaticResource Nx.FontSubtitle}" FontWeight="SemiBold" />
+      <TextBlock x:Name="HelpText" Style="{StaticResource Nx.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
+      <TextBlock x:Name="SummaryText" Margin="0,8,0,0" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <!-- ───────── 아래 줄 ───────── -->
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
+            BorderThickness="0,1,0,0" Padding="20,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="CancelButton" Content="취소" IsCancel="True" MinWidth="72" />
+          <Button x:Name="ApplyButton" Style="{StaticResource Nx.PrimaryButton}" Margin="8,0,0,0" Click="OnApply">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE73E;" />
+              <TextBlock x:Name="ApplyText" Text="바꾸기" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+        <TextBlock x:Name="FooterText" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   desktop:TrimmedToolTip.IsEnabled="True" Margin="0,0,12,0" />
+      </DockPanel>
+    </Border>
+
+    <!-- ───────── 바꾸지 못한 것 ───────── -->
+    <Border DockPanel.Dock="Bottom" x:Name="NotesPanel" Style="{StaticResource Nx.Card}" Margin="20,0,20,16" Padding="12,8" Visibility="Collapsed">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" x:Name="NotesTitle" FontWeight="SemiBold" Foreground="{DynamicResource Nx.Warning}" Margin="0,0,0,4" />
+        <TextBox x:Name="NotesBox" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Nx.Text}" Padding="0"
+                 TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="바꾸지 못한 것" />
+      </DockPanel>
+    </Border>
+
+    <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True" Margin="20,0,20,16">
+      <DataGrid x:Name="RowsGrid" AutomationProperties.Name="바꿀 곳" AutoGenerateColumns="False" CanUserAddRows="False"
+                CanUserDeleteRows="False" IsReadOnly="True">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="파일" Binding="{Binding File}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
+          <DataGridTextColumn Header="자리" Binding="{Binding Change.Where}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
+          <DataGridTextColumn Header="지금" Binding="{Binding Change.Before}" Width="1.6*" MinWidth="120" ElementStyle="{StaticResource OldCell}" />
+          <DataGridTextColumn Header="바꾼 뒤" Binding="{Binding Change.After}" Width="1.6*" MinWidth="120" ElementStyle="{StaticResource MonoCell}" />
+        </DataGrid.Columns>
+      </DataGrid>
+    </Border>
+  </DockPanel>
+</Window>
