@@ -125,6 +125,7 @@ namespace NexaEmulator.Testing
             var deadline = _startedAt + timeout;
             var waitsForEnd = _trackers.All(t => t.Spec.Kind == ExpectationKind.Never);
             string ending;
+            var stopped = false;
             while (true)
             {
                 var now = DateTimeOffset.Now;
@@ -147,6 +148,7 @@ namespace NexaEmulator.Testing
                 if (stop.IsCancellationRequested)
                 {
                     ending = "중간에 멈췄다";
+                    stopped = true;
                     break;
                 }
 
@@ -167,7 +169,7 @@ namespace NexaEmulator.Testing
             lock (_gate)
             {
                 var results = _trackers.Select(t => t.Finish(endedAt)).ToList();
-                return new ExpectationReport(_file.DisplayName, _startedAt, endedAt, ending, results);
+                return new ExpectationReport(_file.DisplayName, _startedAt, endedAt, ending, results, stopped);
             }
         }
 
@@ -446,13 +448,14 @@ namespace NexaEmulator.Testing
     /// <summary>기대 파일 하나를 돌린 결과.</summary>
     public sealed class ExpectationReport
     {
-        public ExpectationReport(string name, DateTimeOffset startedAt, DateTimeOffset endedAt, string ending, IReadOnlyList<ExpectationResult> results)
+        public ExpectationReport(string name, DateTimeOffset startedAt, DateTimeOffset endedAt, string ending, IReadOnlyList<ExpectationResult> results, bool stopped = false)
         {
             Name = name;
             StartedAt = startedAt;
             EndedAt = endedAt;
             Ending = ending;
             Results = results;
+            Stopped = stopped;
         }
 
         public string Name { get; }
@@ -466,9 +469,12 @@ namespace NexaEmulator.Testing
 
         public IReadOnlyList<ExpectationResult> Results { get; }
 
+        /// <summary>끝까지 보기 전에 멈췄다(Ctrl+C). 그때까지 실패가 없어도 통과가 아니다.</summary>
+        public bool Stopped { get; }
+
         public int FailedCount => Results.Count(r => !r.Passed);
 
-        public bool Passed => FailedCount == 0;
+        public bool Passed => FailedCount == 0 && !Stopped;
 
         public string Summary => "기대 " + Results.Count + "개 중 " + (Results.Count - FailedCount) + "개 통과, " + FailedCount + "개 실패(" + Ending + ", " +
                                  (EndedAt - StartedAt).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초).";

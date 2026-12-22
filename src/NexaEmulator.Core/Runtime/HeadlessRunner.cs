@@ -39,6 +39,12 @@ namespace NexaEmulator.Runtime
 
         /// <summary>서비스 설치·제거(sc.exe)가 실패했다. 관리자 권한이 없을 때가 많다.</summary>
         public const int Service = 7;
+
+        /// <summary>기대 시험을 끝내기 전에 멈췄다(Ctrl+C, 창 닫기). 끝까지 보지 않았으므로 통과로 치지 않는다.</summary>
+        public const int Stopped = 8;
+
+        /// <summary>기대는 모두 통과했지만 결과 파일(<c>--report</c>)을 쓰지 못했다.</summary>
+        public const int ReportFailed = 9;
     }
 
     /// <summary>클라이언트로 붙을 곳(호스트:포트).</summary>
@@ -85,8 +91,8 @@ namespace NexaEmulator.Runtime
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
             "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다.\n" +
-            "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4.\n" +
-            "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML.\n" +
+            "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
+            "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML. 쓰지 못하면 종료 코드 9.\n" +
             "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
             "\n" +
             "  클라이언트로 붙는 일(설정 파일 없이):\n" +
@@ -113,7 +119,8 @@ namespace NexaEmulator.Runtime
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
             "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일·통신 기록 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다,\n" +
-            "            5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다, 6 같은 설정 파일로 이미 돌고 있다, 7 서비스 설치·제거 실패.";
+            "            5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다, 6 같은 설정 파일로 이미 돌고 있다, 7 서비스 설치·제거 실패,\n" +
+            "            8 기대 시험을 끝내기 전에 멈췄다, 9 기대 시험 결과 파일을 쓰지 못했다.";
 
         /// <summary>설정 파일 경로.</summary>
         public string SettingsPath { get; set; } = string.Empty;
@@ -535,6 +542,7 @@ namespace NexaEmulator.Runtime
             }
 
             console.Write(null, report.Passed ? null : "실패", report.Summary);
+            var reportFailed = false;
             if (options.ReportPath != null)
             {
                 var reportPath = Path.GetFullPath(options.ReportPath);
@@ -545,12 +553,16 @@ namespace NexaEmulator.Runtime
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
                 {
+                    reportFailed = true;
                     console.Write(null, "오류", "결과 파일을 쓰지 못했다(" + reportPath + "): " + ex.Message);
                 }
             }
 
             console.Write(null, null, "닫는 중…");
-            return !report.Passed ? HeadlessExitCode.ExpectationFailed : deviceFailed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
+            if (report.Stopped) return HeadlessExitCode.Stopped;
+            if (!report.Passed) return HeadlessExitCode.ExpectationFailed;
+            if (reportFailed) return HeadlessExitCode.ReportFailed;
+            return deviceFailed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
         }
 
         private static int Check(EmulatorSettings settings, string path, bool strict, Lines console)
