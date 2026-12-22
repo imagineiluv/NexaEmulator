@@ -92,12 +92,27 @@ namespace NexaEmulator.ConsoleHost
             SetConsoleCtrlHandler(Handler, true);
             try
             {
+                if (options.Mcp) return RunMcp(options.SettingsPath);
                 return HeadlessRunner.RunAsync(options, Console.Out, Stop.Token).GetAwaiter().GetResult();
             }
             finally
             {
                 Finished.Set();
             }
+        }
+
+        /// <summary>
+        /// stdin·stdout은 MCP 메시지(UTF-8, 한 줄에 하나)만 오간다. 콘솔 코드 페이지와 관계없이 UTF-8로 열고,
+        /// 다른 곳이 Console.Out에 쓰는 글은 stderr로 보낸다(프로토콜에 섞이면 클라이언트가 끊는다).
+        /// </summary>
+        private static int RunMcp(string settingsPath)
+        {
+            var utf8 = new UTF8Encoding(false);
+            var input = new StreamReader(Console.OpenStandardInput(), utf8, false);
+            var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { NewLine = "\n" };
+            var log = Console.Error;
+            Console.SetOut(log);
+            return NexaEmulator.Mcp.EmulatorMcpServer.RunAsync(settingsPath, input, output, log, Stop.Token).GetAwaiter().GetResult();
         }
 
         private static bool OnConsoleControl(int type)

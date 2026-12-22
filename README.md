@@ -185,6 +185,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 .\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
 .\NexaEmulator.Console.exe --replay logs\comm-20261219.log --target 127.0.0.1:5000   # 통신 기록 재생(아래)
 .\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --connections 4 --requests 2000    # 부하 시험(아래)
+.\NexaEmulator.Console.exe samples\emulator.yaml --mcp      # 에이전트가 부르는 MCP 서버(아래)
 ```
 
 - 장치마다 받는 주소·포트와 워크플로우 수, 쓴 초기값·메모리 상태를 먼저 적고, 그 뒤로 연결·끊김, 통신 이상, 끝난 실행(간격 트리거는 빼고), 워크플로우 실패·알림, 에뮬레이터 오류를 한 줄씩 적는다(`시각 [장치] 수준: 내용`).
@@ -304,6 +305,40 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   ```powershell
   Invoke-RestMethod "$api/tags/LOT_START_REQ?as=client" -Method Put -ContentType application/json -Body '{"values": {"QTY": 25, "REQ": 1}}'
   ```
+
+### 에이전트 도구(MCP, `--mcp`)
+
+NexaCoder나 Claude Code 같은 에이전트가 사양서를 보고 워크플로우·기대 파일을 쓸 때 부르는 도구를 내놓는다. 장치 목록, MAP 찾기, 노드 목록, 검사, 기대 시험, 띄운 장치의 읽기·쓰기가 있다. 콘솔 모드의 stdio MCP 서버(한 줄에 JSON-RPC 하나, UTF-8)라 따로 설치할 런타임이 없다. 입력이 닫히면 띄운 장치를 닫고 끝난다.
+
+```jsonc
+// NexaCoder: nexacoder.json. 붙는지는 nexacoder mcp로 본다(도구 이름 앞에 서버 이름이 붙는다: plc_emu_tags).
+"mcpServers": {
+  "plc": { "command": "C:/NexaEmulator/NexaEmulator.Console.exe", "args": ["C:/설비/emulator.yaml", "--mcp"] }
+}
+```
+
+```powershell
+claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulator.yaml --mcp   # Claude Code
+```
+
+| 도구 | 하는 일 |
+| --- | --- |
+| `emu_devices` | 장치, MAP·IOConfig, 워크플로우 폴더(새 파일을 둘 곳)와 워크플로우(id·이름·트리거·오류 수), 띄운 상태 |
+| `emu_tags` | MAP에서 블록·항목 찾기(이름 일부, 밑줄로 나눈 낱말의 앞 글자, 주소). 사양서의 신호를 MAP 이름으로 바꿀 때 쓴다 |
+| `emu_nodes` | 워크플로우(축약형)·기대 파일 쓰는 법, 일하는 순서, 노드 목록(포트·속성·기본값). 쓰기 전에 먼저 부른다 |
+| `emu_check` | `--check`와 같다(`strict`) |
+| `emu_expect` | `--expect`와 같다. 새로 띄워 기대 파일을 돌리고 결과와 진행 기록을 돌려준다. `verbose`면 받은 쓰기와 노드 진행까지 |
+| `emu_start`, `emu_stop` | 띄워 두기, 닫기 |
+| `emu_write` | 쓰기(`태그.항목 = 값; …`). 기본은 클라이언트처럼 MC 일괄 쓰기(`?as=client`와 같다), `as: emulator`면 에뮬레이터 쓰기 |
+| `emu_read`, `emu_run`, `emu_log` | 값 읽기, 워크플로우 실행(끝까지 기다려 결과와 그동안의 진행 기록), 진행 기록(`since`로 이어 읽는다) |
+| `emu_api` | 원격 제어 API를 그대로 부른다(통신 이상, 끊기, 받지 않기, 정지·재개, 스냅숏) |
+
+- 파일은 쓰지 않는다. 워크플로우와 기대 파일은 에이전트가 제 쓰기 도구로 쓴다(diff와 되돌리기가 남게). 작성 도구는 부를 때마다 설정과 워크플로우 폴더를 새로 읽으므로 쓰고 → `emu_check` → 고치고 → `emu_expect`를 되풀이한다.
+- 실행 도구는 원격 제어 API를 HTTP로 부른다. `emu_start`는 빈 포트에 원격 제어를 켠다(설정의 토큰은 그대로 쓴다). 같은 설정 파일이 서비스·화면에서 돌고 있으면 띄우지 않고 설정의 `remote` 주소(또는 `url`로 준 주소)에 붙는다. 붙었을 때는 `emu_log`와 `emu_expect`를 쓸 수 없다.
+- `emu_expect`는 `emu_start`로 띄워 둔 장치를 먼저 닫는다(기대는 새로 띄운 장치로 본다).
+- 기대 파일의 상대 경로는 서버를 띄운 폴더에서, 없으면 설정 파일 폴더에서 찾는다.
+- 인자나 설정이 틀리면 도구 오류(`isError`)로 까닭을 돌려준다. 실패한 기대는 오류가 아니라 결과다(종료 코드 4를 적는다).
+- stdout에는 MCP 메시지만 쓴다. 사람이 볼 줄과 에뮬레이터 오류는 stderr로 간다. 기록 파일은 콘솔 모드처럼 남는다.
 
 ### 통신 기록 재생(`--replay`)
 
@@ -661,6 +696,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 - 시험용 클라이언트(`tools\MCProtocolTestSet`)를 예제 장치에 붙여 D 워드 쓰기·읽기와 샘플 응답을 화면으로 확인했다.
 - 통신 이상(지연, 오류 응답, 응답 안 함, 끊기)을 MC 프레임으로 확인했다(테스트 `CommFaultTests`, 바이너리·ASCII).
 - 기대 파일의 `client` 단계와 원격 제어 `?as=client`가 MC 일괄 쓰기로 `source: client` 트리거를 거는 것을 확인했다(테스트 `ClientWriterTests`, `ExpectationTests`, `RemoteControlTests`). 기대 시험 샘플이 이것으로 LOT 시작을 끝까지 주고받는다.
+- MCP 서버(`--mcp`)를 NexaCoder의 MCP 클라이언트(`nexacoder mcp`)에 붙여 도구 12개를 읽었다. 도구 호출(띄우기, 클라이언트처럼 쓰기, 읽기, 기대 시험, 닫기)은 콘솔 exe에 JSON 줄을 보내 확인했다(테스트 `McpServerTests`). 모델이 도구를 부르는 실제 세션은 아직 돌려 보지 않았다.
 
 **남았다:**
 
@@ -673,7 +709,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험·통신 기록 재생·부하 시험(`Testing`), 원격 제어, MC 클라이언트 |
+| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험·통신 기록 재생·부하 시험(`Testing`), 원격 제어, MC 클라이언트, 에이전트용 MCP 서버(`Mcp`) |
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·20·24·32·40·48·64·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
