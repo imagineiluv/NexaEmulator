@@ -94,6 +94,33 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Empty_cell_says_what_can_be_searched_and_the_button_selects_the_old_text()
+        {
+            _wpf.Run(() =>
+            {
+                var catalog = Catalog();
+                var picker = new TagPicker { CatalogSource = () => catalog };
+                WpfThread.Show(new StackPanel { Children = { picker } }, window =>
+                {
+                    var hint = (TextBlock)picker.FindName("HintText");
+                    Assert.Equal(("이름·항목·주소로 찾기", Visibility.Visible), (hint.Text, hint.Visibility));
+                    picker.Text = "EQ_STATUS";
+                    Assert.Equal(Visibility.Collapsed, hint.Visibility);
+
+                    ((Button)picker.FindName("OpenButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Assert.True(picker.IsOpen);
+                    Assert.Equal(catalog.Blocks.Count, picker.Matches.Count);
+                    Assert.Equal("EQ_STATUS", picker.Input.SelectedText);
+                    picker.Commit();
+
+                    picker.Text = string.Empty;
+                    picker.BlockSource = () => "EQ_STATUS";
+                    Assert.Equal(("항목·주소로 찾기", Visibility.Visible), (hint.Text, hint.Visibility));
+                });
+            });
+        }
+
+        [Fact]
         public void Item_picker_lists_only_the_items_of_the_block()
         {
             _wpf.Run(() =>

@@ -6,8 +6,10 @@
   <Grid>
     <TextBox x:Name="Box" PreviewKeyDown="OnBoxKeyDown" TextChanged="OnBoxTextChanged" LostKeyboardFocus="OnBoxLostFocus" Padding="8,0,28,0"
              desktop:FieldError.Text="{Binding ErrorText, ElementName=Root}" />
-    <Button x:Name="OpenButton" Style="{StaticResource Nx.IconButton}" HorizontalAlignment="Right" Content="&#xE70D;" FontSize="{StaticResource Nx.FontCaption}"
-            Focusable="False" Width="28" MinWidth="0" Padding="0" Click="OnOpenClick" ToolTip="목록에서 고르기 (Ctrl+Space)" AutomationProperties.Name="목록에서 고르기" />
+    <TextBlock x:Name="HintText" Margin="11,0,28,0" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+    <!-- 콤보 상자의 화살표가 아니라 돋보기다: 치면 찾는 칸이라는 것이 보여야 한다. -->
+    <Button x:Name="OpenButton" Style="{StaticResource Nx.IconButton}" HorizontalAlignment="Right" Content="&#xE721;" FontSize="{StaticResource Nx.FontSmall}"
+            Focusable="False" Width="28" MinWidth="0" Padding="0" Click="OnOpenClick" ToolTip="찾기: 칸에 이름·항목·주소 일부를 친다. 누르면 모두 보인다 (Ctrl+Space)" AutomationProperties.Name="찾기" />
     <Popup x:Name="List" PlacementTarget="{Binding ElementName=Box}" Placement="Bottom" StaysOpen="True" AllowsTransparency="True" Focusable="False">
       <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" CornerRadius="6" Margin="0,4,8,8"
               Padding="4" Width="440">

@@ -29,7 +29,7 @@ namespace NexaEmulator.Desktop.Controls
 
         /// <summary>항목 칸이면 항목을 고를 블록 이름을 주는 함수. 태그 칸이면 null.</summary>
         public static readonly DependencyProperty BlockSourceProperty = DependencyProperty.Register(
-            nameof(BlockSource), typeof(Func<string>), typeof(TagPicker), new PropertyMetadata(null));
+            nameof(BlockSource), typeof(Func<string>), typeof(TagPicker), new PropertyMetadata(null, (d, e) => ((TagPicker)d).ShowHint()));
 
         public static readonly DependencyProperty ErrorTextProperty = DependencyProperty.Register(
             nameof(ErrorText), typeof(string), typeof(TagPicker), new PropertyMetadata(null));
@@ -47,6 +47,7 @@ namespace NexaEmulator.Desktop.Controls
         public TagPicker()
         {
             InitializeComponent();
+            ShowHint();
             Unloaded += (s, e) => List.IsOpen = false;
             IsVisibleChanged += (s, e) => List.IsOpen = false;
             // 포커스를 받지 않는 빈 곳을 누르거나 창을 옮겨도 목록이 떠 있지 않게 한다.
@@ -192,6 +193,13 @@ namespace NexaEmulator.Desktop.Controls
             return -1;
         }
 
+        /// <summary>빈 칸에 무엇으로 찾을 수 있는지 보인다.</summary>
+        private void ShowHint()
+        {
+            HintText.Text = BlockSource is null ? "이름·항목·주소로 찾기" : "항목·주소로 찾기";
+            HintText.Visibility = Box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void ShowText()
         {
             if (Box is null || Box.Text == Text) return;
@@ -217,6 +225,7 @@ namespace NexaEmulator.Desktop.Controls
 
         private void OnBoxTextChanged(object sender, TextChangedEventArgs e)
         {
+            ShowHint();
             if (_showing || !Box.IsKeyboardFocusWithin) return;
             if (Box.Text.Trim().Length == 0) List.IsOpen = false;
             else Open(true);
@@ -258,6 +267,7 @@ namespace NexaEmulator.Desktop.Controls
         private void OnOpenClick(object sender, RoutedEventArgs e)
         {
             Box.Focus();
+            Box.SelectAll(); // 바로 치면 지금 이름에 덧붙지 않고 새로 찾는다
             if (List.IsOpen) List.IsOpen = false;
             else Open(false);
         }
