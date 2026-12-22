@@ -100,6 +100,7 @@
     <Compile Include="WorkflowWatchTests.cs" />
     <Compile Include="WpfThread.cs" />
     <Compile Include="NameTemplateTests.cs" />
+    <Compile Include="PatternTriggerTests.cs" />
     <Compile Include="ReadListTests.cs" />
     <Compile Include="WorkflowRowTests.cs" />
     <Compile Include="WriteDecoderTests.cs" />

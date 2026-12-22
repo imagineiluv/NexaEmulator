@@ -123,6 +123,40 @@ namespace NexaEmulator.Workflows
             }
         }
 
+        /// <summary>
+        /// 변수가 든 이름에 맞는 블록과, 그때 변수에 들어간 글(MAP 순서). 블록 이름으로 먼저 맞추고, 맞지 않으면 IOName으로 맞춘다.
+        /// 같은 값이 두 블록에서 나오면 블록 이름으로 맞은 것만 남긴다(그 이름을 풀면 그 블록이 나온다). 꼴이 틀리면 빈 목록.
+        /// </summary>
+        internal static IReadOnlyList<(PlcBlock Block, string Name, IReadOnlyDictionary<string, string> Values)> FindMatches(string name, TagCatalog catalog)
+        {
+            Regex regex;
+            try
+            {
+                regex = ToRegex(name.Trim());
+            }
+            catch (FormatException)
+            {
+                return Array.Empty<(PlcBlock, string, IReadOnlyDictionary<string, string>)>();
+            }
+
+            var variables = VariablesOf(name);
+            var found = new List<(PlcBlock Block, string Name, IReadOnlyDictionary<string, string> Values, bool ByBlock)>();
+            foreach (var block in catalog.Blocks)
+            {
+                var byBlock = regex.IsMatch(block.Name);
+                var matched = byBlock ? block.Name : catalog.IoTagsOf(block).Select(t => t.IoName).FirstOrDefault(n => regex.IsMatch(n));
+                if (matched is null) continue;
+                var match = regex.Match(matched);
+                var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < variables.Count; i++) values[variables[i]] = match.Groups["v" + i].Value;
+                found.Add((block, matched, values, byBlock));
+            }
+
+            string Key(IReadOnlyDictionary<string, string> values) => string.Join("\n", variables.Select(v => values[v])).ToUpperInvariant();
+            var kept = new HashSet<PlcBlock>(found.GroupBy(f => Key(f.Values)).Select(g => g.OrderBy(f => f.ByBlock ? 0 : 1).First().Block));
+            return found.Where(f => kept.Contains(f.Block)).Select(f => (f.Block, f.Name, f.Values)).ToList();
+        }
+
         /// <summary>변수가 든 태그에 맞는 블록을 적은 글("맞는 블록 2개: …"). 변수가 없거나 맞는 것이 없으면 빈 글.</summary>
         public static string DescribeMatches(string? tag, TagCatalog catalog)
         {

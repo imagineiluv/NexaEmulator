@@ -910,6 +910,7 @@
                       <ComboBox x:Name="TriggerKindBox" SelectionChanged="OnTriggerChanged" />
                       <TextBlock x:Name="TriggerTagLabel" Text="태그(블록)" Style="{StaticResource Nx.FieldLabel}" />
                       <controls:TagPicker x:Name="TriggerTagBox" Committed="OnTriggerChanged" Picked="OnTriggerTagPicked" AutomationProperties.Name="트리거 태그" />
+                      <TextBlock x:Name="TriggerTagHint" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
                       <ItemsControl x:Name="TriggerTagWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="항목" Style="{StaticResource Nx.FieldLabel}" />
                       <controls:TagPicker x:Name="TriggerItemBox" Committed="OnTriggerChanged" AutomationProperties.Name="트리거 항목" />
@@ -918,6 +919,7 @@
                       <ComboBox x:Name="TriggerOpBox" SelectionChanged="OnTriggerChanged" />
                       <TextBlock Text="값" Style="{StaticResource Nx.FieldLabel}" />
                       <TextBox x:Name="TriggerValueBox" LostFocus="OnTriggerChanged" />
+                      <ItemsControl x:Name="TriggerValueWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="함께 볼 조건 (선택)" Style="{StaticResource Nx.FieldLabel}" />
                       <TextBox x:Name="TriggerAlsoBox" LostFocus="OnTriggerChanged" AutomationProperties.Name="함께 볼 조건"
                                ToolTip="다른 태그의 조건을 ;로 나눠 적는다. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0. 묶은 조건이 거짓에서 참으로 바뀔 때 실행한다(어느 태그가 쓰여 바뀌어도)." />
@@ -1035,7 +1037,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="실행" Width="60">
+                  <DataGridTemplateColumn Header="실행" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding RunId}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />

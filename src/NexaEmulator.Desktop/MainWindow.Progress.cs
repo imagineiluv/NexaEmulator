@@ -40,16 +40,16 @@ namespace NexaEmulator.Desktop
             switch (e.Kind)
             {
                 case RunEventKind.RunStarted:
-                    row.Started(e.RunId);
+                    row.Started(e);
                     break;
                 case RunEventKind.NodeFinished when e.Status == "실패" && e.NodeId != null:
-                    row.NodeFailed(e.NodeId, e.Message);
+                    row.NodeFailed(e);
                     return;
                 case RunEventKind.RunFinished:
                     row.Finished(e);
                     break;
                 case RunEventKind.Notice when e.Status == "예약":
-                    row.Queued();
+                    row.Queued(e);
                     break;
                 case RunEventKind.Notice when e.Status == "정지" || e.Status == "재개":
                     row.IsPaused = e.Status == "정지";
@@ -59,8 +59,13 @@ namespace NexaEmulator.Desktop
             UpdateWorkflowPauseButton();
         }
 
+        // 캔버스에 보이는 실행. 트리거 변수 값마다 같은 워크플로우가 동시에 돌 수 있어, 마지막에 시작한 것만 보인다.
+        private int? _canvasRun;
+
         private void UpdateCanvas(RunEvent e)
         {
+            if (e.Kind == RunEventKind.RunStarted) _canvasRun = e.RunId;
+            else if (e.Kind == RunEventKind.Notice || e.RunId != (_canvasRun ??= e.RunId)) return;
             switch (e.Kind)
             {
                 case RunEventKind.RunStarted:

@@ -24,6 +24,7 @@ namespace NexaEmulator.Desktop
         {
             _editing = model;
             _editingPath = path;
+            _canvasRun = null;
             _dirty = false;
             _history = model is null ? null : new WorkflowHistory(model);
             _loading = true;

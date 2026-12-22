@@ -377,10 +377,10 @@ namespace NexaEmulator.Workflows
             void Check(string where, NodeModel? node, string tagProperty, string tag, string itemProperty, string item, bool emptyItemMeansBlock)
             {
                 if (tag.Length == 0) return;
-                if (node != null && (NameTemplate.HasVariables(tag) || NameTemplate.HasVariables(item)))
+                if (NameTemplate.HasVariables(tag) || NameTemplate.HasVariables(item))
                 {
                     var problem = NameTemplate.Problem(tag, item.Length == 0 ? null : item, catalog, !emptyItemMeansBlock);
-                    if (problem != null) problems.Add(new TagProblem(where, problem.Value.Message, null, node.Id, problem.Value.OfItem ? itemProperty : tagProperty));
+                    if (problem != null) problems.Add(new TagProblem(where, problem.Value.Message, null, node?.Id, problem.Value.OfItem ? itemProperty : tagProperty));
                     return;
                 }
 
@@ -402,6 +402,8 @@ namespace NexaEmulator.Workflows
             if (Trigger.Kind == TriggerKind.Write)
             {
                 Check("트리거", null, "tag", Trigger.Tag ?? string.Empty, "item", Trigger.Item ?? string.Empty, false);
+                AddAll(null, "value", ValueTemplate.Find("트리거 값", Trigger.Value ?? string.Empty, catalog));
+                problems.AddRange(Trigger.FindUnknownVariables());
                 if (!string.IsNullOrWhiteSpace(Trigger.Also)) AddAll(null, "also", ConditionList.Find("트리거 함께 볼 조건", Trigger.Also, Trigger.Match, catalog));
             }
 

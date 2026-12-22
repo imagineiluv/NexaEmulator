@@ -107,6 +107,7 @@
     <Compile Include="Workflows\RunEvent.cs" />
     <Compile Include="Workflows\RunVariables.cs" />
     <Compile Include="Workflows\TriggerSpec.cs" />
+    <Compile Include="Workflows\TriggerTarget.cs" />
     <Compile Include="Workflows\TagProblem.cs" />
     <Compile Include="Workflows\ValueTemplate.cs" />
     <Compile Include="Workflows\WorkflowEngine.cs" />

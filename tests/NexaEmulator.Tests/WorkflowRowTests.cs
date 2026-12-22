@@ -35,14 +35,16 @@ namespace NexaEmulator.Tests
             }
         }
 
-        private static RunEvent Finished(string status, string message = "") =>
-            new RunEvent(1, "EQ01_PLC", "w", "w", RunEventKind.RunFinished, null, status, message, new DateTimeOffset(2026, 12, 22, 8, 37, 45, TimeSpan.Zero));
+        private static RunEvent Event(RunEventKind kind, int runId, string lane, string? status = null, string message = "", string? node = null) =>
+            new RunEvent(runId, "EQ01_PLC", "w", "w", kind, node, status, message, new DateTimeOffset(2026, 12, 22, 8, 37, 45, TimeSpan.Zero), null, lane);
+
+        private static RunEvent Finished(string status, string message = "") => Event(RunEventKind.RunFinished, 1, string.Empty, status, message);
 
         [Fact]
         public Task Failure_shows_why_until_the_next_success() => WithRowAsync("EQ_STATUS", row =>
         {
             Assert.False(row.HasProblem);
-            row.NodeFailed("write1", "태그(블록) 'X'가 없다.");
+            row.NodeFailed(Event(RunEventKind.NodeFinished, 1, string.Empty, "실패", "태그(블록) 'X'가 없다.", "write1"));
             row.Finished(Finished("Faulted", "Node 'write1' returned a failed canonical result: 태그(블록) 'X'가 없다. (write1)"));
             Assert.Equal((WorkflowVisual.Failed, "실패: write1: 태그(블록) 'X'가 없다.", true), (row.Visual, row.Problem, row.IsProblemError));
             Assert.EndsWith("08:37:45 실패", row.Subtitle);
@@ -53,6 +55,26 @@ namespace NexaEmulator.Tests
 
             row.Finished(Finished("Succeeded"));
             Assert.Equal((WorkflowVisual.Succeeded, false, false), (row.Visual, row.HasProblem, row.IsProblemError));
+        });
+
+        [Fact]
+        public Task Runs_of_different_ports_are_counted_and_fail_separately() => WithRowAsync("EQ_STATUS", row =>
+        {
+            row.Started(Event(RunEventKind.RunStarted, 5, "port=01"));
+            Assert.Equal("실행 중 #5 (port=01)", row.Badge);
+            row.Started(Event(RunEventKind.RunStarted, 6, "port=02"));
+            row.Queued(Event(RunEventKind.Notice, 7, "port=02", "예약"));
+            row.Queued(Event(RunEventKind.Notice, 8, "port=02", "예약"));
+            Assert.Equal("실행 중 2개 · 예약 1", row.Badge);
+
+            row.NodeFailed(Event(RunEventKind.NodeFinished, 5, "port=01", "실패", "없다.", "a"));
+            row.Finished(Event(RunEventKind.RunFinished, 5, "port=01", "Faulted", "Node failed"));
+            Assert.Equal((WorkflowVisual.Running, "실행 중 #6 (port=02) · 예약 1", "실패(port=01): a: 없다."), (row.Visual, row.Badge, row.Problem));
+            row.Finished(Event(RunEventKind.RunFinished, 6, "port=02", "Succeeded"));
+            Assert.Equal((WorkflowVisual.Succeeded, string.Empty, true), (row.Visual, row.Badge, row.IsProblemError));
+
+            row.Finished(Event(RunEventKind.RunFinished, 9, "port=01", "Succeeded"));
+            Assert.False(row.HasProblem);
         });
 
         [Fact]

@@ -47,6 +47,9 @@ namespace NexaEmulator.Desktop
 
             var ofTrigger = problems.Where(p => p.NodeId is null).ToList();
             TriggerTagWarnings.ItemsSource = FieldWarning.For(ofTrigger, "tag", TriggerTagBox.Text);
+            TriggerTagHint.Text = EditingCatalog is TagCatalog names ? NameTemplate.DescribeMatches(TriggerTagBox.Text, names) : string.Empty;
+            TriggerTagHint.Visibility = TriggerTagHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            TriggerValueWarnings.ItemsSource = FieldWarning.For(ofTrigger, "value", TriggerValueBox.Text);
             TriggerItemWarnings.ItemsSource = FieldWarning.For(ofTrigger, "item", TriggerItemBox.Text);
             TriggerAlsoWarnings.ItemsSource = FieldWarning.For(ofTrigger, "also", TriggerAlsoBox.Text);
         }

@@ -135,7 +135,7 @@ namespace NexaEmulator.Runtime
         public void AddRun(RunEvent e)
         {
             if (e is null) return;
-            Enqueue(RunPrefix, e.Timestamp, e.DeviceName, e.WorkflowName, "#" + e.RunId.ToString(CultureInfo.InvariantCulture),
+            Enqueue(RunPrefix, e.Timestamp, e.DeviceName, e.WorkflowName, e.RunLabel,
                 KindText(e.Kind), e.NodeId, e.Status, e.Message);
         }
 

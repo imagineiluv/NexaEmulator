@@ -248,7 +248,7 @@ namespace NexaEmulator.Workflows
         private readonly Action<RunEvent> _sink;
 
         public RunContext(int runId, string workflowId, string workflowName, PlcDevice device, Action<RunEvent> sink,
-            ConcurrentDictionary<string, string>? variables = null, int depth = 0, Func<string, RunContext, CancellationToken, Task<RunSummary>>? call = null)
+            ConcurrentDictionary<string, string>? variables = null, int depth = 0, Func<string, RunContext, CancellationToken, Task<RunSummary>>? call = null, string lane = "")
         {
             RunId = runId;
             WorkflowId = workflowId;
@@ -258,6 +258,7 @@ namespace NexaEmulator.Workflows
             Variables = variables ?? RunVariables.Create();
             Depth = depth;
             Call = call;
+            Lane = lane;
         }
 
         /// <summary>실행 변수. 부른 워크플로우와 같이 쓴다.</summary>
@@ -269,6 +270,9 @@ namespace NexaEmulator.Workflows
         /// <summary>다른 워크플로우를 부른다(엔진이 넣는다).</summary>
         public Func<string, RunContext, CancellationToken, Task<RunSummary>>? Call { get; }
 
+        /// <summary>트리거 태그의 변수에 들어간 값(<c>port=02</c>). 없으면 빈 글.</summary>
+        public string Lane { get; }
+
         public int RunId { get; }
 
         public string WorkflowId { get; }
@@ -278,7 +282,7 @@ namespace NexaEmulator.Workflows
         public PlcDevice Device { get; }
 
         public void Emit(RunEventKind kind, string? nodeId, string? status, string message, IReadOnlyList<ResolvedName>? names = null) =>
-            _sink(new RunEvent(RunId, Device.Name, WorkflowId, WorkflowName, kind, nodeId, status, message, DateTimeOffset.Now, names));
+            _sink(new RunEvent(RunId, Device.Name, WorkflowId, WorkflowName, kind, nodeId, status, message, DateTimeOffset.Now, names, Lane));
     }
 
     internal sealed class EmulatorScopeFactory : IWorkflowRunScopeFactory

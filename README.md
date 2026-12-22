@@ -315,6 +315,11 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
     - 화면에서는 트리거의 "실행 중에 오면 끝난 뒤 이어서 실행"을 체크한다.
     - 이어서 하는 실행은 그때 값이 조건에 맞는지 다시 보지 않는다. 필요하면 워크플로우 첫 노드에 `plc.check`를 둔다.
 - 간격·시작 트리거는 늘 건너뛴다.
+- `write` 트리거의 `tag`에 변수를 넣으면 맞는 블록을 모두 지켜본다. 예: `PORT_MOVE_REQUEST_{$port}_BLOCK`. 예제는 `samples\ports`의 `port-move`다.
+  - 쓰인 블록의 그 자리 글(`01`)을 `$port`에, 블록 이름을 `$triggerBlock`에 넣고 실행한다. `$triggerBlock`은 변수가 없는 `write` 트리거에서도 쓴다.
+  - 트리거의 `item`·`value`·`also`에서도 같은 변수를 쓴다. 태그에 없는 변수를 쓰면 트리거가 걸리지 않으며, 편집할 때 경고한다.
+  - "한 번에 하나"와 `whileRunning`은 변수 값마다 따로 센다. 01이 도는 중에 02가 와도 돈다. 진행 탭과 기록에는 `#12 (port=02)`로 남는다.
+  - 화면이나 원격 제어로 실행하면 쓰인 블록이 없으므로 맞는 첫 블록의 값으로 돌고, 그 값을 실행 시작 줄에 적는다.
 - 서로 다른 워크플로우는 동시에 돈다. 같은 항목에 쓰면 나중에 쓴 값이 남는다.
 - 한 워크플로우 안에서 한 노드가 두 갈래로 나가면 두 갈래는 동시에 돈다.
 
@@ -392,6 +397,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | 워크플로우 | 트리거 | 하는 일 |
 | --- | --- | --- |
 | `port-init` | 시작 | 포트 번호 1, 2를 변수 `port`에 차례로 넣어 `port-init-one`을 부른다(`items`). |
+| `port-move` | 클라이언트가 `PORT_MOVE_REQUEST_{$port}_BLOCK.REQ`를 1로 | 요청이 온 포트의 상태에 캐리어 ID를 옮기고 REPLY를 1로 쓴다. 요청이 0이 되면(또는 5초가 지나면) REPLY를 0으로 되돌린다. 포트마다 따로 돈다. |
 | `port-init-one` | 수동 | `PORT_STATE_{$port:00}_BLOCK`에 초기값을 쓴다. |
 
 **`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.

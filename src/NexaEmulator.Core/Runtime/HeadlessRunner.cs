@@ -623,7 +623,7 @@ namespace NexaEmulator.Runtime
 
         internal static string RunText(RunEvent e)
         {
-            var text = e.WorkflowName + " #" + e.RunId.ToString(CultureInfo.InvariantCulture) + " " + EmulatorLogFiles.KindText(e.Kind);
+            var text = e.WorkflowName + " " + e.RunLabel + " " + EmulatorLogFiles.KindText(e.Kind);
             if (e.NodeId != null) text += " " + e.NodeId;
             if (e.Status != null) text += " → " + e.Status;
             if (e.Message.Length > 0) text += ": " + e.Message;

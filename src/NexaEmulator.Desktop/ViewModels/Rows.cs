@@ -140,12 +140,15 @@ namespace NexaEmulator.Desktop.ViewModels
     public sealed class WorkflowRow : ObservableObject
     {
         private WorkflowVisual _visual;
-        private string _run = string.Empty;
+        private readonly List<RunEvent> _running = new List<RunEvent>();
+        private readonly HashSet<string> _queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string _last = string.Empty;
         private bool _paused;
         private readonly string _loadProblem = string.Empty;
-        private string _nodeFailure = string.Empty;
-        private string _failure = string.Empty;
+        private readonly Dictionary<int, string> _nodeFailures = new Dictionary<int, string>();
+
+        // 트리거 변수 값(RunEvent.Lane)마다 마지막 실행이 실패한 이유. 새 것이 뒤에 온다.
+        private readonly List<(string Lane, string Text)> _failures = new List<(string Lane, string Text)>();
 
         public WorkflowRow(WorkflowEntry entry)
         {
@@ -172,15 +175,15 @@ namespace NexaEmulator.Desktop.ViewModels
         public string Subtitle => Trigger + (_last.Length == 0 ? string.Empty : " · " + _last);
 
         /// <summary>카드에 보일 문제: 마지막 실행이 실패했으면 그 이유, 아니면 읽을 때 찾은 오류·경고.</summary>
-        public string Problem => _failure.Length > 0 ? _failure : _loadProblem;
+        public string Problem => _failures.Count > 0 ? _failures[_failures.Count - 1].Text : _loadProblem;
 
         /// <summary>풍선 도움말: 실행 실패와 읽을 때 찾은 문제를 모두.</summary>
-        public string ProblemDetail => _failure.Length > 0 && _loadProblem.Length > 0 ? _failure + "\n\n" + _loadProblem : Problem;
+        public string ProblemDetail => string.Join("\n\n", _failures.Select(f => f.Text).Reverse().Concat(new[] { _loadProblem }).Where(t => t.Length > 0));
 
         public bool HasProblem => Problem.Length > 0;
 
         /// <summary>돌지 못하거나 실패했는지. 경고뿐이면 false(실행은 된다).</summary>
-        public bool IsProblemError => _failure.Length > 0 || !Entry.IsRunnable;
+        public bool IsProblemError => _failures.Count > 0 || !Entry.IsRunnable;
 
         public WorkflowVisual Visual
         {
@@ -188,8 +191,10 @@ namespace NexaEmulator.Desktop.ViewModels
             private set => Set(ref _visual, value);
         }
 
-        /// <summary>실행 중이면 실행 번호(와 예약), 아니면 정지했을 때 "정지됨".</summary>
-        public string Badge => _run.Length > 0 ? _run : _paused ? "정지됨" : string.Empty;
+        /// <summary>실행 중이면 실행 번호(여럿이면 수)와 예약, 아니면 정지했을 때 "정지됨".</summary>
+        public string Badge => _running.Count + _queued.Count > 0
+            ? string.Join(" · ", new[] { _running.Count == 0 ? string.Empty : _running.Count == 1 ? "실행 중 " + _running[0].RunLabel : "실행 중 " + _running.Count + "개", _queued.Count == 0 ? string.Empty : "예약 " + _queued.Count }.Where(t => t.Length > 0))
+            : _paused ? "정지됨" : string.Empty;
 
         public bool HasBadge => Badge.Length > 0;
 
@@ -214,39 +219,50 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string PauseGlyph => _paused ? IconGlyphs.Play : IconGlyphs.Stop;
 
-        private void SetRun(string run)
+        private void RaiseBadge()
         {
-            if (_run == run) return;
-            _run = run;
             Raise(nameof(Badge));
             Raise(nameof(HasBadge));
         }
 
-        public void Started(int runId)
+        public void Started(RunEvent e)
         {
-            SetRun("실행 중 #" + runId);
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            _running.Add(e);
+            _queued.Remove(e.Lane);
+            RaiseBadge();
             Visual = WorkflowVisual.Running;
         }
 
-        public void Queued()
+        public void Queued(RunEvent e)
         {
-            if (!_run.Contains("예약")) SetRun((_run.Length == 0 ? string.Empty : _run + " · ") + "예약 1");
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            if (_queued.Add(e.Lane)) RaiseBadge();
         }
 
-        /// <summary>노드가 실패했다. 실행이 실패로 끝나면 이 글을 이유로 보인다.</summary>
-        public void NodeFailed(string nodeId, string message) => _nodeFailure = nodeId + ": " + message;
+        /// <summary>노드가 실패했다. 그 실행이 실패로 끝나면 이 글을 이유로 보인다.</summary>
+        public void NodeFailed(RunEvent e)
+        {
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            _nodeFailures[e.RunId] = e.NodeId + ": " + e.Message;
+        }
 
-        /// <summary>실행이 끝났다. 실패하면 이유를 카드에 남기고, 다음에 성공하면 지운다. 취소는 실패로 보이지 않는다.</summary>
+        /// <summary>실행이 끝났다. 실패하면 이유를 카드에 남기고, 다음에 성공하면 지운다(트리거 변수 값마다 따로). 취소는 실패로 보이지 않는다.</summary>
         public void Finished(RunEvent e)
         {
             if (e is null) throw new ArgumentNullException(nameof(e));
             var succeeded = e.Status == "Succeeded";
             var canceled = e.Status == "Canceled";
-            SetRun(string.Empty);
-            Visual = succeeded ? WorkflowVisual.Succeeded : canceled ? WorkflowVisual.Idle : WorkflowVisual.Failed;
+            _running.RemoveAll(r => r.RunId == e.RunId);
+            _queued.Remove(e.Lane); // 이어서 실행하면 바로 뒤에 시작 기록이 온다. 정지하면 기억한 것을 버린다.
+            RaiseBadge();
+            Visual = _running.Count > 0 ? WorkflowVisual.Running : succeeded ? WorkflowVisual.Succeeded : canceled ? WorkflowVisual.Idle : WorkflowVisual.Failed;
             _last = e.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : canceled ? " 취소" : " 실패");
-            _failure = succeeded || canceled ? string.Empty : "실패: " + (_nodeFailure.Length > 0 ? _nodeFailure : e.Message.Length > 0 ? e.Message : e.Status);
-            _nodeFailure = string.Empty;
+            _failures.RemoveAll(f => string.Equals(f.Lane, e.Lane, StringComparison.OrdinalIgnoreCase));
+            _nodeFailures.TryGetValue(e.RunId, out var nodeFailure);
+            _nodeFailures.Remove(e.RunId);
+            if (!succeeded && !canceled)
+                _failures.Add((e.Lane, "실패" + (e.Lane.Length == 0 ? string.Empty : "(" + e.Lane + ")") + ": " + (nodeFailure ?? (e.Message.Length > 0 ? e.Message : e.Status))));
             Raise(nameof(Subtitle));
             Raise(nameof(Problem));
             Raise(nameof(ProblemDetail));
@@ -538,7 +554,7 @@ namespace NexaEmulator.Desktop.ViewModels
             Time = e.Timestamp.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
             Device = e.DeviceName;
             Workflow = e.WorkflowName;
-            RunId = "#" + e.RunId.ToString(CultureInfo.InvariantCulture);
+            RunId = e.RunLabel;
             Node = e.NodeId ?? string.Empty;
             Status = e.Status ?? string.Empty;
             Message = e.Message;
