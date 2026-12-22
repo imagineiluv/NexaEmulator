@@ -82,6 +82,7 @@
     <Compile Include="MessageBoxTests.cs" />
     <Compile Include="NameSuggestTests.cs" />
     <Compile Include="NoticeLogTests.cs" />
+    <Compile Include="ProgramInfoTests.cs" />
     <Compile Include="TagWatchTests.cs" />
     <Compile Include="TypeScaleTests.cs" />
     <Compile Include="LifecycleTests.cs" />
