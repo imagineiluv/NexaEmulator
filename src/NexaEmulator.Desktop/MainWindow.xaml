@@ -815,7 +815,10 @@
                                   <RowDefinition Height="Auto" />
                                   <RowDefinition Height="Auto" />
                                   <RowDefinition Height="Auto" />
+                                  <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Hint}" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasHint, Converter={StaticResource Nx.BoolToVisibility}}" />
                                 <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Warnings}" Focusable="False"
                                               ItemTemplate="{StaticResource FieldWarningTemplate}" />
                                 <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}" />
@@ -987,8 +990,17 @@
                 <CheckBox x:Name="HideIntervalRunsBox" Style="{StaticResource Nx.Switch}" IsChecked="True" Content="간격 트리거 실행 숨기기" />
               </StackPanel>
             </DockPanel>
+            <!-- 고른 실행에서 이름 안의 변수를 푼 것. 없으면 숨는다. -->
+            <Border x:Name="RunNamesPanel" DockPanel.Dock="Bottom" Style="{StaticResource Nx.Card}" Padding="14,10" Margin="0,12,0,0" Visibility="Collapsed">
+              <DockPanel>
+                <TextBlock x:Name="RunNamesTitle" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto">
+                  <TextBlock x:Name="RunNamesText" FontFamily="{StaticResource Nx.MonoFont}" TextWrapping="Wrap" />
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True">
+              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
                     <DataGridTemplateColumn.CellTemplate>

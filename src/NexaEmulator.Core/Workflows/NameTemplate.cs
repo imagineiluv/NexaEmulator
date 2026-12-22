@@ -8,6 +8,31 @@ using NexaEmulator.Tags;
 
 namespace NexaEmulator.Workflows
 {
+    /// <summary>실행 중에 푼 이름 하나: 적힌 글, 풀린 이름, 주소.</summary>
+    public sealed class ResolvedName
+    {
+        internal ResolvedName(string template, string name, string address, bool inValue)
+        {
+            Template = template;
+            Name = name;
+            Address = address;
+            InValue = inValue;
+        }
+
+        /// <summary>적힌 그대로(<c>PORT_STATE_{$port}_BLOCK.QTY</c>).</summary>
+        public string Template { get; }
+
+        /// <summary>풀린 이름(<c>PORT_STATE_02_BLOCK.QTY</c>).</summary>
+        public string Name { get; }
+
+        public string Address { get; }
+
+        /// <summary>값의 자리표시에서 읽은 이름인지.</summary>
+        internal bool InValue { get; }
+
+        public override string ToString() => Name + "  " + Address + "  (" + Template + ")";
+    }
+
     /// <summary>
     /// 블록·항목 이름 안의 변수. <c>PORT_STATE_{$port}_BLOCK</c>처럼 적고 실행할 때 푼다. <c>{$port:00}</c>은 1을 01로 맞춘다.
     /// 이름 안에는 변수만 쓴다. 다른 항목의 값으로 블록을 고르려면 plc.read로 변수에 먼저 넣는다.
@@ -29,7 +54,8 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>태그와 항목을 풀고, 풀린 이름이 장치에 있는지 본다. 없으면 변수 값까지 적은 예외를 낸다. 변수가 없는 이름은 그대로 돌려준다.</summary>
-        public static (string Tag, string? Item) Expand(string tag, string? item, TagCatalog catalog, IReadOnlyDictionary<string, string>? variables)
+        /// <param name="resolved">푼 이름을 적어 둘 곳(진행 기록에 쓴다).</param>
+        public static (string Tag, string? Item) Expand(string tag, string? item, TagCatalog catalog, IReadOnlyDictionary<string, string>? variables, ICollection<ResolvedName>? resolved = null, bool inValue = false)
         {
             if (catalog is null) throw new ArgumentNullException(nameof(catalog));
             if (!HasVariables(tag) && !HasVariables(item)) return (tag, item);
@@ -37,8 +63,11 @@ namespace NexaEmulator.Workflows
             var newItem = item is null ? null : Expand(item, variables);
             var used = " (" + string.Join(", ", VariablesOf(tag).Concat(VariablesOf(item)).Distinct(StringComparer.OrdinalIgnoreCase).Select(v => "$" + v + " = " + ValueTemplate.Variable(variables, "$" + v))) + ")";
             var block = catalog.FindBlock(newTag) ?? throw new KeyNotFoundException("태그(블록) '" + newTag + "'가 없다" + used + "." + catalog.MissingBlock(newTag).Hint);
-            if (newItem != null && newItem != ReadEntry.AllItems && block.FindItem(newItem) is null)
+            var found = newItem is null ? null : block.FindItem(newItem);
+            if (newItem != null && newItem != ReadEntry.AllItems && found is null)
                 throw new KeyNotFoundException("블록 " + block.Name + "에 항목 '" + newItem + "'가 없다" + used + "." + catalog.MissingItem(block, newTag, newItem).Hint);
+            resolved?.Add(new ResolvedName(item is null ? tag : tag + "." + item, newItem is null ? newTag : newTag + "." + newItem,
+                found is null ? block.Address : block.ItemAddress(found), inValue));
             return (newTag, newItem);
         }
 
@@ -92,6 +121,16 @@ namespace NexaEmulator.Workflows
             {
                 return Array.Empty<PlcBlock>();
             }
+        }
+
+        /// <summary>변수가 든 태그에 맞는 블록을 적은 글("맞는 블록 2개: …"). 변수가 없거나 맞는 것이 없으면 빈 글.</summary>
+        public static string DescribeMatches(string? tag, TagCatalog catalog)
+        {
+            if (!HasVariables(tag)) return string.Empty;
+            var blocks = FindBlocks(tag, catalog);
+            const int shown = 3;
+            return blocks.Count == 0 ? string.Empty
+                : "맞는 블록 " + blocks.Count + "개: " + string.Join(", ", blocks.Take(shown).Select(b => b.Name)) + (blocks.Count > shown ? " 외 " + (blocks.Count - shown) + "개" : string.Empty);
         }
 
         /// <summary>변수가 든 태그·항목의 문제. 맞는 블록이나 항목이 하나도 없을 때만 말한다. 문제가 없으면 null.</summary>

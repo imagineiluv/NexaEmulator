@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace NexaEmulator.Workflows
 {
@@ -16,7 +17,7 @@ namespace NexaEmulator.Workflows
     public sealed class RunEvent
     {
         public RunEvent(int runId, string deviceName, string workflowId, string workflowName, RunEventKind kind,
-            string? nodeId, string? status, string message, DateTimeOffset timestamp)
+            string? nodeId, string? status, string message, DateTimeOffset timestamp, IReadOnlyList<ResolvedName>? names = null)
         {
             RunId = runId;
             DeviceName = deviceName;
@@ -27,6 +28,7 @@ namespace NexaEmulator.Workflows
             Status = status;
             Message = message;
             Timestamp = timestamp;
+            Names = names ?? Array.Empty<ResolvedName>();
         }
 
         public int RunId { get; }
@@ -47,6 +49,9 @@ namespace NexaEmulator.Workflows
         public string Message { get; }
 
         public DateTimeOffset Timestamp { get; }
+
+        /// <summary>NodeFinished: 이 노드가 이름 안의 변수를 푼 것. 없으면 빈 목록.</summary>
+        public IReadOnlyList<ResolvedName> Names { get; }
 
         public override string ToString() =>
             Timestamp.ToString("HH:mm:ss.fff") + " [" + DeviceName + "] " + WorkflowName + "#" + RunId + " " + Kind +

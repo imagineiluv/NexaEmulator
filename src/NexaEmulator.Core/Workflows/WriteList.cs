@@ -85,14 +85,14 @@ namespace NexaEmulator.Workflows
         /// 줄들을 쓴다. 자리표시는 모두 먼저 바꾸고(쓰기 전에 읽기를 끝낸다), 이름과 값도 모두 먼저 본다. 하나라도 틀리면 아무것도 쓰지 않는다.
         /// 블록마다 메모리 쓰기 한 번이고, 블록은 처음 나온 순서대로 쓴다. 쓴 것을 적은 글을 돌려준다.
         /// </summary>
-        internal static string Write(PlcDevice device, string? nodeTag, IReadOnlyList<WriteEntry> entries, IReadOnlyDictionary<string, string> variables)
+        internal static string Write(PlcDevice device, string? nodeTag, IReadOnlyList<WriteEntry> entries, IReadOnlyDictionary<string, string> variables, ICollection<ResolvedName>? resolved = null)
         {
             var groups = new List<(PlcBlock Block, string Tag, List<KeyValuePair<PlcItem, string>> Values, List<string> Texts)>();
             foreach (var entry in entries)
             {
-                var (tag, item) = NameTemplate.Expand(entry.Tag ?? nodeTag ?? throw new FormatException("쓸 태그가 없다: " + entry), entry.Item, device.Catalog, variables);
+                var (tag, item) = NameTemplate.Expand(entry.Tag ?? nodeTag ?? throw new FormatException("쓸 태그가 없다: " + entry), entry.Item, device.Catalog, variables, resolved);
                 var block = device.RequireBlock(tag);
-                var value = ValueTemplate.Expand(entry.Value, device, variables);
+                var value = ValueTemplate.Expand(entry.Value, device, variables, resolved);
                 var pairs = item is null && block.Items.Count > 1 ? SplitBlock(block, value) : new[] { new KeyValuePair<PlcItem, string>(PlcDevice.RequireItem(block, item), value) };
                 var group = groups.FirstOrDefault(g => ReferenceEquals(g.Block, block));
                 if (group.Block is null)

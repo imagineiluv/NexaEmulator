@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
@@ -70,6 +71,16 @@ namespace NexaEmulator.Desktop
                     FlowCanvas.SetNodeState(e.NodeId, failed ? NodeVisualState.Failed : NodeVisualState.Succeeded, failed ? null : e.Status, e.Timestamp);
                     break;
             }
+        }
+
+        /// <summary>고른 줄의 실행에서 풀린 이름과 주소를 표 아래에 보인다.</summary>
+        private void OnRunSelected(object sender, SelectionChangedEventArgs e)
+        {
+            var row = RunGrid.SelectedItem as RunRow;
+            var names = RunRow.DescribeNames(_runs, row);
+            RunNamesPanel.Visibility = names.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            RunNamesTitle.Text = row is null ? string.Empty : row.Workflow + " " + row.RunId + "에서 풀린 이름";
+            RunNamesText.Text = names;
         }
 
         private void OnClearRuns(object sender, RoutedEventArgs e)

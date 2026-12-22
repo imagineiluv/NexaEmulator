@@ -33,10 +33,10 @@ namespace NexaEmulator.Workflows
         public string Target => Item is null ? Tag : Tag + "." + Item;
 
         /// <summary>태그·항목 이름의 변수를 푼 조건.</summary>
-        internal TagCondition WithNames(TagCatalog catalog, IReadOnlyDictionary<string, string>? variables)
+        internal TagCondition WithNames(TagCatalog catalog, IReadOnlyDictionary<string, string>? variables, ICollection<ResolvedName>? resolved = null)
         {
             if (ValueTemplate.IsVariable(Tag) || !NameTemplate.HasVariables(Target)) return this;
-            var (tag, item) = NameTemplate.Expand(Tag, Item, catalog, variables);
+            var (tag, item) = NameTemplate.Expand(Tag, Item, catalog, variables, resolved);
             return new TagCondition(tag, item, Op, Value);
         }
 
@@ -174,7 +174,12 @@ namespace NexaEmulator.Workflows
 
         /// <summary>이름의 변수를 풀고, 값의 자리표시를 장치의 지금 값과 실행 변수로 바꾼 조건들.</summary>
         public static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device, IReadOnlyDictionary<string, string>? variables) =>
-            conditions.Select(c => c.WithNames(device.Catalog, variables)).Select(c => ValueTemplate.HasBraces(c.Value) ? c.WithValue(ValueTemplate.Expand(c.Value, device, variables)) : c).ToList();
+            Expand(conditions, device, variables, null);
+
+        internal static IReadOnlyList<TagCondition> Expand(IEnumerable<TagCondition> conditions, PlcDevice device, IReadOnlyDictionary<string, string>? variables,
+            ICollection<ResolvedName>? resolved) =>
+            conditions.Select(c => c.WithNames(device.Catalog, variables, resolved))
+                .Select(c => ValueTemplate.HasBraces(c.Value) ? c.WithValue(ValueTemplate.Expand(c.Value, device, variables, resolved)) : c).ToList();
 
         /// <summary>조건이 보는 블록(값이 바뀌면 다시 볼 곳). 없는 태그는 뺀다.</summary>
         public static IReadOnlyList<PlcBlock> Blocks(IEnumerable<TagCondition> conditions, TagCatalog catalog) =>

@@ -271,8 +271,8 @@ namespace NexaEmulator.Workflows
 
         public PlcDevice Device { get; }
 
-        public void Emit(RunEventKind kind, string? nodeId, string? status, string message) =>
-            _sink(new RunEvent(RunId, Device.Name, WorkflowId, WorkflowName, kind, nodeId, status, message, DateTimeOffset.Now));
+        public void Emit(RunEventKind kind, string? nodeId, string? status, string message, IReadOnlyList<ResolvedName>? names = null) =>
+            _sink(new RunEvent(RunId, Device.Name, WorkflowId, WorkflowName, kind, nodeId, status, message, DateTimeOffset.Now, names));
     }
 
     internal sealed class EmulatorScopeFactory : IWorkflowRunScopeFactory
@@ -334,7 +334,7 @@ namespace NexaEmulator.Workflows
             try
             {
                 var (port, message) = await ExecuteCoreAsync(context, cancellationToken).ConfigureAwait(false);
-                Run.Emit(RunEventKind.NodeFinished, context.NodeId, port ?? "out", message);
+                Run.Emit(RunEventKind.NodeFinished, context.NodeId, port ?? "out", message + ShownNames(), Resolved);
                 return port is null
                     ? new WorkflowNodeResult(WorkflowNodeStatus.Succeeded)
                     : new WorkflowNodeResult(WorkflowNodeStatus.Succeeded, null, new[] { port });
@@ -346,7 +346,7 @@ namespace NexaEmulator.Workflows
             }
             catch (Exception ex)
             {
-                Run.Emit(RunEventKind.NodeFinished, context.NodeId, "실패", ex.Message);
+                Run.Emit(RunEventKind.NodeFinished, context.NodeId, "실패", ex.Message, Resolved);
                 return WorkflowNodeResult.Failed(ex.Message);
             }
         }
@@ -369,10 +369,20 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>값 글의 자리표시({태그.항목}, {태그.항목+1})를 지금 값으로 바꾼다(<see cref="ValueTemplate"/>).</summary>
-        protected string Expand(string text) => ValueTemplate.Expand(text, Run.Device, Run.Variables);
+        protected string Expand(string text) => ValueTemplate.Expand(text, Run.Device, Run.Variables, Resolved);
 
         /// <summary>태그·항목 이름의 변수를 푼다(<see cref="NameTemplate"/>). 풀린 이름이 장치에 없으면 실패한다.</summary>
-        protected (string Tag, string? Item) Names(string tag, string? item) => NameTemplate.Expand(tag, item, Run.Device.Catalog, Run.Variables);
+        protected (string Tag, string? Item) Names(string tag, string? item) => NameTemplate.Expand(tag, item, Run.Device.Catalog, Run.Variables, Resolved);
+
+        /// <summary>이 노드가 이름 안의 변수를 푼 것(진행 기록에 붙인다).</summary>
+        protected List<ResolvedName> Resolved { get; } = new List<ResolvedName>();
+
+        /// <summary>풀어 쓴 이름의 원래 글. 값의 자리표시는 값의 원래 글에 이미 있다(<see cref="Shown"/>).</summary>
+        private string ShownNames()
+        {
+            var templates = Resolved.Where(n => !n.InValue).Select(n => n.Template).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return templates.Count == 0 ? string.Empty : " (이름: " + string.Join(", ", templates) + ")";
+        }
 
         /// <summary>기록에 쓸 값. 자리표시를 바꿨으면 원래 글을 괄호에 붙인다.</summary>
         protected static string Shown(string value, string template) =>
@@ -403,7 +413,7 @@ namespace NexaEmulator.Workflows
             var template = OptionalText(context, "value") ?? string.Empty;
             var writes = OptionalText(context, "writes");
             if (writes != null)
-                return Task.FromResult<(string?, string)>((null, WriteList.Write(Run.Device, tag, WriteList.Combine(tag, item, template, writes), Run.Variables)));
+                return Task.FromResult<(string?, string)>((null, WriteList.Write(Run.Device, tag, WriteList.Combine(tag, item, template, writes), Run.Variables, Resolved)));
             if (tag is null) throw new InvalidOperationException("쓸 태그나 쓸 값 목록이 없다.");
             (tag, item) = Names(tag, item);
             var value = Expand(template);
@@ -436,7 +446,7 @@ namespace NexaEmulator.Workflows
             {
                 var match = OptionalText(context, "match");
                 var conditions = new List<TagCondition> { new TagCondition(tag, item, op, expected) };
-                conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), Run.Device, Run.Variables));
+                conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), Run.Device, Run.Variables, Resolved));
                 var (all, text) = ConditionList.Evaluate(conditions, match, Run.Device, Run.Variables);
                 return Task.FromResult<(string?, string)>((all ? "true" : "false",
                     text + " → " + ConditionList.DescribeMatch(match) + " " + (all ? "참" : "거짓")));
@@ -533,7 +543,7 @@ namespace NexaEmulator.Workflows
         {
             var device = Run.Device;
             var conditions = new List<TagCondition> { new TagCondition(tag, item, op, expected) };
-            conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), device, Run.Variables)); // 기다리기 시작할 때 한 번 바꾼다
+            conditions.AddRange(ConditionList.Expand(ConditionList.Parse(also), device, Run.Variables, Resolved)); // 기다리기 시작할 때 한 번 바꾼다
             foreach (var condition in conditions.Where(c => !ValueTemplate.IsVariable(c.Tag))) PlcDevice.RequireItem(device.RequireBlock(condition.Tag), condition.Item);
             var blocks = ConditionList.Blocks(conditions, device.Catalog);
             var joined = ConditionList.DescribeMatch(match);
@@ -629,7 +639,7 @@ namespace NexaEmulator.Workflows
         }
 
         protected override Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken) =>
-            Task.FromResult<(string?, string)>((null, ReadList.Read(Run.Device, ReadList.Parse(Text(context, "reads")), Run.Variables)));
+            Task.FromResult<(string?, string)>((null, ReadList.Read(Run.Device, ReadList.Parse(Text(context, "reads")), Run.Variables, Resolved)));
     }
 
     internal sealed class VarSetNode : EmulatorNode

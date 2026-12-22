@@ -101,14 +101,17 @@ namespace NexaEmulator.Workflows
         public static string Expand(string text, PlcDevice device) => Expand(text, device, null);
 
         /// <summary>자리표시를 장치의 지금 값과 실행 변수(<c>{$이름}</c>)로 바꾼다.</summary>
-        public static string Expand(string text, PlcDevice device, IReadOnlyDictionary<string, string>? variables)
+        public static string Expand(string text, PlcDevice device, IReadOnlyDictionary<string, string>? variables) => Expand(text, device, variables, null);
+
+        /// <param name="resolved">이름 안의 변수를 푼 것을 적어 둘 곳.</param>
+        internal static string Expand(string text, PlcDevice device, IReadOnlyDictionary<string, string>? variables, ICollection<ResolvedName>? resolved)
         {
             if (device is null) throw new ArgumentNullException(nameof(device));
             var catalog = device.Catalog;
             return Expand(text, (tag, item) => !IsVariable(tag) && Has(catalog, tag, item),
                 (tag, item) => IsVariable(tag) ? Variable(variables, tag, item) : device.ReadItem(tag, item),
                 (tag, item) => IsVariable(tag) ? null : RangeOf(catalog, tag, item),
-                placeholder => placeholder.ExpandNames(catalog, variables));
+                placeholder => placeholder.ExpandNames(catalog, variables, resolved));
         }
 
         /// <summary>자리표시·조건의 이름이 실행 변수(<c>$이름</c>)인지.</summary>
@@ -365,7 +368,7 @@ namespace NexaEmulator.Workflows
             }
 
             /// <summary>이름 안의 변수를 푼 자리표시. 풀린 이름이 장치에 없으면 변수 값까지 적은 예외를 낸다.</summary>
-            internal Placeholder ExpandNames(TagCatalog catalog, IReadOnlyDictionary<string, string>? variables)
+            internal Placeholder ExpandNames(TagCatalog catalog, IReadOnlyDictionary<string, string>? variables, ICollection<ResolvedName>? resolved)
             {
                 if (!HasVariableNames) return this;
 
@@ -374,10 +377,14 @@ namespace NexaEmulator.Workflows
                 {
                     var tagOfWhole = NameTemplate.Expand(Whole.Tag, variables);
                     var itemOfWhole = Whole.Item is null ? null : NameTemplate.Expand(Whole.Item, variables);
-                    if (Has(catalog, tagOfWhole, itemOfWhole)) return new Placeholder(Source, Length, tagOfWhole, itemOfWhole, null, false, Format, null);
+                    if (Has(catalog, tagOfWhole, itemOfWhole))
+                    {
+                        NameTemplate.Expand(Whole.Tag, Whole.Item, catalog, variables, resolved, inValue: true);
+                        return new Placeholder(Source, Length, tagOfWhole, itemOfWhole, null, false, Format, null);
+                    }
                 }
 
-                var (tag, item) = NameTemplate.Expand(Tag, Item, catalog, variables);
+                var (tag, item) = NameTemplate.Expand(Tag, Item, catalog, variables, resolved, inValue: true);
                 return new Placeholder(Source, Length, tag, item, Offset, Wrap, Format, null);
             }
 

@@ -257,6 +257,7 @@ namespace NexaEmulator.Desktop.ViewModels
         private string _value;
         private string? _error;
         private IReadOnlyList<FieldWarning> _warnings = Array.Empty<FieldWarning>();
+        private string _hint = string.Empty;
 
         public PropertyRow(NodePropertyInfo info, string value)
         {
@@ -336,6 +337,18 @@ namespace NexaEmulator.Desktop.ViewModels
             get => _warnings;
             set => Set(ref _warnings, value);
         }
+
+        /// <summary>칸 아래의 흐린 글(이름에 변수가 있으면 맞는 블록).</summary>
+        public string Hint
+        {
+            get => _hint;
+            set
+            {
+                if (Set(ref _hint, value)) Raise(nameof(HasHint));
+            }
+        }
+
+        public bool HasHint => _hint.Length > 0;
 
         private static bool IsAll(string value)
         {
@@ -510,6 +523,7 @@ namespace NexaEmulator.Desktop.ViewModels
             Node = e.NodeId ?? string.Empty;
             Status = e.Status ?? string.Empty;
             Message = e.Message;
+            Names = e.Names;
             var failed = Status == "실패" || Status == "취소" || Status == "Faulted" || Status == "Canceled";
             switch (e.Kind)
             {
@@ -553,6 +567,14 @@ namespace NexaEmulator.Desktop.ViewModels
         public string Status { get; }
 
         public string Message { get; }
+
+        /// <summary>이 줄의 노드가 이름 안의 변수를 푼 것.</summary>
+        public IReadOnlyList<ResolvedName> Names { get; }
+
+        /// <summary>고른 줄의 실행에서 풀린 이름과 주소를 한 줄에 하나씩. 없으면 빈 글.</summary>
+        public static string DescribeNames(IEnumerable<RunRow> rows, RunRow? selected) =>
+            selected is null ? string.Empty
+                : string.Join("\n", rows.Where(r => r.RunId == selected.RunId).Reverse().SelectMany(r => r.Names).Select(n => n.ToString()).Distinct());
     }
 
     public enum CommKind

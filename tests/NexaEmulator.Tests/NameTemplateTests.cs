@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
+using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
@@ -48,6 +49,9 @@ namespace NexaEmulator.Tests
             Assert.Equal(2, NameTemplate.FindBlocks("PORT_STATE_{$port:00}_BLOCK", catalog).Count);
             Assert.Empty(NameTemplate.FindBlocks("PORT_STATE_{$port:000}_BLOCK", catalog));
             Assert.Single(NameTemplate.FindBlocks("PORT_STATE_02_BLOCK", catalog));
+            Assert.Equal("맞는 블록 2개: PORT_STATE_01_BLOCK, PORT_STATE_02_BLOCK", NameTemplate.DescribeMatches("PORT_STATE_{$port}_BLOCK", catalog));
+            Assert.Equal("맞는 블록 6개: PORT_STATE_01_BLOCK, PORT_STATE_02_BLOCK, PORT_MOVE_REQUEST_01_BLOCK 외 3개", NameTemplate.DescribeMatches("PORT_{$x}_BLOCK", catalog));
+            Assert.Equal(string.Empty, NameTemplate.DescribeMatches("PORT_STATE_02_BLOCK", catalog));
             Assert.Equal("02", NameTemplate.ToRegex("PORT_STATE_{$port}_BLOCK").Match("PORT_STATE_02_BLOCK").Groups["v0"].Value);
             Assert.DoesNotMatch(NameTemplate.ToRegex("A{$x}B{$x}"), "A1B2");
             Assert.Matches(NameTemplate.ToRegex("A{$x}B{$x}"), "A1B1");
@@ -142,7 +146,18 @@ namespace NexaEmulator.Tests
             Assert.Empty(model.CheckTags(device.Catalog));
             var (summaries, events) = await RunAsync(device, model);
             Assert.True(summaries[0].Status == WorkflowRunStatus.Succeeded, summaries[0].Fault);
+            string Message(int index) => events.Single(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == nodes[index].Id).Message;
             Assert.Equal("CARR-9", events.Single(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == nodes.Last().Id).Message);
+            Assert.Equal("PORT_STATE_02_BLOCK.QTY ← 7 (이름: PORT_STATE_{$port:00}_BLOCK.{$field})", Message(2));
+            Assert.Equal("PORT_STATE_02_BLOCK.STATE ← 1; PORT_MOVE_REPLY_02_BLOCK.RESULT ← 7 ({PORT_STATE_{$port:00}_BLOCK.{$field}}) " +
+                         "(이름: PORT_STATE_{$port:00}_BLOCK.STATE, PORT_MOVE_REPLY_{$port:00}_BLOCK.RESULT)", Message(3));
+            var names = events.Single(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == nodes[3].Id).Names;
+            Assert.Equal(new[] { "PORT_STATE_02_BLOCK.STATE D1020", "PORT_MOVE_REPLY_02_BLOCK.RESULT D1221", "PORT_STATE_02_BLOCK.QTY D1031" }, names.Select(n => n.Name + " " + n.Address));
+            Assert.Empty(events.Single(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == nodes[0].Id).Names);
+
+            var rows = events.AsEnumerable().Reverse().Select(e => new RunRow(e)).ToList();
+            Assert.StartsWith("PORT_STATE_02_BLOCK.QTY  D1031  (PORT_STATE_{$port:00}_BLOCK.{$field})\nPORT_STATE_02_BLOCK.STATE  D1020", RunRow.DescribeNames(rows, rows[0]));
+            Assert.Equal(string.Empty, RunRow.DescribeNames(rows, null));
             Assert.Equal("1,CARR-9,7", device.ReadBlock(device.RequireBlock("PORT_STATE_02_BLOCK")));
             Assert.Equal("0,,0", device.ReadBlock(device.RequireBlock("PORT_STATE_01_BLOCK")));
         }
