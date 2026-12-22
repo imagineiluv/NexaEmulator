@@ -48,6 +48,8 @@ namespace NexaEmulator.Desktop.ViewModels
                 case "also":
                 case "while":
                     return ConditionList.Rewrite(value, Rename);
+                case "args":
+                    return ArgumentList.Rewrite(value, Rename);
                 case "reads":
                     return ReadList.Rewrite(value, Rename);
                 case "writes":

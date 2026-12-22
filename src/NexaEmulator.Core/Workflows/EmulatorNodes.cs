@@ -31,6 +31,8 @@ namespace NexaEmulator.Workflows
         Writes,
         /// <summary>변수로 읽을 값 목록(<see cref="ReadList"/>). 한 줄에 하나.</summary>
         Reads,
+        /// <summary>부르기 전에 정할 변수 목록(<see cref="ArgumentList"/>). 한 줄에 하나.</summary>
+        Args,
     }
 
     /// <summary>노드 속성 하나의 설명. 편집 화면이 이것으로 입력 칸을 만든다.</summary>
@@ -101,6 +103,8 @@ namespace NexaEmulator.Workflows
         private static readonly NodePropertyInfo Also = new NodePropertyInfo("also", "함께 볼 조건(;로 나눔. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0)", NodePropertyKind.Text, false);
         private static readonly NodePropertyInfo Match = new NodePropertyInfo("match", "조건 묶기(모두 또는 하나라도)", NodePropertyKind.Match, false);
         private static readonly NodePropertyInfo VariableName = new NodePropertyInfo("name", "변수 이름(예: count. {$count}로 쓴다)", NodePropertyKind.Text, true);
+        private static readonly NodePropertyInfo Args = new NodePropertyInfo("args", "넘길 값(부르기 전에 정할 변수, 한 줄에 하나. 예: port = 02)", NodePropertyKind.Args, false);
+
         private static readonly NodePropertyInfo Workflow = new NodePropertyInfo("workflow", "부를 워크플로우(id나 이름)", NodePropertyKind.Text, true);
 
         public static IReadOnlyList<NodeTypeInfo> All { get; } = new[]
@@ -155,17 +159,19 @@ namespace NexaEmulator.Workflows
             new NodeTypeInfo("flow.call", "워크플로우 호출", "같은 장치의 다른 워크플로우(id나 이름)를 실행하고 끝날 때까지 기다린다. 성공하면 out, 아니면 failed. " +
                 "부른 워크플로우는 이 실행의 변수를 같이 쓴다(트리거·정지와 관계없이 돈다). 호출은 " + WorkflowEngine.MaxCallDepth + "단계까지.",
                 typeof(FlowCallNode), new[] { "out", "failed" },
-                new[] { Workflow }),
+                new[] { Workflow, Args }),
             new NodeTypeInfo("flow.repeat", "반복", "다른 워크플로우를 정한 횟수만큼(또는 조건이 참인 동안) 차례로 부른다. 연결선은 되돌아갈 수 없어 반복할 부분은 따로 둔다. " +
-                "차례(1부터)는 변수에 넣는다. 다 돌면 done, 한 번이라도 실패하면 failed.",
+                "차례(1부터)는 변수에 넣는다. \"돌 값\"을 적으면 횟수 대신 그 값들을 차례로 변수에 넣는다(포트 01, 02를 돌 때). 다 돌면 done, 한 번이라도 실패하면 failed.",
                 typeof(FlowRepeatNode), new[] { "done", "failed" },
                 new[]
                 {
                     Workflow,
-                    new NodePropertyInfo("count", "횟수(0이면 조건이 참인 동안, 최대 " + FlowRepeatNode.MaxIterations + "번)", NodePropertyKind.Integer, true, "3"),
+                    new NodePropertyInfo("count", "횟수(0이면 조건이 참인 동안, 최대 " + FlowRepeatNode.MaxIterations + "번)", NodePropertyKind.Integer, false, "3"),
+                    new NodePropertyInfo("items", "돌 값(쉼표로 나눔. 예: 01,02,03. 적으면 횟수는 보지 않는다)", NodePropertyKind.Text, false),
                     new NodePropertyInfo("while", "돌 때마다 먼저 볼 조건(;로 나눔. 예: $index <= 10; EQ_STATUS.MODE = 1)", NodePropertyKind.Text, false),
                     Match,
-                    new NodePropertyInfo("index", "차례를 넣을 변수(비우면 index)", NodePropertyKind.Text, false),
+                    new NodePropertyInfo("index", "차례나 돌 값을 넣을 변수(비우면 index)", NodePropertyKind.Text, false),
+                    Args,
                 }),
         };
 
@@ -720,8 +726,9 @@ namespace NexaEmulator.Workflows
         {
             var workflow = Text(context, "workflow").Trim();
             var call = Run.Call ?? throw new InvalidOperationException("이 실행에서는 다른 워크플로우를 부를 수 없다.");
+            var passed = ArgumentList.Apply(ArgumentList.Parse(OptionalText(context, "args")), Expand, Run.Variables);
             var summary = await call(workflow, Run, cancellationToken).ConfigureAwait(false);
-            var text = workflow + " #" + summary.RunId.ToString(CultureInfo.InvariantCulture) + ": " + summary.Status + (summary.Fault is null ? string.Empty : " — " + summary.Fault);
+            var text = workflow + (passed.Length == 0 ? string.Empty : " (" + passed + ")") + " #" + summary.RunId.ToString(CultureInfo.InvariantCulture) + ": " + summary.Status + (summary.Fault is null ? string.Empty : " — " + summary.Fault);
             return (summary.Status == WorkflowRunStatus.Succeeded ? "out" : "failed", text);
         }
     }
@@ -737,21 +744,24 @@ namespace NexaEmulator.Workflows
         protected override async Task<(string? Port, string Message)> ExecuteCoreAsync(WorkflowNodeContext context, CancellationToken cancellationToken)
         {
             var workflow = Text(context, "workflow").Trim();
-            var count = Integer(context, "count");
+            var itemsText = OptionalText(context, "items");
+            var items = itemsText is null ? null : Expand(itemsText).Split(',').Select(v => v.Trim()).Where(v => v.Length > 0).ToList();
+            var count = items is null ? Integer(context, "count") : items.Count;
+            var arguments = ArgumentList.Parse(OptionalText(context, "args"));
             var whileText = OptionalText(context, "while");
             var match = OptionalText(context, "match");
             var index = RunVariables.RequireName(OptionalText(context, "index") ?? "index", "노드 " + context.NodeId);
             if (count > MaxIterations) throw new InvalidOperationException("노드 " + context.NodeId + "의 횟수 " + count + "는 " + MaxIterations + "번을 넘는다.");
-            if (count == 0 && whileText is null) throw new InvalidOperationException("노드 " + context.NodeId + ": 횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
+            if (count == 0 && items is null && whileText is null) throw new InvalidOperationException("노드 " + context.NodeId + ": 횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
             var conditions = whileText is null ? null : ConditionList.Parse(whileText);
             var call = Run.Call ?? throw new InvalidOperationException("이 실행에서는 다른 워크플로우를 부를 수 없다.");
             var done = 0;
-            var ending = "횟수를 다 돌았다";
-            for (var i = 1; count == 0 || i <= count; i++)
+            var ending = items is null ? "횟수를 다 돌았다" : "값을 다 돌았다";
+            for (var i = 1; (count == 0 && items is null) || i <= count; i++)
             {
                 if (i > MaxIterations) throw new InvalidOperationException("노드 " + context.NodeId + ": 반복이 " + MaxIterations + "번을 넘었다. 조건(while)이 거짓이 되는지 본다.");
                 cancellationToken.ThrowIfCancellationRequested();
-                Run.Variables[index] = i.ToString(CultureInfo.InvariantCulture);
+                Run.Variables[index] = items is null ? i.ToString(CultureInfo.InvariantCulture) : items[i - 1];
                 if (conditions != null)
                 {
                     var (ok, text) = ConditionList.Evaluate(ConditionList.Expand(conditions, Run.Device, Run.Variables), match, Run.Device, Run.Variables);
@@ -762,9 +772,10 @@ namespace NexaEmulator.Workflows
                     }
                 }
 
+                ArgumentList.Apply(arguments, Expand, Run.Variables);
                 var summary = await call(workflow, Run, cancellationToken).ConfigureAwait(false);
                 if (summary.Status != WorkflowRunStatus.Succeeded)
-                    return ("failed", workflow + " " + i + "번째 #" + summary.RunId.ToString(CultureInfo.InvariantCulture) + ": " + summary.Status +
+                    return ("failed", workflow + " " + i + "번째" + (items is null ? string.Empty : "(" + items[i - 1] + ")") + " #" + summary.RunId.ToString(CultureInfo.InvariantCulture) + ": " + summary.Status +
                                       (summary.Fault is null ? string.Empty : " — " + summary.Fault) + " (앞의 " + done + "번은 성공)");
                 done++;
             }

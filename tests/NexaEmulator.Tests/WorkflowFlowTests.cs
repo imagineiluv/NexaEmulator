@@ -243,6 +243,59 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Arguments_are_read_checked_and_only_tag_names_are_renamed()
+        {
+            Assert.Equal(new[] { "port=02", "lot={EQ_STATUS.MODE}; x" }, ArgumentList.Parse("$port = 02\nlot = \"{EQ_STATUS.MODE}; x\"").Select(a => a.Key + "=" + a.Value));
+            Assert.Contains("변수 이름 '1x'이 틀렸다", Assert.Throws<FormatException>(() => ArgumentList.Parse("1x = 1")).Message);
+            Assert.Equal("a = {NEW.X}; b = A.X", ArgumentList.Rewrite("a = {A.X}; b = A.X", (tag, item) => (tag == "A" ? "NEW" : tag, item)));
+
+            var variables = new Dictionary<string, string> { ["a"] = "1", ["b"] = "2" };
+            Assert.Equal("a = 2, b = 1", ArgumentList.Apply(ArgumentList.Parse("a = {$b}; b = {$a}"), t => t == "{$b}" ? variables["b"] : variables["a"], variables));
+            Assert.Equal("2 1", variables["a"] + " " + variables["b"]);
+
+            var model = Manual("main");
+            var call = Add(model, "flow.call", ("workflow", "step"), ("args", "a = 1; a = {EQ_STATUS.MOED}"));
+            var repeat = Add(model, "flow.repeat", ("workflow", "step"), ("count", ""), ("items", "01,{NONE.X}"));
+            Assert.Equal(new[]
+            {
+                "노드 call1 넘길 값: 변수 $a를 두 번 정한다. 뒤의 값만 남는다.",
+                "노드 call1 넘길 값 a: {EQ_STATUS.MOED}의 블록 EQ_STATUS에 항목 'MOED'가 없다. 혹시 MODE?",
+                "노드 repeat1 돌 값: {NONE.X}의 태그(블록) 'NONE'가 없다.",
+            }, model.CheckTags(TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null)));
+            Assert.Equal("→ step (a = 1, a = {EQ_STATUS.MOED})", call.Summary());
+            Assert.Equal("→ step [01,{NONE.X}]", repeat.Summary());
+            Assert.DoesNotContain(model.Compile().Errors, e => e.Contains("돌 값"));
+            repeat.SetText(repeat.Type!.Properties.Single(p => p.Name == "items"), string.Empty);
+            Assert.Contains(model.Compile().Errors, e => e.Contains("횟수나 돌 값을 적어야 한다. (repeat1)"));
+        }
+
+        [Fact]
+        public async Task Call_passes_arguments_and_repeat_walks_the_items()
+        {
+            var step = Manual("step");
+            Add(step, "log", ("message", "{$port}/{$lot}"));
+            var main = Manual("main");
+            var list = Add(main, "var.set", ("name", "ports"), ("value", "01, 02,,07"));
+            var call = Add(main, "flow.call", ("workflow", "step"), ("args", "port = 99\nlot = \"A;{$ports}\""));
+            var each = Add(main, "flow.repeat", ("workflow", "step"), ("count", "1"), ("items", "{$ports}"), ("index", "port"), ("args", "lot = L-{$port}"));
+            var none = Add(main, "flow.repeat", ("workflow", "step"), ("items", ","), ("index", "port"));
+            Link(main, list, "out", call);
+            Link(main, call, "out", each);
+            Link(main, each, "done", none);
+
+            var (summary, events, device) = await RunAsync("main", null, main, step);
+            await using (device)
+            {
+                Assert.True(summary!.Status == WorkflowRunStatus.Succeeded, summary.Fault);
+                Assert.Equal(new[] { "99/A;01, 02,,07", "01/L-01", "02/L-02", "07/L-07" },
+                    events.Where(e => e.Kind == RunEventKind.NodeFinished && e.WorkflowId == "step").Select(e => e.Message));
+                Assert.StartsWith("step (port = 99, lot = A;01, 02,,07) #", Finished(events, "main", call.Id).Message);
+                Assert.Equal("step 3번 돌았다(값을 다 돌았다).", Finished(events, "main", each.Id).Message);
+                Assert.Equal("step 0번 돌았다(값을 다 돌았다).", Finished(events, "main", none.Id).Message);
+            }
+        }
+
+        [Fact]
         public async Task Variable_names_are_checked_in_templates_conditions_and_nodes()
         {
             var catalog = Catalog();

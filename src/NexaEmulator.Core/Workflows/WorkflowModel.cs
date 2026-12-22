@@ -84,6 +84,7 @@ namespace NexaEmulator.Workflows
                     break;
                 case NodePropertyKind.Writes:
                 case NodePropertyKind.Reads:
+                case NodePropertyKind.Args:
                     Properties[property.Name] = JsonValues.String(value.Replace("\r\n", "\n"));
                     break;
                 default:
@@ -113,6 +114,15 @@ namespace NexaEmulator.Workflows
                 return " + " + also.Trim();
             }
         }
+
+        /// <summary>넘길 값을 괄호에.</summary>
+        private string PassedText()
+        {
+            var lines = Lines(GetText("args"));
+            return lines.Count == 0 ? string.Empty : " (" + string.Join(", ", lines) + ")";
+        }
+
+        private static List<string> Lines(string text) => text.Split(new[] { '\n', ';' }).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
 
         /// <summary>쓸 값 목록을 앞의 두 줄과 남은 수로.</summary>
         private string WritesSummary()
@@ -148,7 +158,7 @@ namespace NexaEmulator.Workflows
                     var from = GetText("fromItem");
                     return Target() + " ← " + GetText("fromTag") + (from.Length == 0 ? string.Empty : "." + from);
                 case "plc.read":
-                    var lines = GetText("reads").Split(new[] { '\n', ';' }).Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+                    var lines = Lines(GetText("reads"));
                     return string.Join(", ", lines.Take(2)) + (lines.Count > 2 ? " 외 " + (lines.Count - 2) + "개" : string.Empty);
                 case "delay":
                     return GetText("ms") + "ms";
@@ -163,12 +173,13 @@ namespace NexaEmulator.Workflows
                 case "flow.chance":
                     return GetText("percent") + "%";
                 case "flow.call":
-                    return "→ " + GetText("workflow");
+                    return "→ " + GetText("workflow") + PassedText();
                 case "flow.repeat":
+                    var items = GetText("items").Trim();
                     var count = GetText("count");
                     var condition = GetText("while").Trim();
-                    return "→ " + GetText("workflow") + " " + (count == "0" ? string.Empty : "×" + count) +
-                           (condition.Length == 0 ? string.Empty : (count == "0" ? string.Empty : ", ") + condition + " 동안");
+                    return "→ " + GetText("workflow") + " " + (items.Length > 0 ? "[" + items + "]" : count == "0" ? string.Empty : "×" + count) +
+                           (condition.Length == 0 ? string.Empty : (items.Length == 0 && count == "0" ? string.Empty : ", ") + condition + " 동안") + PassedText();
                 default:
                     return string.Join(", ", Properties.Select(p => p.Key + "=" + Condition.ToText(p.Value)));
             }
@@ -335,6 +346,8 @@ namespace NexaEmulator.Workflows
             if (trigger != null) errors.Add(trigger);
             errors.AddRange(Nodes.Where(n => n.TypeId == "plc.write" && n.GetText("tag").Trim().Length == 0 && n.GetText("writes").Trim().Length == 0)
                 .Select(n => "쓸 태그나 쓸 값 목록을 적어야 한다. (" + n.Id + ")"));
+            errors.AddRange(Nodes.Where(n => n.TypeId == "flow.repeat" && n.GetText("count").Trim().Length == 0 && n.GetText("items").Trim().Length == 0)
+                .Select(n => "횟수나 돌 값을 적어야 한다. (" + n.Id + ")"));
 
             WorkflowCompilationResult result;
             try
@@ -437,12 +450,14 @@ namespace NexaEmulator.Workflows
                 var target = node.GetText("workflow").Trim();
                 if (target.Length > 0 && (string.Equals(target, Id, StringComparison.OrdinalIgnoreCase) || string.Equals(target, Name, StringComparison.OrdinalIgnoreCase)))
                     Add(node, "workflow", "자기 자신(" + target + ")을 부른다. 호출은 " + WorkflowEngine.MaxCallDepth + "단계에서 멈춘다.");
+                if (node.GetText("args").Trim().Length > 0) AddAll(node, "args", ArgumentList.Find("노드 " + node.Id + " 넘길 값", node.GetText("args"), catalog));
                 if (node.TypeId != "flow.repeat") continue;
+                AddAll(node, "items", ValueTemplate.Find("노드 " + node.Id + " 돌 값", node.GetText("items"), catalog));
                 var index = node.GetText("index").Trim().TrimStart('$');
                 if (index.Length > 0 && !RunVariables.IsValidName(index)) Add(node, "index", "차례 변수 이름 '" + index + "'이 틀렸다.");
                 if (node.GetText("while").Trim().Length > 0 || node.GetText("match").Trim().Length > 0)
                     AddAll(node, "while", ConditionList.Find("노드 " + node.Id + " 조건", node.GetText("while"), node.GetText("match"), catalog));
-                else if (node.GetText("count").Trim() == "0") Add(node, "while", "횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
+                else if (node.GetText("count").Trim() == "0" && node.GetText("items").Trim().Length == 0) Add(node, "while", "횟수가 0이면 돌 때마다 볼 조건(while)을 적는다.");
             }
 
             return problems;

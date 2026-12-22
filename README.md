@@ -333,8 +333,8 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `var.random` | `min`~`max`(둘 다 포함) 사이의 정수 하나를 골라 변수에 넣는다. | `name`, `min`, `max` |
 | `var.check` | 변수 값을 한 번 보고 `true`/`false` 포트로 나간다. | `name`, `op`, `value` |
 | `flow.chance` | `percent`%로 `yes`, 아니면 `no` 포트로 나간다. 가끔 나는 알람·불량을 흉내 낸다. | `percent` |
-| `flow.call` | 같은 장치의 다른 워크플로우(id나 이름)를 돌리고 끝날 때까지 기다린다. 성공하면 `out`, 아니면 `failed`. | `workflow` |
-| `flow.repeat` | 다른 워크플로우를 `count`번(0이면 `while`이 참인 동안) 차례로 부른다. 차례(1부터)는 `index` 변수(기본 `index`)에 넣는다. 다 돌면 `done`, 한 번이라도 실패하면 `failed`. | `workflow`, `count`, `while`, `match`, `index` |
+| `flow.call` | 같은 장치의 다른 워크플로우(id나 이름)를 돌리고 끝날 때까지 기다린다. 성공하면 `out`, 아니면 `failed`. | `workflow`, `args` |
+| `flow.repeat` | 다른 워크플로우를 `count`번(0이면 `while`이 참인 동안) 차례로 부른다. 차례(1부터)는 `index` 변수(기본 `index`)에 넣는다. `items`를 적으면 `count` 대신 그 값들을 차례로 넣는다. 다 돌면 `done`, 한 번이라도 실패하면 `failed`. | `workflow`, `count`, `items`, `while`, `match`, `index`, `args` |
 
 - `tag`는 MAP의 블록 이름이다. IOConfig를 같이 쓰면 IOName도 된다.
 - `item`은 블록 안의 항목 이름이다. 블록에 항목이 하나뿐이면 비워도 된다(`plc.check`, `plc.wait`, `plc.copy`, `write` 트리거). 값 하나짜리 블록(`PORT_MOVE_REQUEST_01_BLOCK` 같은)은 항목 이름을 몰라도 블록 이름만으로 가리킬 수 있다. 항목이 여럿인 블록에서 비우면 워크플로우 경고가 나오고 실행하면 실패한다. `plc.write`에서 비우면 블록 전체에 쓴다.
@@ -362,6 +362,8 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 - 호출(`flow.call`·`flow.repeat`):
   - 부른 워크플로우는 트리거·정지 상태와 관계없이 부른 쪽 실행 안에서 돌고, 부른 쪽이 멈추면 같이 멈춘다. 진행 탭에는 따로 실행 번호를 받아 "호출: 부른 워크플로우 #번호"로 남는다.
   - 호출은 8단계까지다. 자기 자신을 부르면 워크플로우 경고가 나오고, 실행하면 8단계에서 실패한다.
+  - `args`: 부르기 전에 정할 변수를 한 줄에 하나씩(`;`로도 나눔) 적는다. 예: `port = 02; lot = {$lot}`. 값은 모두 먼저 바꾼 뒤에 넣는다. 변수는 부른 쪽과 같이 쓰므로 부른 뒤에도 남는다. `flow.repeat`는 돌 때마다 다시 넣는다(차례 변수를 쓸 수 있다).
+  - `items`: `01,02,03`처럼 쉼표로 나눈 값. 자리표시를 먼저 바꾼 뒤 나누고, 빈 값은 뺀다. `while`을 같이 적으면 돌기 전마다 본다. 예제는 `samples\ports`의 `port-init`이다.
   - `flow.repeat`는 `count`가 0이면 `while`이 있어야 하고, 많아도 100000번에서 멈춘다. `while`은 돌기 전마다 다시 본다.
 - 여러 조건(여러 태그를 함께 보기). 예제는 `reference-features`의 아래 줄 ①~⑤다.
   - 이어 붙이기: `plc.check`의 `true`를 다음 `plc.check`로 이으면 "그리고", `false`를 이으면 "또는"이다. 갈래를 다시 합치는 노드는 `joinPolicy: any`로 둔다.
@@ -389,7 +391,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 
 | 워크플로우 | 트리거 | 하는 일 |
 | --- | --- | --- |
-| `port-init` | 시작 | 차례를 변수 `port`에 넣어 `port-init-one`을 두 번 부른다. |
+| `port-init` | 시작 | 포트 번호 1, 2를 변수 `port`에 차례로 넣어 `port-init-one`을 부른다(`items`). |
 | `port-init-one` | 수동 | `PORT_STATE_{$port:00}_BLOCK`에 초기값을 쓴다. |
 
 **`samples\scenario\emulator.yaml`**: 시나리오 예제. 클라이언트의 PLC 처리 코드를 읽고, 클라이언트가 기대하는 설비 쪽 주고받기를 워크플로우로 만들었다.
