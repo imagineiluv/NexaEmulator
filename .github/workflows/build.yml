@@ -41,6 +41,11 @@ jobs:
           & ./dist/NexaEmulator.Console.exe dist/samples/emulator.yaml --expect dist/samples/emulator.expect.yaml --report expect-result/sample.xml
           if ($LASTEXITCODE -ne 0) { throw "기대 시험 샘플이 실패했다(종료 코드 $LASTEXITCODE)." }
 
+      # 콘솔 모드를 진짜 Windows 서비스로 설치·시작·강제 종료·제거해 본다(러너는 관리자다). 만든 것은 스크립트가 지운다.
+      - name: Install and run as a Windows service
+        shell: pwsh
+        run: ./tools/Test-Service.ps1
+
       - name: Upload expectation result
         if: always()
         uses: actions/upload-artifact@v4

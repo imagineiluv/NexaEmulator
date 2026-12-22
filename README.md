@@ -210,6 +210,7 @@ Invoke-RestMethod http://127.0.0.1:8790/api/health     # 상태 끝점
 - 서비스를 멈추면(또는 PC를 끄면) 워크플로우를 멈추고 장치를 닫는다. 설정 오류 등으로 실행기가 스스로 끝나면 그 종료 코드로 서비스가 멈추고, 복구 설정이 다시 띄운다.
 - 상태 끝점은 원격 제어의 `GET /api/health`다. 켜 둔 장치가 모두 떠 있으면 200 `{"status": "ok", ...}`, 띄우지 못한 장치가 있으면 503 `degraded`와 장치별 이유. 받지 않기(suspend)로 멈춘 장치는 세기만 한다.
 - 관리자 권한이 없으면 sc.exe가 거부하고 종료 코드 7이다.
+- 설치가 되는 PC인지 미리 보려면 관리자 PowerShell에서 `.\tools\Test-Service.ps1`을 돌린다. 시험용 서비스(`NexaEmulatorCheck`)와 폴더(`C:\NexaServiceCheck`)를 만들어 설치·시작·강제 종료 뒤 다시 뜨기·제거를 보고 모두 지운다. CI도 push와 PR마다 돌린다.
 
 ### 기대 시험(`--expect`)
 
@@ -618,7 +619,8 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
 | `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/ports`는 포트가 둘인 장치, `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
-| `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플. `release.yml`: 태그 `v*`를 올리면 릴리스 |
+| `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플, 서비스 설치 시험. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
+| `tools/Test-Service.ps1` | Windows 서비스 설치 시험(관리자). `dist`를 시험용 서비스로 설치해 보고 지운다 |
 
 실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.
