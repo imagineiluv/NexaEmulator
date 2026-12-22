@@ -21,8 +21,11 @@ namespace NexaEmulator.Tests
         private static TriggerSpec Trigger(string tag = Request, string value = "1", string? also = null, bool queue = false) =>
             new TriggerSpec { Kind = TriggerKind.Write, Tag = tag, Item = "REQ", Value = value, Also = also, AnySource = true, QueueWhileRunning = queue };
 
-        /// <summary>기다렸다가 변수를 적는 워크플로우로 엔진을 띄운다.</summary>
-        private static async Task WithEngineAsync(TriggerSpec trigger, int delayMs, Func<PlcDevice, WorkflowEngine, Func<Func<RunEvent, bool>, List<RunEvent>>, Task> test)
+        /// <summary>
+        /// 변수를 적고 기다리는 워크플로우로 엔진을 띄운다. <paramref name="delayMs"/>가 null이면 <see cref="Release"/>를 부를 때까지 실행이 끝나지 않는다
+        /// (실행 중에 온 트리거를 볼 때 쓴다. 정한 시간만 기다리면 PC가 바쁠 때 다음 신호보다 먼저 끝난다).
+        /// </summary>
+        private static async Task WithEngineAsync(TriggerSpec trigger, int? delayMs, Func<PlcDevice, WorkflowEngine, Func<Func<RunEvent, bool>, List<RunEvent>>, Task> test)
         {
             await using var device = new PlcDevice("PORT_PLC", IPAddress.Loopback, 0, Catalog());
             var folder = Path.Combine(Path.GetTempPath(), "nexa-pattern-" + Guid.NewGuid().ToString("N"));
@@ -32,9 +35,12 @@ namespace NexaEmulator.Tests
                 var model = new WorkflowModel("w", "w") { Trigger = trigger };
                 var log = model.AddNode(EmulatorNodeTypes.Find("log")!, 0, 0);
                 log.SetText(log.Type!.Properties.Single(p => p.Name == "message"), "{$port}/{$triggerBlock}");
-                var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
-                delay.SetText(delay.Type!.Properties[0], delayMs.ToString());
-                model.Edges.Add(new EdgeModel(model.NewEdgeId(), log.Id, "out", delay.Id));
+                var hold = model.AddNode(EmulatorNodeTypes.Find(delayMs is null ? "plc.wait" : "delay")!, 0, 0);
+                if (delayMs is int ms) hold.SetText(hold.Type!.Properties[0], ms.ToString());
+                else
+                    foreach (var (name, value) in new[] { ("tag", "PORT_STATE_01_BLOCK"), ("item", "QTY"), ("op", "eq"), ("value", "9"), ("timeoutMs", "60000") })
+                        hold.SetText(hold.Type!.Properties.Single(p => p.Name == name), value);
+                model.Edges.Add(new EdgeModel(model.NewEdgeId(), log.Id, "out", hold.Id));
                 model.Save(Path.Combine(folder, "w.workflow"));
 
                 using var engine = new WorkflowEngine(device, folder);
@@ -50,6 +56,9 @@ namespace NexaEmulator.Tests
                 Directory.Delete(folder, true);
             }
         }
+
+        /// <summary>끝나지 않게 붙잡아 둔 실행을 모두 놓아준다. 그 뒤에 시작한 실행은 바로 끝난다.</summary>
+        private static void Release(PlcDevice device) => device.WriteItem("PORT_STATE_01_BLOCK", "QTY", "9");
 
         private static void Pulse(PlcDevice device, string port)
         {
@@ -102,19 +111,21 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
-        public Task Ports_run_at_the_same_time_and_each_skips_only_its_own() => WithEngineAsync(Trigger(), 600, async (device, engine, find) =>
+        public Task Ports_run_at_the_same_time_and_each_skips_only_its_own() => WithEngineAsync(Trigger(), null, async (device, engine, find) =>
         {
             Pulse(device, "02");
-            await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.RunStarted).Count == 1, "02가 돈다");
+            await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "log1").Count == 1, "02가 돈다");
             Pulse(device, "01");
             await TestSupport.EventuallyAsync(() => engine.RunningCount == 2, "01도 같이 돈다");
             Pulse(device, "02");
             await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.Notice).Count == 1, "02는 건너뛴다");
             var notice = find(e => e.Kind == RunEventKind.Notice).Single();
             Assert.Equal(("건너뜀", "port=02"), (notice.Status, notice.Lane));
+            await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "log1").Count == 2, "01도 변수를 적는다");
 
-            await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.RunFinished).Count == 2, "둘 다 끝난다");
-            Assert.False(engine.Workflows.Single().IsRunning);
+            Release(device);
+            await TestSupport.EventuallyAsync(() => !engine.Workflows.Single().IsRunning, "둘 다 끝난다");
+            Assert.Equal(2, find(e => e.Kind == RunEventKind.RunFinished).Count);
             Assert.Equal(new[] { "02/PORT_MOVE_REQUEST_02_BLOCK", "01/PORT_MOVE_REQUEST_01_BLOCK" }, find(e => e.Kind == RunEventKind.NodeFinished && e.NodeId == "log1").Select(e => e.Message));
             var started = find(e => e.Kind == RunEventKind.RunStarted)[0];
             Assert.StartsWith("트리거: PORT_MOVE_REQUEST_02_BLOCK.REQ = 1", started.Message);
@@ -122,16 +133,24 @@ namespace NexaEmulator.Tests
         });
 
         [Fact]
-        public Task Queue_remembers_one_run_for_each_port() => WithEngineAsync(Trigger(queue: true), 300, async (device, engine, find) =>
+        public Task Queue_remembers_one_run_for_each_port() => WithEngineAsync(Trigger(queue: true), null, async (device, engine, find) =>
         {
+            var sent = 0;
             foreach (var port in new[] { "01", "02", "01", "02", "01" })
             {
+                // 실행 등록은 스레드 풀에서 한다. 신호마다 시작하거나 예약한 것을 보고 다음을 보낸다.
                 Pulse(device, port);
-                await Task.Delay(30); // 실행 등록은 스레드 풀에서 한다
+                sent++;
+                await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.RunStarted || e.Status == "예약").Count == sent, "신호 " + sent + "번을 받는다");
             }
 
-            await TestSupport.EventuallyAsync(() => find(e => e.Kind == RunEventKind.RunFinished).Count == 4, "포트마다 두 번 돈다");
-            await Task.Delay(400);
+            Assert.Equal(2, engine.RunningCount);
+            Assert.True(engine.Workflows.Single().HasPendingRun);
+            Release(device);
+
+            // 이어서 할 실행이 남아 있으면 실행 중으로 남는다. 풀리면 더 돌 것이 없다.
+            await TestSupport.EventuallyAsync(() => !engine.Workflows.Single().IsRunning, "포트마다 두 번 돌고 끝난다");
+            Assert.Equal(4, find(e => e.Kind == RunEventKind.RunFinished).Count);
             Assert.Equal(new[] { "port=01", "port=01", "port=02", "port=02" }, find(e => e.Kind == RunEventKind.RunStarted).Select(e => e.Lane).OrderBy(l => l));
             Assert.Equal(new[] { "port=01", "port=01", "port=02" }, find(e => e.Status == "예약").Select(e => e.Lane).OrderBy(l => l));
             Assert.False(engine.Workflows.Single().HasPendingRun);
