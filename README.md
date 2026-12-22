@@ -381,6 +381,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   - `args`: 부르기 전에 정할 변수를 한 줄에 하나씩(`;`로도 나눔) 적는다. 예: `port = 02; lot = {$lot}`. 값은 모두 먼저 바꾼 뒤에 넣는다. 변수는 부른 쪽과 같이 쓰므로 부른 뒤에도 남는다. `flow.repeat`는 돌 때마다 다시 넣는다(차례 변수를 쓸 수 있다).
   - `items`: `01,02,03`처럼 쉼표로 나눈 값. 자리표시를 먼저 바꾼 뒤 나누고, 빈 값은 뺀다. `while`을 같이 적으면 돌기 전마다 본다. 예제는 `samples\ports`의 `port-init`이다.
   - `flow.repeat`는 `count`가 0이면 `while`이 있어야 하고, 많아도 100000번에서 멈춘다. `while`은 돌기 전마다 다시 본다.
+  - 실행 하나가 돌릴 수 있는 노드는 부른 워크플로우까지 모두 합쳐 500000번이다. 넘으면 `failed` 포트로 이어 가지 않고 맨 위 실행까지 실패한다(반복 안에서 반복을 부르면 횟수가 곱해진다).
 - 여러 조건(여러 태그를 함께 보기). 예제는 `reference-features`의 아래 줄 ①~⑤다.
   - 이어 붙이기: `plc.check`의 `true`를 다음 `plc.check`로 이으면 "그리고", `false`를 이으면 "또는"이다. 갈래를 다시 합치는 노드는 `joinPolicy: any`로 둔다.
   - 함께 볼 조건: `plc.check`·`plc.wait`·`write` 트리거에 `also`를 적으면 본 조건과 함께 본다. `;`나 줄바꿈으로 나눠 `태그.항목 비교 값`을 적는다. 예: `EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0`. 비교는 `=` `!=`(`<>`, `≠`) `>` `>=`(`≥`) `<` `<=`(`≤`)나 `eq` `ne` `gt` `ge` `lt` `le`. 값에 자리표시 `{태그.항목}`을 넣으면 다른 태그와 비교한다.
