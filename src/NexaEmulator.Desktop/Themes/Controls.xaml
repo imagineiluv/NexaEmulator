@@ -657,6 +657,8 @@
               </Grid.ColumnDefinitions>
               <ContentPresenter ContentSource="Icon" Width="16" Margin="0,0,10,0" VerticalAlignment="Center"
                                 TextElement.Foreground="{TemplateBinding Foreground}" />
+              <TextBlock x:Name="Check" Text="&#xE73E;" Style="{StaticResource Nx.Icon}" Foreground="{DynamicResource Nx.Accent}" Width="16" Margin="0,0,10,0"
+                         VerticalAlignment="Center" Visibility="Collapsed" />
               <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
                                 TextElement.Foreground="{TemplateBinding Foreground}" />
               <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="24,0,0,0" VerticalAlignment="Center"
@@ -666,6 +668,9 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.Hover}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.45" />

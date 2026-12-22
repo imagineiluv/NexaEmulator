@@ -70,6 +70,7 @@
     <Compile Include="ConditionListTests.cs" />
     <Compile Include="ContextMenuTests.cs" />
     <Compile Include="GridTests.cs" />
+    <Compile Include="GridLayoutTests.cs" />
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
     <Compile Include="ExpectationTests.cs" />

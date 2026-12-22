@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Data;
+using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Runtime;
 
 namespace NexaEmulator.Desktop
@@ -15,9 +16,12 @@ namespace NexaEmulator.Desktop
         private readonly TagImportPlan _plan;
         private readonly ICollectionView _view;
 
-        public TagImportWindow(TagImportPlan plan, string source)
+        /// <param name="layout">표의 열 너비·순서를 되살리고, 닫을 때 바뀐 것을 넣는다. 파일에는 부른 쪽이 적는다.</param>
+        public TagImportWindow(TagImportPlan plan, string source, LayoutStore layout)
         {
             InitializeComponent();
+            var grid = new GridLayout(RowsGrid, "TagImport", layout);
+            Closed += (s, e) => grid.Save(layout);
             _plan = plan;
             Title = plan.Device + " 태그 값 넣기";
             HeadingText.Text = plan.Device + "에 넣을 값 미리보기";

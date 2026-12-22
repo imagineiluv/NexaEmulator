@@ -145,6 +145,8 @@
     <Compile Include="Controls\NoticeBar.xaml.cs">
       <DependentUpon>NoticeBar.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\GridLayout.cs" />
+    <Compile Include="LayoutStore.cs" />
     <Compile Include="Controls\TagListEditor.xaml.cs">
       <DependentUpon>TagListEditor.xaml</DependentUpon>
     </Compile>

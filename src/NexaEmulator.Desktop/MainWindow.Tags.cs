@@ -60,9 +60,9 @@ namespace NexaEmulator.Desktop
         private void UpdateIoNameColumns()
         {
             var hasIoNames = _device?.Device?.Catalog.IoTags.Count > 0;
-            TagIoNameColumn.Visibility = hasIoNames ? Visibility.Visible : Visibility.Collapsed;
+            _gridLayouts[TagGrid].SetAvailable(TagIoNameColumn, hasIoNames);
             TagSearchHint.Text = hasIoNames ? "블록, IOName, 항목, 주소 검색…" : "블록, 항목, 주소 검색…";
-            WatchIoNameColumn.Visibility = _host?.Devices.Any(d => d.Device?.Catalog.IoTags.Count > 0) == true ? Visibility.Visible : Visibility.Collapsed;
+            _gridLayouts[WatchGrid].SetAvailable(WatchIoNameColumn, _host?.Devices.Any(d => d.Device?.Catalog.IoTags.Count > 0) == true);
         }
 
         private void ShowTagWarnings(string text, bool warning)
@@ -317,7 +317,7 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
-            var preview = new TagImportWindow(plan, source) { Owner = this };
+            var preview = new TagImportWindow(plan, source, _layout) { Owner = this };
             if (preview.ShowDialog() != true)
             {
                 SetStatus("목록 넣기를 취소했다. 아무것도 쓰지 않았다.");
