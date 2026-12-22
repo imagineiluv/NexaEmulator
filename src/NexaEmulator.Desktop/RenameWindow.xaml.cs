@@ -1,8 +1,12 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using NexaEmulator.Desktop.Controls;
+using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
 
 namespace NexaEmulator.Desktop
@@ -14,6 +18,7 @@ namespace NexaEmulator.Desktop
     public partial class RenameWindow : Window
     {
         private readonly Func<string, string, RenamePlan>? _copy;
+        private readonly MissingNameList? _missing;
 
         /// <summary>있는 파일들의 이름 바꾸기.</summary>
         /// <param name="layout">표의 열 너비·순서를 되살리고, 닫을 때 바뀐 것을 넣는다.</param>
@@ -41,6 +46,27 @@ namespace NexaEmulator.Desktop
                 box.Focus();
                 box.SelectAll();
             };
+        }
+
+        /// <summary>없는 이름 고치기. 이름을 고를 때마다 바뀔 칸을 다시 보인다.</summary>
+        public RenameWindow(string heading, string help, MissingNameList missing, string backupFolder, LayoutStore layout)
+            : this(heading, help, "NameFixes", layout)
+        {
+            _missing = missing ?? throw new ArgumentNullException(nameof(missing));
+            Height = 780;
+            FooterText.Text = "바꾸기 전 파일은 " + backupFolder + "에 남긴다.";
+            MissingPanel.Visibility = Visibility.Visible;
+            MissingRows.ItemsSource = missing.Rows;
+            missing.Changed += (s, e) => ShowMissing();
+            ShowMissing();
+
+            void ShowMissing()
+            {
+                MissingTitle.Text = "MAP에 없는 이름 " + missing.Rows.Count + "개, 고른 것 " + missing.ChosenCount + "개";
+                FillButton.IsEnabled = missing.Rows.Any(r => r.Chosen.Length == 0 && r.Suggestions.Count > 0);
+                Show(missing.Plan());
+                if (missing.ChosenCount == 0) SummaryText.Text = "대신 쓸 이름을 고르면 바뀔 칸이 아래에 나온다. 고르지 않은 이름은 그대로 둔다.";
+            }
         }
 
         private RenameWindow(string heading, string help, string layoutName, LayoutStore layout)
@@ -77,6 +103,20 @@ namespace NexaEmulator.Desktop
             if (_copy != null) Show(_copy(FromBox.Text, ToBox.Text));
         }
 
-        private void OnApply(object sender, RoutedEventArgs e) => DialogResult = true;
+        private void OnPickSuggestion(object sender, RoutedEventArgs e)
+        {
+            var button = (FrameworkElement)sender;
+            var row = button.DataContext is string && ItemsControl.ItemsControlFromItemContainer(VisualTreeHelper.GetParent(button)) is ItemsControl list ? list.DataContext as MissingNameRow : null;
+            if (row != null) row.Chosen = (string)button.DataContext;
+        }
+
+        private void OnFillSuggestions(object sender, RoutedEventArgs e) => _missing?.FillSuggestions();
+
+        private void OnApply(object sender, RoutedEventArgs e)
+        {
+            // 이름을 치던 칸에서 바로 눌러도 그 이름까지 넣는다.
+            TagPicker.CommitFocused(Keyboard.FocusedElement as DependencyObject);
+            if (Plan.CanApply) DialogResult = true;
+        }
     }
 }

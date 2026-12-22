@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
+        xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         Title="이름 바꾸기" Height="620" Width="1000" MinWidth="720" MinHeight="420"
         Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
@@ -33,6 +34,58 @@
         <TextBlock Text="새 글" VerticalAlignment="Center" Margin="0,0,8,0" />
         <TextBox x:Name="ToBox" Width="140" AutomationProperties.Name="새 글" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnNumberChanged" />
       </StackPanel>
+      <!-- 없는 이름 고치기: 이름마다 대신 쓸 이름을 고른다. -->
+      <DockPanel x:Name="MissingPanel" Margin="0,12,0,0" Visibility="Collapsed">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <Button DockPanel.Dock="Right" x:Name="FillButton" Click="OnFillSuggestions" ToolTip="비어 있는 줄을 가장 비슷한 이름으로 채운다. 바꾸기 전에 한 줄씩 확인한다">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE945;" />
+              <TextBlock Text="제안으로 채우기" />
+            </StackPanel>
+          </Button>
+          <TextBlock x:Name="MissingTitle" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
+          <ScrollViewer MaxHeight="252" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <ItemsControl x:Name="MissingRows" Focusable="False" AutomationProperties.Name="없는 이름">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,0,1" Padding="12,6">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.3*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="280" />
+                        <ColumnDefinition Width="1.3*" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Style="{StaticResource MonoCell}" Text="{Binding Text}" Margin="0,0,12,0" />
+                      <TextBlock Grid.Column="1" Style="{StaticResource Cell}" Text="{Binding FilesText}" ToolTip="{Binding Tip}" desktop:TrimmedToolTip.IsEnabled="False"
+                                 Foreground="{DynamicResource Nx.TextMuted}" Margin="0,0,12,0" />
+                      <controls:TagPicker Grid.Column="2" Text="{Binding Chosen, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" BlockSource="{Binding BlockSource}"
+                                          Hint="{Binding Hint}" ErrorText="{Binding Error}" AutomationProperties.Name="{Binding PickerName}" VerticalAlignment="Center" />
+                      <ItemsControl Grid.Column="3" ItemsSource="{Binding Suggestions}" Focusable="False" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Button Click="OnPickSuggestion" Padding="8,2" MinHeight="24" Margin="0,2,6,2" FontSize="{StaticResource Nx.FontSmall}" ToolTip="이 이름으로 고친다"
+                                    AutomationProperties.Name="{Binding}">
+                              <TextBlock Text="{Binding}" />
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+      </DockPanel>
       <TextBlock x:Name="SummaryText" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
     </StackPanel>
 

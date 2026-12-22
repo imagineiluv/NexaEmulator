@@ -169,6 +169,7 @@
     <Compile Include="ThemeManager.cs" />
     <Compile Include="TrimmedToolTip.cs" />
     <Compile Include="ViewModels\FieldWarning.cs" />
+    <Compile Include="ViewModels\MissingNames.cs" />
     <Compile Include="ViewModels\Rows.cs" />
     <Compile Include="ViewModels\SettingsRows.cs" />
     <Compile Include="ViewModels\TagListRow.cs" />

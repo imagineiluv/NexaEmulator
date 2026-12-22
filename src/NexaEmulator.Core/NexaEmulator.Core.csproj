@@ -107,6 +107,7 @@
     <Compile Include="Workflows\TagRenamer.cs" />
     <Compile Include="Workflows\RenamePlan.cs" />
     <Compile Include="Workflows\WorkflowCopy.cs" />
+    <Compile Include="Workflows\NameFixes.cs" />
     <Compile Include="Testing\ExpectationText.cs" />
     <Compile Include="Workflows\NameTemplate.cs" />
     <Compile Include="Workflows\ReadList.cs" />

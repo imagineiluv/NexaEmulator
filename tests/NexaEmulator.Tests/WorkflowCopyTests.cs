@@ -43,7 +43,7 @@ namespace NexaEmulator.Tests
             {
                 Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = "PORT_REQ_01_BLOCK", Item = "PORT_REQ_01", Value = "1", Also = "SIGNALS.READY_01 = 1; SIGNALS.BUSY = 0" },
             };
-            Add(model, "plc.write", ("tag", "PORT_REPLY_01_BLOCK"), ("writes", "LOT_01 = {PORT_REQ_01_BLOCK.REQ}\nREPLY = 1"));
+            Add(model, "plc.write", ("tag", "PORT_REPLY_01_BLOCK"), ("writes", "LOT_01 = {PORT_REQ_01_BLOCK.PORT_REQ_01+1}\nREPLY = 1"));
             Add(model, "log", ("message", "포트 01: {SIGNALS.READY_01}, 1010"));
             Add(model, "flow.call", ("workflow", "port01-end"), ("args", "port = 01"));
             return model;
@@ -80,7 +80,7 @@ namespace NexaEmulator.Tests
             Assert.Equal(("port02-move", "포트 02 이동"), (copy.Id, copy.Name));
             // 항목은 바꾼 이름이라야 맞을 때만 바꾼다: 블록과 이름이 같은 항목, 한 블록에 포트마다 있는 항목.
             Assert.Equal(("PORT_REQ_02_BLOCK", "PORT_REQ_02", "SIGNALS.READY_02 = 1; SIGNALS.BUSY = 0"), (copy.Trigger.Tag, copy.Trigger.Item, copy.Trigger.Also));
-            Assert.Equal(("PORT_REPLY_02_BLOCK", "LOT_01 = {PORT_REQ_02_BLOCK.REQ}\nREPLY = 1"), (copy.Nodes[0].GetText("tag"), copy.Nodes[0].GetText("writes")));
+            Assert.Equal(("PORT_REPLY_02_BLOCK", "LOT_01 = {PORT_REQ_02_BLOCK.PORT_REQ_02+1}\nREPLY = 1"), (copy.Nodes[0].GetText("tag"), copy.Nodes[0].GetText("writes")));
             Assert.Equal("포트 01: {SIGNALS.READY_02}, 1010", copy.Nodes[1].GetText("message"));
             Assert.Equal(("port02-end", "port = 01"), (copy.Nodes[2].GetText("workflow"), copy.Nodes[2].GetText("args")));
 

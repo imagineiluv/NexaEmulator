@@ -28,13 +28,30 @@ namespace NexaEmulator.Desktop
         private void OnRenameIoNames(object sender, RoutedEventArgs e)
         {
             if (!(EditingCatalog is TagCatalog catalog)) return;
-            RenameInFiles("IOName을 블록 이름으로 바꾸기",
+            RenameInFiles((workflows, expectations, ofDevice, backup) => new RenameWindow("IOName을 블록 이름으로 바꾸기",
                 "워크플로우와 기대 시험 파일에 적은 IOName을 MAP의 블록 이름으로 바꾼다. 조건·목록·값의 자리표시까지 바꾸고 뜻은 그대로다. 모두 바꾸면 설정에서 IOConfig를 빼도 된다.",
-                skipped => TagRenamer.ToBlockNames(catalog, skipped));
+                RenamePlan.Create(workflows, expectations, ofDevice, skipped => TagRenamer.ToBlockNames(catalog, skipped)), backup, _layout));
+        }
+
+        private void OnFixMissingNames(object sender, RoutedEventArgs e)
+        {
+            if (!(EditingCatalog is TagCatalog catalog)) return;
+            RenameInFiles((workflows, expectations, ofDevice, backup) =>
+            {
+                var fixes = new NameFixes(workflows, expectations, ofDevice, catalog);
+                var missing = new MissingNameList(fixes, catalog);
+                if (missing.Rows.Count > 0)
+                    return new RenameWindow("MAP에 없는 이름 고치기",
+                        "워크플로우와 기대 시험 파일에 적혔지만 MAP에 없는 블록과 항목이다. 대신 쓸 이름을 고르면 그 이름을 쓰는 모든 파일에서 바꾼다.", missing, backup, _layout);
+                if (fixes.Notes.Count == 0) Notify(NoticeLevel.Success, "워크플로우에 적은 이름이 모두 MAP에 있다");
+                else Notify(NoticeLevel.Warning, "MAP에 없는 이름은 없지만 읽지 못한 파일이 있다", string.Join(Environment.NewLine, fixes.Notes));
+                return null;
+            });
         }
 
         /// <summary>고른 장치의 워크플로우 모두와 설정 폴더의 기대 파일에서 이름을 바꾼다. 미리 보여 주고, 바꾸기를 눌러야 쓴다.</summary>
-        private void RenameInFiles(string heading, string help, Func<Action<string>, TagRename> rules)
+        /// <param name="preview">워크플로우 파일, 기대 파일, 기대의 device가 이 장치인지, 백업 폴더를 받아 보여 줄 창을 만든다. 보여 줄 것이 없으면 null.</param>
+        private void RenameInFiles(Func<IReadOnlyList<string>, IReadOnlyList<string>, Func<string?, bool>, string, RenameWindow?> preview)
         {
             var runtime = _device;
             var engine = runtime?.Engine;
@@ -47,10 +64,11 @@ namespace NexaEmulator.Desktop
             if (!SettleEditing()) return;
 
             var onlyDevice = _host.Devices.Count == 1;
-            var plan = RenamePlan.Create(engine.Workflows.Select(w => w.FilePath).ToList(), ExpectationFiles(),
-                device => device is null ? onlyDevice : string.Equals(device, runtime.Name, StringComparison.OrdinalIgnoreCase), rules);
             var backup = Path.Combine(Path.GetDirectoryName(LayoutFile)!, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + runtime.Name);
-            var window = new RenameWindow(heading, help, plan, backup, _layout) { Owner = this };
+            var window = preview(engine.Workflows.Select(w => w.FilePath).ToList(), ExpectationFiles(),
+                device => device is null ? onlyDevice : string.Equals(device, runtime.Name, StringComparison.OrdinalIgnoreCase), backup);
+            if (window is null) return;
+            window.Owner = this;
             if (window.ShowDialog() != true)
             {
                 SetStatus("이름 바꾸기를 취소했다. 아무것도 바꾸지 않았다.");

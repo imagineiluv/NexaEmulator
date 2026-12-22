@@ -199,6 +199,13 @@ namespace NexaEmulator.Workflows
             return changed ? result.ToString() : text;
         }
 
+        /// <summary><paramref name="whole"/>이 <paramref name="name"/>에 더하기·돌리기를 붙인 글인지(<c>A.COUNT+1%</c>와 <c>A.COUNT</c>).</summary>
+        internal static bool IsSumOf(string whole, string name)
+        {
+            var match = OffsetPattern.Match(whole);
+            return match.Success && match.Groups["ref"].Value.Trim() == name;
+        }
+
         private static bool Has(TagCatalog catalog, string tag, string? item)
         {
             var block = catalog.FindBlock(tag);
@@ -396,8 +403,9 @@ namespace NexaEmulator.Workflows
                 if (IsVariable(Tag)) return Source;
                 if (Whole != null)
                 {
-                    var whole = Whole.Rewrite(rename);
-                    if (whole != Source) return whole;
+                    // 태그만 바뀌었으면 앞부분도 물어야 한다({A.STEP+1}에서 A와 STEP이 함께 바뀌는 경우).
+                    var (wholeTag, wholeItem) = rename(Whole.Tag, Whole.Item);
+                    if (Whole.Item is null ? wholeTag != Whole.Tag : wholeItem != Whole.Item) return wholeItem is null ? wholeTag : wholeTag + "." + wholeItem;
                 }
 
                 var (tag, item) = rename(Tag, Item);
