@@ -448,7 +448,14 @@ namespace NexaEmulator.Runtime
                 }
             }
 
-            if (options.RemotePort is int remotePort) settings.Remote = new RemoteSettings { Port = remotePort };
+            if (options.RemotePort is int remotePort)
+            {
+                // 포트만 바꾼다. 설정의 토큰은 그대로 쓴다.
+                settings.Remote = settings.Remote?.Clone() ?? new RemoteSettings();
+                settings.Remote.Enabled = true;
+                settings.Remote.Port = remotePort;
+            }
+
             console.Write(null, null, BuildInfo.ProductLine + " · 설정 " + path);
             EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
             EmulatorLog.Logged += onLog;
@@ -474,7 +481,8 @@ namespace NexaEmulator.Runtime
                 if (logFiles != null) console.Write(null, null, "기록 파일 " + logFiles.Folder);
                 if (host.Remote != null)
                 {
-                    console.Write(null, null, "원격 제어 " + host.Remote.BaseUrl + " (127.0.0.1만, 인증 없음)");
+                    console.Write(null, null, host.Remote.Description);
+                    logFiles?.Watch(host.Remote);
                     host.Remote.Acted += (s, e) => console.Write(e.Device, null, "원격: " + e.Text, e.Timestamp);
                 }
 

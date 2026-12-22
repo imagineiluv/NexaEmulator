@@ -14,7 +14,7 @@ using NexaLogic.Plc.Simulator;
 namespace NexaEmulator.Runtime
 {
     /// <summary>
-    /// 진행·통신 기록을 날짜마다 파일에 남긴다(comm-yyyyMMdd.log, run-yyyyMMdd.log, 탭으로 나눈 UTF-8).
+    /// 진행·통신 기록을 날짜마다 파일에 남긴다(comm-yyyyMMdd.log, run-yyyyMMdd.log, remote-yyyyMMdd.log, 탭으로 나눈 UTF-8).
     /// 장치 통신 스레드를 막지 않도록 값의 복사본만 큐에 넣고, 블록 찾기·글자 만들기·쓰기는 기록 스레드 하나가 한다.
     /// 화면의 일시정지·거르기와 관계없다.
     /// 오래된 날짜 파일은 열 때와 날짜가 바뀔 때 지운다.
@@ -25,6 +25,9 @@ namespace NexaEmulator.Runtime
 
         public const string RunPrefix = "run";
 
+        /// <summary>원격 제어로 바꾼 것과 거절한 요청.</summary>
+        public const string RemotePrefix = "remote";
+
         /// <summary>쓰지 못하고 쌓인 줄이 이만큼이면 새 줄을 버린다(디스크가 막혔을 때 메모리를 지키려고).</summary>
         internal const int MaxQueued = 200_000;
 
@@ -34,6 +37,7 @@ namespace NexaEmulator.Runtime
         {
             [CommPrefix] = "시각\t장치\t구분\t주소\t크기\t태그\t데이터",
             [RunPrefix] = "시각\t장치\t워크플로우\t실행\t구분\t노드\t상태\t글",
+            [RemotePrefix] = "시각\t보낸 곳\t요청\t경로\t상태\t내용",
         };
 
         private readonly BlockingCollection<Line> _queue = new BlockingCollection<Line>();
@@ -126,6 +130,16 @@ namespace NexaEmulator.Runtime
             {
                 if (!_intervalRuns && IsRoutine(e) && engine.Workflows.Any(w => w.Id == e.WorkflowId && w.Trigger.Kind == TriggerKind.Interval)) return;
                 AddRun(e);
+            };
+        }
+
+        /// <summary>원격 제어의 상태를 바꾸는 요청과 거절한 요청을 남긴다.</summary>
+        public void Watch(RemoteControlServer remote)
+        {
+            if (remote is null) throw new ArgumentNullException(nameof(remote));
+            remote.Handled += (s, e) =>
+            {
+                if (e.IsAudited) Enqueue(RemotePrefix, e.Timestamp, e.From, e.Method, e.Path, e.Status.ToString(CultureInfo.InvariantCulture), e.Detail);
             };
         }
 
@@ -315,7 +329,7 @@ namespace NexaEmulator.Runtime
             }
         }
 
-        /// <summary>오래된 날짜의 comm-·run- 파일을 지운다. 다른 파일은 건드리지 않는다.</summary>
+        /// <summary>오래된 날짜의 comm-·run-·remote- 파일을 지운다. 다른 파일은 건드리지 않는다.</summary>
         private void DeleteOld(DateTime today)
         {
             _cleanedDay = today;
@@ -338,7 +352,7 @@ namespace NexaEmulator.Runtime
         internal static bool TryParseDay(string fileName, out DateTime day)
         {
             day = default;
-            foreach (var prefix in new[] { CommPrefix, RunPrefix })
+            foreach (var prefix in new[] { CommPrefix, RunPrefix, RemotePrefix })
             {
                 var head = prefix + "-";
                 if (!fileName.StartsWith(head, StringComparison.OrdinalIgnoreCase) || !fileName.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;

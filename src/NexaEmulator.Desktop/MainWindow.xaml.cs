@@ -324,7 +324,8 @@ namespace NexaEmulator.Desktop
         {
             if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어를 켜지 못했다", host.RemoteError);
             if (!(host.Remote is RemoteControlServer remote)) return;
-            Notify(NoticeLevel.Info, "원격 제어 " + remote.BaseUrl + " (127.0.0.1만, 인증 없음)");
+            Notify(NoticeLevel.Info, remote.Description);
+            _logFiles?.Watch(remote);
             remote.Acted += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_host != host) return;
