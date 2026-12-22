@@ -25,7 +25,7 @@ namespace NexaEmulator.Desktop
             {
                 _workflowRows.Clear();
                 var engine = _device?.Engine;
-                WorkflowEmptyText.Visibility = engine != null && engine.Workflows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                ShowWorkflowCount();
                 if (engine is null) return;
                 foreach (var entry in engine.Workflows) _workflowRows.Add(new WorkflowRow(entry));
                 WorkflowList.SelectedItem = _workflowRows.FirstOrDefault(r => PathEquals(r.Entry.FilePath, selectedPath));
@@ -34,6 +34,45 @@ namespace NexaEmulator.Desktop
             {
                 _loading = false;
             }
+        }
+
+        // ── 목록에서 찾기
+
+        private void OnWorkflowSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            // 거르면 숨은 카드의 고르기가 풀린다. 열어 둔 워크플로우가 다시 보이면 다시 고른 것으로 둔다(열지는 않는다).
+            var loading = _loading;
+            _loading = true;
+            try
+            {
+                _workflowView.Refresh();
+                WorkflowList.SelectedItem = _workflowRows.FirstOrDefault(r => PathEquals(r.Entry.FilePath, _editingPath));
+            }
+            finally
+            {
+                _loading = loading;
+            }
+
+            ShowWorkflowCount();
+        }
+
+        private void OnWorkflowSearchKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || WorkflowSearchBox.Text.Length == 0) return;
+            WorkflowSearchBox.Clear();
+            e.Handled = true;
+        }
+
+        /// <summary>찾는 중이면 맞는 수와 모두 몇 개인지, 보일 카드가 없으면 그 까닭을 적는다.</summary>
+        private void ShowWorkflowCount()
+        {
+            var text = WorkflowSearchBox.Text;
+            var searching = text.Trim().Length > 0;
+            var shown = _workflowRows.Count(r => r.Matches(text));
+            WorkflowSearchHint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            WorkflowCountText.Text = searching ? shown + " / " + _workflowRows.Count : string.Empty;
+            WorkflowEmptyText.Text = _workflowRows.Count == 0 ? "워크플로우가 없다. + 로 새로 만든다." : "맞는 워크플로우가 없다.";
+            WorkflowEmptyText.Visibility = shown == 0 && _device?.Engine != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnWorkflowSelected(object sender, SelectionChangedEventArgs e)
@@ -83,6 +122,7 @@ namespace NexaEmulator.Desktop
             _dirty = false;
             _editingPath = path;
             engine.Reload();
+            WorkflowSearchBox.Clear(); // 새 카드가 걸러져 안 보이지 않게 한다.
             ShowEditor(WorkflowModel.Load(path), path);
             Tabs.SelectedIndex = 0;
             SetStatus("새 워크플로우: " + path);
@@ -239,7 +279,7 @@ namespace NexaEmulator.Desktop
             // 지운 카드에 있던 포커스를 남은 카드로 돌린다(키보드로 이어서 고르거나 지울 수 있게). 고르지는 않는다.
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                var target = WorkflowList.SelectedItem ?? _workflowRows.FirstOrDefault();
+                var target = WorkflowList.SelectedItem ?? WorkflowList.Items.Cast<object>().FirstOrDefault();
                 if (target != null && WorkflowList.ItemContainerGenerator.ContainerFromItem(target) is ListBoxItem item) item.Focus();
                 else WorkflowList.Focus();
             }));

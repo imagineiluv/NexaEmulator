@@ -145,6 +145,7 @@ namespace NexaEmulator.Desktop.ViewModels
         private string _last = string.Empty;
         private bool _paused;
         private readonly string _loadProblem = string.Empty;
+        private IReadOnlyList<string>? _searchTexts;
         private readonly Dictionary<int, string> _nodeFailures = new Dictionary<int, string>();
 
         // 트리거 변수 값(RunEvent.Lane)마다 마지막 실행이 실패한 이유. 새 것이 뒤에 온다.
@@ -218,6 +219,49 @@ namespace NexaEmulator.Desktop.ViewModels
         public string PauseMenuText => _paused ? "재개" : "정지";
 
         public string PauseGlyph => _paused ? IconGlyphs.Play : IconGlyphs.Stop;
+
+        /// <summary>
+        /// 목록에서 찾는 글에 맞는지. 띄어 쓴 낱말이 모두 이름, 파일 이름, 트리거, 노드가 쓰는 태그·항목·조건 가운데 어딘가에 있어야 한다(대소문자는 가리지 않는다).
+        /// 빈 글에는 늘 맞는다.
+        /// </summary>
+        public bool Matches(string? text)
+        {
+            var words = (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0) return true;
+            _searchTexts ??= SearchTexts().Where(t => t.Length > 0).ToList();
+            return words.All(word => _searchTexts.Any(t => t.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        private IEnumerable<string> SearchTexts()
+        {
+            // 값과 기록 글은 태그를 넣은 것({태그.항목})만 본다. 값 "1" 같은 것까지 보면 찾는 뜻이 없다.
+            static string OnlyWithTags(string? text) => text != null && text.IndexOf('{') >= 0 ? text : string.Empty;
+            yield return Name;
+            yield return System.IO.Path.GetFileNameWithoutExtension(Entry.FilePath);
+            yield return Trigger;
+            if (Entry.Trigger.Kind == TriggerKind.Write)
+            {
+                yield return Entry.Trigger.Item ?? string.Empty;
+                yield return Entry.Trigger.Also ?? string.Empty;
+                yield return OnlyWithTags(Entry.Trigger.Value);
+            }
+
+            foreach (var node in Entry.Model?.Nodes ?? Enumerable.Empty<NodeModel>())
+                foreach (var property in node.Type?.Properties ?? Array.Empty<NodePropertyInfo>())
+                    switch (property.Kind)
+                    {
+                        case NodePropertyKind.Tag:
+                        case NodePropertyKind.Item:
+                        case NodePropertyKind.Conditions:
+                        case NodePropertyKind.Reads:
+                        case NodePropertyKind.Writes:
+                            yield return node.GetText(property.Name);
+                            break;
+                        case NodePropertyKind.Text:
+                            yield return OnlyWithTags(node.GetText(property.Name));
+                            break;
+                    }
+        }
 
         private void RaiseBadge()
         {

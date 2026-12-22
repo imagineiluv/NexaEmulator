@@ -116,6 +116,7 @@ namespace NexaEmulator.Desktop
 
                 engine.Reload();
                 var made = report.Written[0];
+                WorkflowSearchBox.Clear(); // 사본의 카드가 걸러져 안 보이지 않게 한다.
                 ShowEditor(WorkflowModel.Load(made), made);
                 ShowWorkflows();
                 Tabs.SelectedIndex = 0;

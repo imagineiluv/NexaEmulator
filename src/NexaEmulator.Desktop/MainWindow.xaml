@@ -557,8 +557,18 @@
                 </StackPanel>
                 <TextBlock Text="워크플로우" Style="{StaticResource Nx.H2}" />
               </DockPanel>
+              <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+                <TextBox x:Name="WorkflowSearchBox" AutomationProperties.Name="워크플로우 찾기" Padding="28,6,52,6" TextChanged="OnWorkflowSearchChanged"
+                         PreviewKeyDown="OnWorkflowSearchKeyDown" ToolTip="이름, 트리거, 노드가 쓰는 태그·항목으로 찾는다. 낱말을 띄어 쓰면 모두 맞는 것만 보인다. Esc로 지운다" />
+                <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="10,0,0,0" HorizontalAlignment="Left"
+                           Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+                <TextBlock x:Name="WorkflowSearchHint" Text="이름, 태그로 찾기…" Margin="29,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+                <TextBlock x:Name="WorkflowCountText" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" Margin="0,0,10,0"
+                           HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite" />
+              </Grid>
               <TextBlock DockPanel.Dock="Top" x:Name="WorkflowEmptyText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" Visibility="Collapsed"
-                         Text="워크플로우가 없다. + 로 새로 만든다." Margin="2,0,0,8" />
+                         Margin="2,0,0,8" />
               <ListBox x:Name="WorkflowList" Style="{StaticResource Nx.CardList}" ItemContainerStyle="{StaticResource WorkflowCardItem}"
                        SelectionChanged="OnWorkflowSelected" KeyDown="OnWorkflowListKeyDown"
                        PreviewMouseRightButtonDown="OnWorkflowListRightButtonDown">
@@ -567,7 +577,7 @@
                     <StackPanel>
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource WorkflowStatus}" Margin="0,0,6,0" />
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
                       </DockPanel>
                       <TextBlock Text="{Binding Subtitle}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
