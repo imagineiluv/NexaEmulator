@@ -682,10 +682,15 @@
             </Grid.ColumnDefinitions>
 
             <DockPanel>
-              <DockPanel DockPanel.Dock="Top" Margin="20,12,16,12">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                  <Button x:Name="DeleteWorkflowButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteWorkflow"
-                          Margin="0,0,8,0" ToolTip="이 워크플로우를 지운다(파일은 휴지통으로)" AutomationProperties.Name="워크플로우 삭제" />
+              <DockPanel DockPanel.Dock="Top" Margin="20,8,16,12">
+                <!-- 이름은 한 줄을 다 쓴다. 단추와 같은 줄에 두면 옆 칸이 넓을 때 몇 글자만 보인다. -->
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                  <Button x:Name="DeleteWorkflowButton" DockPanel.Dock="Right" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteWorkflow"
+                          Margin="8,0,0,0" ToolTip="이 워크플로우를 지운다(파일은 휴지통으로)" AutomationProperties.Name="워크플로우 삭제" />
+                  <TextBox x:Name="WorkflowNameBox" AutomationProperties.Name="워크플로우 이름" Style="{StaticResource Nx.TitleBox}" TextChanged="OnWorkflowNameChanged" HorizontalAlignment="Left"
+                           MinWidth="240" ToolTip="워크플로우 이름(눌러서 고친다)" />
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
                   <Button x:Name="CheckButton" Click="OnCheckWorkflow" ToolTip="컴파일 오류와 태그 경고를 본다">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE73E;" />
@@ -713,11 +718,8 @@
                     </StackPanel>
                   </Button>
                 </StackPanel>
-                <StackPanel>
-                  <TextBox x:Name="WorkflowNameBox" AutomationProperties.Name="워크플로우 이름" Style="{StaticResource Nx.TitleBox}" TextChanged="OnWorkflowNameChanged" HorizontalAlignment="Left"
-                           MinWidth="240" ToolTip="워크플로우 이름(눌러서 고친다)" />
-                  <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
               </DockPanel>
 
               <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
@@ -1098,7 +1100,7 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="워크플로우" Width="1.2*" MinWidth="110">
+                  <DataGridTemplateColumn Header="워크플로우" Width="2.2*" MinWidth="150">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Workflow}" Style="{StaticResource Cell}" FontWeight="SemiBold" />
@@ -1131,11 +1133,11 @@
                   <DataGridTemplateColumn Header="결과" Width="100">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
-                        <TextBlock Text="{Binding Status}" Style="{StaticResource MonoCell}" />
+                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource Cell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="내용" Width="4*" MinWidth="120">
+                  <DataGridTemplateColumn Header="내용" Width="3*" MinWidth="120">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding Message}" Style="{StaticResource MutedCell}" />
@@ -1195,15 +1197,16 @@
                   </StackPanel>
                 </Button>
               </StackPanel>
-              <Grid DockPanel.Dock="Left" Width="300">
+              <Grid DockPanel.Dock="Left" Width="300" VerticalAlignment="Top">
                 <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
                 <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
                 <TextBlock x:Name="TagSearchHint" Text="블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
               </Grid>
-              <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextWrapping="Wrap"
-                         Text="값 칸을 고치면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓴다(클라이언트가 읽는다). 값은 클라이언트가 받는 모양이다(Multiplier 적용)." />
+              <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                         Text="값 칸을 고치면 장치 메모리에 쓴다."
+                         ToolTip="값 칸을 고치면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓴다(클라이언트가 읽는다). 값은 클라이언트가 받는 모양이다(Multiplier 적용)." />
             </DockPanel>
             <Border DockPanel.Dock="Bottom" x:Name="TagWarningsCard" Style="{StaticResource Nx.Card}" Margin="0,12,0,0" Padding="14,10"
                     Background="{DynamicResource Nx.SurfaceAlt}">
@@ -1358,10 +1361,11 @@
                     <TextBlock Text="끊김" />
                   </StackPanel>
                 </RadioButton>
-                <CheckBox x:Name="ShowHostWritesBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" Content="내부 쓰기"
+                <!-- 단추와 같은 높이(33)로 두어 다음 줄로 넘어가도 위 단추에 붙지 않게 한다. -->
+                <CheckBox x:Name="ShowHostWritesBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" MinHeight="33" Content="내부 쓰기"
                           Checked="OnCommFilterChanged" Unchecked="OnCommFilterChanged"
                           ToolTip="에뮬레이터 쪽 쓰기(워크플로우, 태그 탭 수정)도 보인다" />
-                <CheckBox x:Name="ShowReadsBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" Content="읽기"
+                <CheckBox x:Name="ShowReadsBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" MinHeight="33" Content="읽기"
                           Checked="OnShowReadsChanged" Unchecked="OnShowReadsChanged"
                           ToolTip="클라이언트가 읽은 주소와 돌려준 값도 요청 블록마다 한 줄씩 보인다. 켜 둔 동안만 모은다" />
               </WrapPanel>
@@ -1453,6 +1457,9 @@
               </StackPanel>
             </Border>
 
+            <!-- 표가 비었을 때 까닭과 할 일(클라이언트를 붙일 주소)을 적는다. -->
+            <TextBlock Grid.Row="2" x:Name="CommEmptyText" Panel.ZIndex="1" Style="{StaticResource Nx.Muted}" Margin="24,50,24,8" HorizontalAlignment="Center"
+                       VerticalAlignment="Top" TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" IsHitTestVisible="False" />
             <Border Grid.Row="2" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
               <DataGrid x:Name="CommGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected">
                 <DataGrid.Columns>

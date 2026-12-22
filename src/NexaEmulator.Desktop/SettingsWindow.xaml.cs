@@ -603,9 +603,13 @@ namespace NexaEmulator.Desktop
             UpdateTitle();
         }
 
+        /// <summary>설정 파일을 바로 위 폴더까지 적은 이름. 파일 이름이 거의 emulator.yaml이라 이름만으로는 어느 설정인지 알 수 없다.</summary>
+        public static string ShortName(string path) =>
+            Path.Combine(Path.GetFileName(Path.GetDirectoryName(path)) ?? string.Empty, Path.GetFileName(path));
+
         private void UpdateTitle()
         {
-            FilePathText.Text = _path is null ? NewFileText : Path.Combine(Path.GetFileName(Path.GetDirectoryName(_path)) ?? string.Empty, Path.GetFileName(_path));
+            FilePathText.Text = _path is null ? NewFileText : ShortName(_path);
             FilePathText.ToolTip = _path;
             DirtyPill.Visibility = _dirty ? Visibility.Visible : Visibility.Collapsed;
             Title = "에뮬레이터 설정 — " + (_path != null ? Path.GetFileName(_path) : "새 설정") + (_dirty ? " *" : string.Empty);

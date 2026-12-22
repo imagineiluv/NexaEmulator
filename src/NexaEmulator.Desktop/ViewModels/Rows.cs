@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Runtime.CompilerServices;
 using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
@@ -523,6 +524,10 @@ namespace NexaEmulator.Desktop.ViewModels
             "false" => "거짓 (false)",
             "matched" => "조건 맞음 (matched)",
             "timeout" => "시간 초과 (timeout)",
+            "yes" => "예 (yes)",
+            "no" => "아니오 (no)",
+            "done" => "다 돌았음 (done)",
+            "failed" => "실패 (failed)",
             _ => port,
         };
     }
@@ -617,7 +622,8 @@ namespace NexaEmulator.Desktop.ViewModels
             RunId = e.RunLabel;
             Node = e.NodeId ?? string.Empty;
             Status = e.Status ?? string.Empty;
-            Message = e.Message;
+            // 노드 시작은 노드 종류의 id(plc.write)만 온다. 노드 추가 목록에서 보는 이름으로 바꾼다.
+            Message = e.Kind == RunEventKind.NodeStarted ? EmulatorNodeTypes.Find(e.Message)?.DisplayName ?? e.Message : e.Message;
             Names = e.Names;
             var failed = Status == "실패" || Status == "취소" || Status == "Faulted" || Status == "Canceled";
             switch (e.Kind)
@@ -661,6 +667,27 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Status { get; }
 
+        /// <summary>표에 보이는 결과.</summary>
+        public string StatusText => DescribeStatus(Status);
+
+        /// <summary>실행 상태와 노드가 나간 포트의 이름을 우리말로 바꾼다. 모르는 것은 그대로 둔다.</summary>
+        public static string DescribeStatus(string status) => status switch
+        {
+            "Succeeded" => "성공",
+            "Faulted" => "실패",
+            "Canceled" => "취소",
+            "out" => "완료",
+            "done" => "완료",
+            "failed" => "실패",
+            "true" => "참",
+            "false" => "거짓",
+            "yes" => "예",
+            "no" => "아니오",
+            "matched" => "조건 맞음",
+            "timeout" => "시간 초과",
+            _ => status,
+        };
+
         public string Message { get; }
 
         /// <summary>이 줄의 노드가 이름 안의 변수를 푼 것.</summary>
@@ -685,6 +712,24 @@ namespace NexaEmulator.Desktop.ViewModels
     /// <summary>통신 기록 한 줄.</summary>
     public sealed class CommRow
     {
+        /// <summary>기록이 아직 없을 때 보이는 글: 클라이언트를 붙일 주소, 이미 붙어 있으면 무엇이 남는지.</summary>
+        public static string DescribeEmpty(IEnumerable<PlcDevice> devices)
+        {
+            if (devices is null) throw new ArgumentNullException(nameof(devices));
+            var listening = devices.Where(d => d.IsListening && d.LocalEndPoint != null).ToList();
+            if (listening.Count == 0) return "접속을 받는 장치가 없다. 장치 카드의 단추로 다시 받거나, 설정 열기로 장치를 띄운다.";
+            if (listening.Any(d => d.ConnectedClientCount > 0))
+                return "아직 보일 기록이 없다. 클라이언트가 값을 쓰면 여기에 남는다. 읽은 것은 \"읽기\"를 켜면 보인다.";
+            var lines = listening.Take(MaxEmptyLines).Select(d =>
+                d.Name + "  " + (d.LocalEndPoint!.Address.Equals(IPAddress.Any) ? "이 PC의 IP" : d.LocalEndPoint.Address.ToString()) + ":" + d.LocalEndPoint.Port).ToList();
+            if (listening.Count > MaxEmptyLines) lines.Add("그 밖에 " + (listening.Count - MaxEmptyLines) + "대");
+            if (listening.Any(d => IPAddress.IsLoopback(d.LocalEndPoint!.Address)))
+                lines.Add("127.0.0.1은 이 PC 안의 클라이언트만 붙는다. 다른 PC에서 붙이려면 설정 편집에서 받을 주소를 0.0.0.0으로 바꾼다.");
+            return "아직 통신 기록이 없다. 클라이언트 PLC 드라이버의 주소와 포트를 여기에 맞춘다.\n" + string.Join("\n", lines);
+        }
+
+        private const int MaxEmptyLines = 5;
+
         private CommRow(string deviceName, CommKind kind, DateTimeOffset timestamp)
         {
             DeviceName = deviceName;
