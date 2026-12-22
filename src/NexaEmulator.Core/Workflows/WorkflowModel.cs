@@ -433,6 +433,8 @@ namespace NexaEmulator.Workflows
                     if (targets.Any(i => i.Representation != ItemRepresentation.A))
                         Add(node, "value", "값이 비어 있다. 빈 값은 글자(A) 항목에만 쓸 수 있다.");
                 }
+
+                if (node.TypeId == "plc.write") AddAll(node, "value", FindWrongValues(node, catalog));
             }
             foreach (var node in Nodes.Where(n => n.TypeId == "log"))
                 AddAll(node, "message", ValueTemplate.Find("노드 " + node.Id + " 내용", node.GetText("message"), catalog));
@@ -463,6 +465,25 @@ namespace NexaEmulator.Workflows
             }
 
             return problems;
+        }
+
+        /// <summary>쓰기 노드의 값 칸에 적은 고정 값이 항목에 들어가는지, 쉼표 값의 수가 항목 수와 맞는지.</summary>
+        private static IEnumerable<TagProblem> FindWrongValues(NodeModel node, TagCatalog catalog)
+        {
+            var where = "노드 " + node.Id + " 값";
+            var (tag, item, value) = (node.GetText("tag"), node.GetText("item"), node.GetText("value"));
+            if (NameTemplate.HasVariables(item)) yield break;
+            if (WriteValueCheck.OfItem(tag, item, value, catalog) is string error) yield return new TagProblem(where, error);
+            if (item.Trim().Length > 0) yield break;
+            foreach (var (message, lines) in WriteValueCheck.OfBlock(tag, value, catalog))
+            {
+                var writes = node.GetText("writes").Trim();
+                yield return new TagProblem(where, message, fix: lines is null ? null : new TagFix("항목별 줄로 바꾸기", "쉼표 값을 쓸 값 목록의 줄로 옮긴다(항목 = 값)", new Dictionary<string, string>
+                {
+                    ["value"] = string.Empty,
+                    ["writes"] = WriteList.Format(lines) + (writes.Length == 0 ? string.Empty : "\n" + writes),
+                }));
+            }
         }
 
         public string NewNodeId(string typeId)

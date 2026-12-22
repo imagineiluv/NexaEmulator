@@ -158,6 +158,7 @@ namespace NexaEmulator.Workflows
                     // 태그 칸의 이름에 맞는 블록이 없는 것은 그 칸에서 알린다.
                     if (problem != null && (entry.Tag != null || problem.Value.OfItem)) Add(entry.Target + ": " + problem.Value.Message);
                     problems.AddRange(ValueTemplate.Find(where + " " + entry.Target, entry.Value, catalog));
+                    if (problem is null && !NameTemplate.HasVariables(entry.Item) && WriteValueCheck.OfItem(name, entry.Item, entry.Value, catalog) is string misfit) Add(misfit);
                     continue;
                 }
 
@@ -187,6 +188,7 @@ namespace NexaEmulator.Workflows
                     problems.AddRange(ValueTemplate.Find(where + " " + entry.Target, entry.Value, catalog));
                     if (entry.Value.Length == 0 && found != null && found.Representation != ItemRepresentation.A)
                         Add(entry.Target + "의 값이 비어 있다. 빈 값은 글자(A) 항목에만 쓸 수 있다.");
+                    if (found != null && WriteValueCheck.OfItem(name, entry.Item, entry.Value, catalog) is string error) Add(error);
                 }
 
                 IEnumerable<PlcItem> items = found != null ? new[] { found }

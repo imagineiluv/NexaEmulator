@@ -24,6 +24,7 @@ namespace NexaEmulator.Desktop.ViewModels
 
         private static IReadOnlyList<FieldFix> Fix(TagProblem problem, string value, string? nodeTag)
         {
+            if (problem.Fix is TagFix change) return new[] { new FieldFix(problem.Property!, change) };
             if (!(problem.Missing is Tags.MissingName missing)) return Array.Empty<FieldFix>();
             return missing.Suggestions.Select(name => new FieldFix(problem.Property!, name, Replace(problem.Property!, value, nodeTag, missing, name)))
                 .Where(f => f.Value != value).ToList();
@@ -70,12 +71,29 @@ namespace NexaEmulator.Desktop.ViewModels
             Property = property;
             Name = name;
             Value = value;
+            Hint = "이 이름으로 고친다";
+            Changes = new Dictionary<string, string> { [property] = value };
+        }
+
+        /// <summary>칸 여러 개를 함께 바꾸는 고치기.</summary>
+        public FieldFix(string property, TagFix fix)
+        {
+            Property = property;
+            Name = fix.Name;
+            Hint = fix.Hint;
+            Changes = fix.Values;
+            Value = fix.Values.TryGetValue(property, out var value) ? value : string.Empty;
         }
 
         public string Property { get; }
 
         /// <summary>단추에 보이는 이름.</summary>
         public string Name { get; }
+
+        public string Hint { get; }
+
+        /// <summary>속성 이름 → 새 글. 노드의 칸이면 모두 한 번에 바꾼다.</summary>
+        public IReadOnlyDictionary<string, string> Changes { get; }
 
         /// <summary>누르면 칸에 넣을 글.</summary>
         public string Value { get; }

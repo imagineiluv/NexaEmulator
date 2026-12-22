@@ -293,7 +293,7 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <!-- 글로 바로 넣으면 이름의 첫 _가 단축키 표시로 읽혀 사라진다. -->
-              <Button Click="OnFixField" Padding="8,2" MinHeight="24" Margin="0,4,6,0" FontSize="{StaticResource Nx.FontSmall}" ToolTip="이 이름으로 고친다">
+              <Button Click="OnFixField" Padding="8,2" MinHeight="24" Margin="0,4,6,0" FontSize="{StaticResource Nx.FontSmall}" ToolTip="{Binding Hint}">
                 <TextBlock Text="{Binding Name}" />
               </Button>
             </DataTemplate>

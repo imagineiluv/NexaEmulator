@@ -57,9 +57,13 @@ namespace NexaEmulator.Desktop
         private void OnFixField(object sender, RoutedEventArgs e)
         {
             if (!((sender as FrameworkElement)?.DataContext is FieldFix fix)) return;
-            if (_properties.FirstOrDefault(r => r.Warnings.Any(w => w.Fixes.Contains(fix))) is PropertyRow row)
+            if (_shownNode is NodeModel node && _properties.Any(r => r.Warnings.Any(w => w.Fixes.Contains(fix))))
             {
-                row.Value = fix.Value;
+                foreach (var row in _properties)
+                    if (fix.Changes.TryGetValue(row.Info.Name, out var value)) node.SetText(row.Info, value);
+                MarkDirty();
+                ShowSelectedNode();
+                FlowCanvas.Redraw();
                 return;
             }
 
