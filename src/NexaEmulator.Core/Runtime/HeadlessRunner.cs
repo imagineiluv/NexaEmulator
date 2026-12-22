@@ -79,6 +79,7 @@ namespace NexaEmulator.Runtime
             "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --install-service [--service-name 이름] [--remote 포트] [--verbose]\n" +
             "        NexaEmulator.Console.exe --uninstall-service [--service-name 이름]\n" +
             "        NexaEmulator.Console.exe --version\n" +
@@ -94,6 +95,8 @@ namespace NexaEmulator.Runtime
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
             "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML. 쓰지 못하면 종료 코드 9.\n" +
             "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
+            "  --mcp         MCP 서버(stdio, 한 줄에 JSON 하나)로 돈다. 에이전트가 장치·MAP 찾기·노드 목록·검사·기대 시험과\n" +
+            "                띄운 장치의 태그 읽기·쓰기·워크플로우 실행을 도구로 부른다. 파일은 쓰지 않는다. 입력이 닫히면 끝난다.\n" +
             "\n" +
             "  클라이언트로 붙는 일(설정 파일 없이):\n" +
             "  --replay F    통신 기록 F의 클라이언트 쓰기(구분 \"쓰기\")를 --target에 MC 3E 일괄 쓰기로 다시 보낸다. 기록의 시각 간격대로.\n" +
@@ -202,6 +205,18 @@ namespace NexaEmulator.Runtime
 
         /// <summary>서비스 이름.</summary>
         public string ServiceName { get; set; } = ServiceCommands.DefaultName;
+
+        /// <summary>MCP 서버(stdio)로 돈다(<c>--mcp</c>). 에이전트가 도구로 부른다.</summary>
+        public bool Mcp { get; set; }
+
+        /// <summary>
+        /// 에이전트가 읽을 기록: 받은 클라이언트 쓰기와, 간격 트리거가 아닌 워크플로우의 진행을 모두 적는다(MCP가 띄울 때).
+        /// <see cref="Verbose"/>는 간격 트리거까지 적는다.
+        /// </summary>
+        internal bool AgentLog { get; set; }
+
+        /// <summary>장치를 띄우고 원격 제어까지 켠 뒤 부른다(MCP가 원격 제어 주소를 알려고). 기대 시험 전에 부른다.</summary>
+        internal Action<EmulatorHost>? Started { get; set; }
 
         /// <summary>설정 파일 없이 클라이언트로 붙는 일(재생·부하 시험)인지.</summary>
         public bool IsClientMode => ReplayPath != null || IsBench;
@@ -345,6 +360,9 @@ namespace NexaEmulator.Runtime
                             throw new ArgumentException("--remote '" + args[i] + "'는 0~65535 포트가 아니다.");
                         options.RemotePort = port;
                         break;
+                    case "--mcp":
+                        options.Mcp = true;
+                        break;
                     case "--report":
                         if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
                         options.ReportPath = args[++i];
@@ -367,7 +385,7 @@ namespace NexaEmulator.Runtime
             {
                 if (options.ReplayPath != null && options.IsBench) throw new ArgumentException("--replay와 --bench는 같이 쓰지 않는다.");
                 if (options.SettingsPath.Length > 0) throw new ArgumentException("--replay·--bench는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 빼거나 따로 띄운다).");
-                foreach (var option in new[] { "--check", "--strict", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name" })
+                foreach (var option in new[] { "--check", "--strict", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name", "--mcp" })
                     if (given.Contains(option)) throw new ArgumentException(option + "는 --replay·--bench와 같이 쓰지 않는다.");
                 if (options.ReplayPath != null && given.Contains("--seconds")) throw new ArgumentException("--seconds는 --replay와 같이 쓰지 않는다(--from·--to로 고른다).");
                 if (options.ReplayPath != null && options.Target is null) throw new ArgumentException("--replay는 --target 호스트:포트와 같이 쓴다.");
@@ -386,6 +404,15 @@ namespace NexaEmulator.Runtime
                 if (other != null) throw new ArgumentException(other + "는 " + serviceModes[0] + "와 같이 쓰지 않는다.");
                 if (options.UninstallService && options.SettingsPath.Length > 0) throw new ArgumentException("--uninstall-service는 설정 파일 없이 쓴다(--service-name으로 고른다).");
                 if (!options.UninstallService && options.SettingsPath.Length == 0) throw new ArgumentException(serviceModes[0] + "는 설정 파일과 같이 쓴다.");
+                return options;
+            }
+
+            if (options.Mcp)
+            {
+                // 에이전트가 도구 인자로 고른다. 여기서 받는 것은 설정 파일뿐이다.
+                var other = given.FirstOrDefault(o => o != "--mcp");
+                if (other != null) throw new ArgumentException(other + "는 --mcp와 같이 쓰지 않는다(검사·기대 시험·원격 제어는 MCP 도구로 부른다).");
+                if (options.SettingsPath.Length == 0) throw new ArgumentException("--mcp는 설정 파일과 같이 쓴다.");
                 return options;
             }
 
@@ -468,7 +495,7 @@ namespace NexaEmulator.Runtime
                     host = await EmulatorHost.StartAsync(settings, engine =>
                     {
                         logFiles?.Watch(engine.Device, engine);
-                        Watch(engine, console, options.Verbose);
+                        Watch(engine, console, options.Verbose, options.AgentLog);
                     }).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -493,11 +520,12 @@ namespace NexaEmulator.Runtime
                     return HeadlessExitCode.Device;
                 }
 
+                options.Started?.Invoke(host);
                 if (expectations != null) return await RunExpectationsAsync(expectations, options, host, console, failed, stop).ConfigureAwait(false);
 
                 console.Write(null, null, options.Duration is TimeSpan d
                     ? d.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 돌고 끝낸다(Ctrl+C로 먼저 끝낼 수 있다)."
-                    : "Ctrl+C로 끝낸다.");
+                    : options.Started != null ? "멈추라고 할 때까지 돈다." : "Ctrl+C로 끝낸다.");
                 try
                 {
                     await Task.Delay(options.Duration ?? Timeout.InfiniteTimeSpan, stop).ConfigureAwait(false);
@@ -618,14 +646,14 @@ namespace NexaEmulator.Runtime
             return failed;
         }
 
-        private static void Watch(WorkflowEngine engine, Lines console, bool verbose)
+        private static void Watch(WorkflowEngine engine, Lines console, bool verbose, bool agent)
         {
             var device = engine.Device;
             var name = device.Name;
             device.ClientConnected += (s, e) => console.Write(name, null, "연결 " + e.RemoteEndPoint + " (#" + e.ConnectionId + ")", e.Timestamp);
             device.ClientDisconnected += (s, e) => console.Write(name, null, "끊김 " + e.RemoteEndPoint + " (#" + e.ConnectionId + ")", e.Timestamp);
             device.FaultInjected += (s, e) => console.Write(name, "경고", "통신 이상 " + e.RemoteEndPoint + " (#" + e.ConnectionId + "): " + e.Message, e.Timestamp);
-            if (verbose)
+            if (verbose || agent)
             {
                 device.Written += (s, e) =>
                 {
@@ -640,8 +668,8 @@ namespace NexaEmulator.Runtime
             {
                 if (!verbose && EmulatorLogFiles.IsRoutine(e))
                 {
-                    // 잘 끝난 실행은 끝 줄만, 간격 트리거는 1초에 몇 번씩 돌므로 그것도 뺀다.
-                    if (e.Kind != RunEventKind.RunFinished) return;
+                    // 잘 끝난 실행은 끝 줄만(에이전트 기록은 노드 진행도), 간격 트리거는 1초에 몇 번씩 돌므로 그것도 뺀다.
+                    if (!agent && e.Kind != RunEventKind.RunFinished) return;
                     if (engine.Workflows.Any(w => w.Id == e.WorkflowId && w.Trigger.Kind == TriggerKind.Interval)) return;
                 }
 
