@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -22,6 +23,33 @@ namespace NexaEmulator.Tests
             var json = "{ \"IOS\": [ { \"iodata\": [ " + string.Join(", ", tags) + " ] } ] }";
             var map = PlcMapReader.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"));
             return new TagCatalog(map.Blocks, IoConfigReader.Parse(json, "EQ01_PLC"));
+        }
+
+        [Fact]
+        public async Task Exported_init_values_write_the_same_memory()
+        {
+            var catalog = Catalog(
+                Tag("STATUS", "1,0,3,7", "EQ_STATUS"),
+                Tag("STATUS_AGAIN", "0,1", "EQ_STATUS"),
+                Tag("REQ", "1,LOT-7", "LOT_START_REQ"),
+                Tag("REPLY", "x", "LOT_START_REPLY"),
+                Tag("EMPTY", "", "PROCESS_DATA"),
+                Tag("NOWHERE", "1", "NO_SUCH_BLOCK"));
+
+            var problems = new List<string>();
+            var snapshot = InitValues.ToSnapshot("EQ01_PLC", catalog, problems);
+            Assert.Equal(InitValues.Check(catalog), problems);
+            // 같은 블록을 쓰는 태그가 여럿이면 뒤의 값이 남고, 값이 없는 항목은 담지 않는다.
+            Assert.Equal(new[] { "EQ_STATUS: ALIVE=0 RUN=1 MODE=3 ALARM_CODE=7", "LOT_START_REQ: REQ=1 LOT_ID=LOT-7" },
+                snapshot.Blocks.Select(b => b.Name + ": " + string.Join(" ", b.Items.Select(i => i.Key + "=" + i.Value))));
+
+            await using var written = new PlcDevice("EQ01_PLC", IPAddress.Loopback, 0, catalog);
+            await using var loaded = new PlcDevice("EQ01_PLC", IPAddress.Loopback, 0, TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null));
+            foreach (var device in new[] { written, loaded }) device.WriteItem("LOT_START_REQ", "QTY", "42");
+            InitValues.Write(written);
+            var report = MemorySnapshot.Parse(snapshot.ToJson()).Apply(loaded);
+            Assert.Empty(report.Problems);
+            Assert.Equal(written.Catalog.Blocks.Select(written.ReadBlock), loaded.Catalog.Blocks.Select(loaded.ReadBlock));
         }
 
         [Fact]

@@ -144,6 +144,43 @@ namespace NexaEmulator.Desktop
             }
         }
 
+        /// <summary>IOConfig의 초기값을 메모리 상태 파일로 저장한다. 그 파일을 시작 값으로 쓰면 IOConfig가 없어도 된다.</summary>
+        private void OnExportInitValues(object sender, RoutedEventArgs e)
+        {
+            var device = TagListDevice("내보내지");
+            if (device is null) return;
+            var problems = new List<string>();
+            var snapshot = InitValues.ToSnapshot(device.Name, device.Catalog, problems);
+            if (snapshot.Blocks.Count == 0)
+            {
+                Notify(NoticeLevel.Warning, "내보낼 IOConfig 초기값이 없다", string.Join(Environment.NewLine, problems));
+                return;
+            }
+
+            var dialog = new SaveFileDialog
+            {
+                Filter = SettingsWindow.MemoryStateFilter,
+                FileName = device.Name + "-init" + MemorySnapshot.Extension,
+                Title = device.Name + " IOConfig 초기값 내보내기",
+            };
+            if (_settingsPath != null) dialog.InitialDirectory = Path.GetDirectoryName(_settingsPath);
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                snapshot.Save(dialog.FileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Notify(NoticeLevel.Error, "IOConfig 초기값을 내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                return;
+            }
+
+            var text = "블록 " + snapshot.Blocks.Count + "개의 초기값을 저장했다: " + Path.GetFileName(dialog.FileName);
+            const string next = "설정 편집에서 이 장치의 \"메모리 상태\"로 고르면 띄울 때 쓴다.";
+            if (problems.Count == 0) Notify(NoticeLevel.Success, text, next);
+            else Notify(NoticeLevel.Warning, text + ", " + problems.Count + "개는 건너뜀", string.Join(Environment.NewLine, problems.Concat(new[] { next })));
+        }
+
         private void OnLoadMemory(object sender, RoutedEventArgs e)
         {
             var device = _device?.Device;
@@ -182,6 +219,8 @@ namespace NexaEmulator.Desktop
 
         private void OnTagListMenu(object sender, RoutedEventArgs e)
         {
+            var hasInitValues = _device?.Device is PlcDevice device && InitValues.Find(device.Catalog).Any();
+            ExportInitValuesItem.Visibility = InitValuesSeparator.Visibility = hasInitValues ? Visibility.Visible : Visibility.Collapsed;
             var menu = TagListButton.ContextMenu;
             menu.PlacementTarget = TagListButton;
             menu.Placement = PlacementMode.Bottom;

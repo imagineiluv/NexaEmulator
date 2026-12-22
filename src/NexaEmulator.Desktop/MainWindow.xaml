@@ -1133,6 +1133,11 @@
                       <MenuItem x:Name="ImportTagListItem" Header="목록 불러오기(CSV·탭 구분)…" Click="OnImportTagList" ToolTip="표 파일을 지금 값과 맞춰 보여 준 뒤 쓴다">
                         <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8E5;" /></MenuItem.Icon>
                       </MenuItem>
+                      <Separator x:Name="InitValuesSeparator" />
+                      <MenuItem x:Name="ExportInitValuesItem" Header="IOConfig 초기값을 상태 파일로 내보내기…" Click="OnExportInitValues"
+                                ToolTip="IOConfig의 initValue를 메모리 상태 파일(*.memory.json)로 저장한다. 설정의 메모리 상태로 고르면 IOConfig 없이도 띄울 때 쓴다">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                      </MenuItem>
                     </ContextMenu>
                   </Button.ContextMenu>
                   <StackPanel Orientation="Horizontal">
