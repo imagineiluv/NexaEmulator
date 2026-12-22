@@ -9,7 +9,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace NexaEmulator.Testing
 {
-    /// <summary>기대 파일(*.expect.yaml)의 글에서 조건의 태그 이름만 바꾼다. 주석과 줄 모양은 그대로 둔다.</summary>
+    /// <summary>기대 파일(*.expect.yaml)의 글에서 조건(when·then·never, client의 wait)과 client 쓰기(write)의 태그 이름만 바꾼다. 주석과 줄 모양은 그대로 둔다.</summary>
     public static class ExpectationText
     {
         private static readonly string[] Conditions = { "when", "then", "never" };
@@ -24,28 +24,42 @@ namespace NexaEmulator.Testing
             if (rename is null) throw new ArgumentNullException(nameof(rename));
             if (changes is null) throw new ArgumentNullException(nameof(changes));
             var file = ExpectationFile.Parse(yaml, source);
-            var expected = file.Expectations.Select(e => ofDevice(string.IsNullOrWhiteSpace(e.Device) ? null : e.Device!.Trim())
-                ? (When: Rewrite(e.When, rename), Then: Rewrite(e.Then, rename), Never: Rewrite(e.Never, rename))
-                : (e.When, e.Then, e.Never)).ToList();
+            var expected = Texts(file, ofDevice, rename);
 
             var stream = new YamlStream();
             using (var reader = new StringReader(yaml)) stream.Load(reader);
             var found = new List<NameChange>();
             var edits = new List<(int Start, int End, string Text)>();
-            var list = Child(stream.Documents[0].RootNode, "expectations") as YamlSequenceNode;
+            var root = stream.Documents[0].RootNode;
+
+            void Edit(YamlNode? item, string name, string label, Func<string, string> rewrite)
+            {
+                if (!(Child(item, name) is YamlScalarNode scalar) || scalar.Value is null) return;
+                var after = rewrite(scalar.Value);
+                if (after == scalar.Value) return;
+                var (start, end) = ((int)scalar.Start.Index, (int)scalar.End.Index);
+                var quoted = scalar.Style == ScalarStyle.SingleQuoted || scalar.Style == ScalarStyle.DoubleQuoted ? 1 : 0;
+                var raw = yaml.Substring(start + quoted, end - start - 2 * quoted);
+
+                // 블록(| >)은 머리 줄(표시와 주석) 다음부터가 글이다. 쓰기 목록은 머리 줄이 섞이면 읽지 못한다.
+                var body = scalar.Style == ScalarStyle.Literal || scalar.Style == ScalarStyle.Folded ? raw.IndexOf('\n') + 1 : 0;
+                edits.Add((start + quoted, end - quoted, raw.Substring(0, body) + rewrite(raw.Substring(body))));
+                found.Add(new NameChange(label + " · " + name, scalar.Value.Trim(), after.Trim()));
+            }
+
+            var list = Child(root, "expectations") as YamlSequenceNode;
             for (var i = 0; i < file.Expectations.Count; i++)
             {
-                if (!ofDevice(string.IsNullOrWhiteSpace(file.Expectations[i].Device) ? null : file.Expectations[i].Device!.Trim())) continue;
-                foreach (var name in Conditions)
-                {
-                    if (!(Child(list!.Children[i], name) is YamlScalarNode scalar) || scalar.Value is null) continue;
-                    var after = Rewrite(scalar.Value, rename)!;
-                    if (after == scalar.Value) continue;
-                    var (start, end) = ((int)scalar.Start.Index, (int)scalar.End.Index);
-                    var quoted = scalar.Style == ScalarStyle.SingleQuoted || scalar.Style == ScalarStyle.DoubleQuoted ? 1 : 0;
-                    edits.Add((start + quoted, end - quoted, Rewrite(yaml.Substring(start + quoted, end - start - 2 * quoted), rename)!));
-                    found.Add(new NameChange("기대 " + (i + 1) + "번째 · " + name, scalar.Value.Trim(), after.Trim()));
-                }
+                if (!ofDevice(DeviceOf(file.Expectations[i].Device))) continue;
+                foreach (var name in Conditions) Edit(list!.Children[i], name, "기대 " + (i + 1) + "번째", t => ConditionList.Rewrite(t, rename));
+            }
+
+            var steps = Child(root, "client") as YamlSequenceNode;
+            for (var i = 0; i < file.Client.Count; i++)
+            {
+                if (!ofDevice(DeviceOf(file.Client[i].Device))) continue;
+                Edit(steps!.Children[i], "write", "client " + (i + 1) + "번째", t => WriteList.Rewrite(t, null, rename));
+                Edit(steps!.Children[i], "wait", "client " + (i + 1) + "번째", t => ConditionList.Rewrite(t, rename));
             }
 
             if (edits.Count == 0) return yaml;
@@ -53,15 +67,36 @@ namespace NexaEmulator.Testing
             foreach (var (start, end, text) in edits.OrderByDescending(e => e.Start)) result.Remove(start, end - start).Insert(start, text);
 
             var written = result.ToString();
-            var read = ExpectationFile.Parse(written, source).Expectations.Select(e => (e.When, e.Then, e.Never)).ToList();
+            var read = Texts(ExpectationFile.Parse(written, source), _ => false, rename);
             if (!read.SequenceEqual(expected)) throw new InvalidDataException(source + ": 조건을 적은 꼴이 달라 바꾸지 못했다. 직접 고친다.");
             foreach (var change in found) changes.Add(change);
             return written;
         }
 
-        private static string? Rewrite(string? text, TagRename rename) => text is null ? null : ConditionList.Rewrite(text, rename);
+        /// <summary>조건·쓰기 글을 차례로. <paramref name="ofDevice"/>가 참인 것은 이름을 바꾼 글이다(바꾼 파일을 다시 읽어 견준다).</summary>
+        private static List<string?> Texts(ExpectationFile file, Func<string?, bool> ofDevice, TagRename rename)
+        {
+            string? Condition(string? text, bool change) => text is null || !change ? text : ConditionList.Rewrite(text, rename);
+            var texts = new List<string?>();
+            foreach (var e in file.Expectations)
+            {
+                var change = ofDevice(DeviceOf(e.Device));
+                texts.AddRange(new[] { Condition(e.When, change), Condition(e.Then, change), Condition(e.Never, change) });
+            }
 
-        private static YamlNode? Child(YamlNode node, string name) =>
+            foreach (var step in file.Client)
+            {
+                var change = ofDevice(DeviceOf(step.Device));
+                texts.Add(step.Write is null || !change ? step.Write : WriteList.Rewrite(step.Write, null, rename));
+                texts.Add(Condition(step.Wait, change));
+            }
+
+            return texts;
+        }
+
+        private static string? DeviceOf(string? device) => string.IsNullOrWhiteSpace(device) ? null : device!.Trim();
+
+        private static YamlNode? Child(YamlNode? node, string name) =>
             (node as YamlMappingNode)?.Children.FirstOrDefault(c => (c.Key as YamlScalarNode)?.Value == name).Value;
     }
 }

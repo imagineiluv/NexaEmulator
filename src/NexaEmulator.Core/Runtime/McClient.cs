@@ -115,6 +115,23 @@ namespace NexaEmulator.Runtime
             return values;
         }
 
+        /// <summary>상대가 연결을 닫았거나 이 연결을 닫았다(이어 쓰기 전에 본다). 보내는 중에는 부르지 않는다.</summary>
+        internal bool IsClosed
+        {
+            get
+            {
+                try
+                {
+                    var socket = _tcp.Client;
+                    return socket is null || !socket.Connected || (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0);
+                }
+                catch (Exception ex) when (ex is SocketException || ex is ObjectDisposedException)
+                {
+                    return true;
+                }
+            }
+        }
+
         public void Dispose() => _tcp.Dispose();
 
         private byte[] WordData(IReadOnlyList<ushort> words)

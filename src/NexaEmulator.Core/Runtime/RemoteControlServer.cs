@@ -93,8 +93,8 @@ namespace NexaEmulator.Runtime
             "GET    /api/devices/{장치}/tags",
             "GET    /api/devices/{장치}/tags/{태그}",
             "GET    /api/devices/{장치}/tags/{태그}/{항목}",
-            "PUT    /api/devices/{장치}/tags/{태그}            {\"values\": {\"항목\": \"값\"}}",
-            "PUT    /api/devices/{장치}/tags/{태그}/{항목}     {\"value\": \"값\"}",
+            "PUT    /api/devices/{장치}/tags/{태그}            {\"values\": {\"항목\": \"값\"}}  ?as=client면 클라이언트처럼 MC 일괄 쓰기로 보낸다(source: client 트리거가 걸린다)",
+            "PUT    /api/devices/{장치}/tags/{태그}/{항목}     {\"value\": \"값\"}  ?as=client",
             "GET    /api/devices/{장치}/workflows",
             "POST   /api/devices/{장치}/workflows/{id}/run     ?wait=true면 끝날 때까지 기다린다",
             "POST   /api/devices/{장치}/workflows/{id}/pause",
@@ -113,6 +113,7 @@ namespace NexaEmulator.Runtime
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private readonly ConcurrentDictionary<TcpClient, byte> _clients = new ConcurrentDictionary<TcpClient, byte>();
+        private readonly ConcurrentDictionary<PlcDevice, ClientWriter> _writers = new ConcurrentDictionary<PlcDevice, ClientWriter>();
         private readonly DateTimeOffset _startedAt = DateTimeOffset.Now;
         private readonly int _processId = System.Diagnostics.Process.GetCurrentProcess().Id;
         private readonly byte[]? _token;
@@ -179,6 +180,8 @@ namespace NexaEmulator.Runtime
             }
 
             foreach (var client in _clients.Keys) client.Close();
+            foreach (var writer in _writers.Values) writer.Dispose();
+            _writers.Clear();
         }
 
         private async Task AcceptLoopAsync()
@@ -510,6 +513,7 @@ namespace NexaEmulator.Runtime
             413 => "Payload Too Large",
             415 => "Unsupported Media Type",
             431 => "Request Header Fields Too Large",
+            502 => "Bad Gateway",
             503 => "Service Unavailable",
             _ => status >= 500 ? "Internal Server Error" : "Error",
         };
@@ -538,7 +542,7 @@ namespace NexaEmulator.Runtime
                 switch (rest[0])
                 {
                     case "tags":
-                        return Tags(method, request, runtime, device, rest);
+                        return await TagsAsync(method, request, device, rest).ConfigureAwait(false);
                     case "workflows":
                         return await WorkflowsAsync(method, request, runtime, rest).ConfigureAwait(false);
                     case "faults" when rest.Length == 1:
@@ -671,7 +675,7 @@ namespace NexaEmulator.Runtime
 
         // ── 태그 ──
 
-        private Response Tags(string method, Request request, DeviceRuntime runtime, PlcDevice device, string[] rest)
+        private async Task<Response> TagsAsync(string method, Request request, PlcDevice device, string[] rest)
         {
             if (rest.Length == 1)
             {
@@ -702,15 +706,18 @@ namespace NexaEmulator.Runtime
                     case "GET":
                         return Json(w => WriteBlock(w, device, rest[1], block));
                     case "PUT":
+                        var asClient = AsClient(request);
+                        List<KeyValuePair<PlcItem, string>> items;
                         using (var body = Body(request))
                         {
                             var values = Property(body.RootElement, "values", JsonValueKind.Object);
-                            var items = values.EnumerateObject().Select(p => new KeyValuePair<PlcItem, string>(PlcDevice.RequireItem(block, p.Name), Text(p.Value, "values." + p.Name))).ToList();
-                            if (items.Count == 0) throw new RemoteException(400, "values에 쓸 항목이 없다.");
-                            device.WriteItems(block, items);
-                            Act(device.Name, "태그 " + rest[1] + "에 썼다: " + string.Join(", ", items.Select(i => i.Key.Name + "=" + i.Value)));
+                            items = values.EnumerateObject().Select(p => new KeyValuePair<PlcItem, string>(PlcDevice.RequireItem(block, p.Name), Text(p.Value, "values." + p.Name))).ToList();
                         }
 
+                        if (items.Count == 0) throw new RemoteException(400, "values에 쓸 항목이 없다.");
+                        if (asClient) await WriteAsClientAsync(device, block, items).ConfigureAwait(false);
+                        else device.WriteItems(block, items);
+                        Act(device.Name, "태그 " + rest[1] + "에 " + (asClient ? "클라이언트로 " : string.Empty) + "썼다: " + string.Join(", ", items.Select(i => i.Key.Name + "=" + i.Value)));
                         return Json(w => WriteBlock(w, device, rest[1], block));
                     default:
                         throw new RemoteException(405, "이 경로는 GET, PUT만 받는다.");
@@ -724,13 +731,12 @@ namespace NexaEmulator.Runtime
                 case "GET":
                     break;
                 case "PUT":
-                    using (var body = Body(request))
-                    {
-                        var value = Text(Property(body.RootElement, "value", null), "value");
-                        device.WriteItem(block, item, value);
-                        Act(device.Name, "태그 " + rest[1] + "." + item.Name + "에 썼다: " + value);
-                    }
-
+                    var asClient = AsClient(request);
+                    string value;
+                    using (var body = Body(request)) value = Text(Property(body.RootElement, "value", null), "value");
+                    if (asClient) await WriteAsClientAsync(device, block, new[] { new KeyValuePair<PlcItem, string>(item, value) }).ConfigureAwait(false);
+                    else device.WriteItem(block, item, value);
+                    Act(device.Name, "태그 " + rest[1] + "." + item.Name + "에 " + (asClient ? "클라이언트로 " : string.Empty) + "썼다: " + value);
                     break;
                 default:
                     throw new RemoteException(405, "이 경로는 GET, PUT만 받는다.");
@@ -743,6 +749,41 @@ namespace NexaEmulator.Runtime
                 w.WriteString("item", item.Name);
                 w.WriteString("value", device.ReadItem(block, item));
             });
+        }
+
+        /// <summary>?as=client면 클라이언트 쓰기, 없거나 ?as=emulator면 에뮬레이터 쓰기.</summary>
+        private static bool AsClient(Request request)
+        {
+            if (!request.Query.TryGetValue("as", out var source)) return false;
+            switch (source.Trim().ToLowerInvariant())
+            {
+                case "client": return true;
+                case "emulator":
+                case "": return false;
+                default: throw new RemoteException(400, "as는 client(클라이언트처럼 MC 프레임으로 쓴다)나 emulator(기본)다: '" + source + "'");
+            }
+        }
+
+        /// <summary>장치가 받는 포트로 MC 일괄 쓰기를 보낸다. 받지 않기 중이면 409, 보내지 못했거나 거절되면 502.</summary>
+        private async Task WriteAsClientAsync(PlcDevice device, PlcBlock block, IReadOnlyList<KeyValuePair<PlcItem, string>> items)
+        {
+            if (!device.IsListening) throw new RemoteException(409, "장치 " + device.Name + "가 접속을 받지 않아 클라이언트로 쓸 수 없다(POST resume으로 다시 받는다).");
+            try
+            {
+                await ClientWriterOf(device).WriteItemsAsync(block, items, _stop.Token).ConfigureAwait(false);
+            }
+            catch (ClientWriteException ex)
+            {
+                throw new RemoteException(502, ex.Message);
+            }
+        }
+
+        private ClientWriter ClientWriterOf(PlcDevice device)
+        {
+            // 다시 띄운 장치는 새 PlcDevice다. 없어진 장치의 연결은 닫는다.
+            foreach (var gone in _writers.Keys.Where(d => !_host.Devices.Any(r => r.Device == d)).ToList())
+                if (_writers.TryRemove(gone, out var old)) old.Dispose();
+            return _writers.GetOrAdd(device, d => new ClientWriter(d));
         }
 
         private static void WriteBlock(Utf8JsonWriter w, PlcDevice device, string tag, PlcBlock block)

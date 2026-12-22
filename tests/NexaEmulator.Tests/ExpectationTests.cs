@@ -55,6 +55,12 @@ namespace NexaEmulator.Tests
             Assert.Equal("A.B = 1 → C.D = 1", unnamed.Expectations[0].DisplayName);
             Assert.Equal("never E = 2", unnamed.Expectations[1].DisplayName);
             Assert.Equal(ExpectationFile.DefaultTimeout, unnamed.TimeoutValue);
+
+            // client 단계만 있어도 된다. 여러 줄 쓰기는 한 줄로 보인다.
+            var client = ExpectationFile.Parse("client:\n  - write: |\n      A.B = 1\n      C.D = 2\n    delay: 500ms\n  - wait: A.B = 0\n  - delay: 2s\n");
+            Assert.Empty(client.Expectations);
+            Assert.Equal(new[] { "write A.B = 1; C.D = 2", "wait A.B = 0", "delay 2s" }, client.Client.Select(s => s.DisplayName));
+            Assert.Equal((TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(3)), (client.Client[0].DelayValue, client.Client[1].WithinValue));
         }
 
         [Theory]
@@ -69,6 +75,14 @@ namespace NexaEmulator.Tests
         [InlineData("expectations:\n  - then: A = 1\n    count: -1\n", "count는 0 이상")]
         [InlineData("expectations:\n  - then: A = 1\n    wrong: 1\n", "3행 5열: 모르는 키 'wrong'")]
         [InlineData("expectations:\n  - then: A = 1\n    count: many\n", "값 'many'를 읽지 못했다")]
+        [InlineData("client:\n  - write: A = 1\n    wait: B = 1\n", "1번째 client 단계: write와 wait는 한 단계에 하나만")]
+        [InlineData("client:\n  - within: 1s\n", "1번째 client 단계: write(쓸 값), wait(기다릴 조건), delay(쉬기) 중 하나")]
+        [InlineData("client:\n  - write: A = 1\n    within: 1s\n", "1번째 client 단계: within·match는 wait와 함께")]
+        [InlineData("client:\n  - delay: 1s\n  - write: A\n", "2번째 client 단계: ")]
+        [InlineData("client:\n  - wait: A ~ 1\n", "1번째 client 단계: 함께 볼 조건 1번째")]
+        [InlineData("client:\n  - delay: soon\n", "1번째 client 단계: delay 'soon'")]
+        [InlineData("client:\n  - wait: A = 1\n    match: some\n", "1번째 client 단계: ")]
+        [InlineData("client:\n  -\n", "client에 빈 항목")]
         public void Expectation_file_errors_say_where(string yaml, string expected)
         {
             var ex = Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml"));
@@ -309,7 +323,115 @@ namespace NexaEmulator.Tests
             var report = await runner.RunAsync(null, CancellationToken.None);
             Assert.True(report.Passed, string.Join(" / ", report.Results.Where(r => !r.Passed).Select(r => r.Summary)));
             Assert.Equal("모두 정해졌다", report.Ending);
-            Assert.Equal(2, report.Results[1].Satisfied);
+
+            // 클라이언트 단계(쓰기 → 응답 기다림 → 내리기 → 응답 내림 기다림)가 맨 앞에, 그 쓰기로 일어난 핸드셰이크 기대가 뒤에 나온다.
+            Assert.Equal((ExpectationRunner.ClientResultName, ExpectationKind.Client, 4, 4), (report.Results[0].Name, report.Results[0].Kind, report.Results[0].Occurred, report.Results[0].Satisfied));
+            Assert.Equal(2, report.Results.Single(r => r.Name == "ALIVE가 1초마다 바뀐다").Satisfied);
+            Assert.Equal(1, report.Results.Single(r => r.Name == "LOT 시작 요청에 3초 안에 승인 응답").Satisfied);
+            Assert.Equal(1, report.Results.Single(r => r.Name == "요청을 내리면 응답도 내린다").Satisfied);
+        }
+
+        /// <summary>client 단계는 MC 프레임으로 쓰므로 source: client 트리거가 걸린다. 기대는 그 쓰기를 when으로 본다.</summary>
+        [Fact]
+        public async Task Client_steps_write_like_the_client_and_wait_for_the_reply()
+        {
+            await using var host = await StartSampleAsync();
+            var device = host.Devices.Single().Device!;
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1", "시작 워크플로우가 MODE를 쓴다");
+            var file = ExpectationFile.Parse(
+                "timeout: 20s\n" +
+                "expectations:\n" +
+                "  - name: 응답\n" +
+                "    when: EQ01_LOT_START_REQ.REQ = 1\n" +
+                "    then: EQ01_LOT_START_REPLY.REPLY = 1; EQ01_LOT_START_REPLY.RESULT = 1\n" +
+                "client:\n" +
+                "  - write: EQ01_LOT_START_REQ.QTY = 25; EQ01_LOT_START_REQ.REQ = 1\n" +
+                "  - wait: EQ01_LOT_START_REPLY.REPLY = 1\n" +
+                "    within: 3s\n" +
+                "  - delay: 100ms\n" +
+                "  - write: EQ01_LOT_START_REQ.REQ = 0\n" +
+                "  - wait: EQ01_LOT_START_REPLY.REPLY = 0; EQ01_LOT_START_REPLY.RESULT = 0\n");
+            Assert.Equal(new[] { "write EQ01_LOT_START_REQ.QTY = 25; EQ01_LOT_START_REQ.REQ = 1", "wait EQ01_LOT_START_REPLY.REPLY = 1", "delay 100ms" },
+                file.Client.Take(3).Select(s => s.DisplayName));
+
+            using var runner = new ExpectationRunner(file, host);
+            var messages = new List<string>();
+            runner.Message += (d, text) => { lock (messages) messages.Add(text); };
+            Assert.Empty(runner.Check());
+            var started = DateTimeOffset.Now;
+            var report = await runner.RunAsync(null, CancellationToken.None);
+            Assert.True(DateTimeOffset.Now - started < TimeSpan.FromSeconds(10), "단계가 끝나고 기대가 정해지면 일찍 끝난다");
+            Assert.True(report.Passed, string.Join(" / ", report.Results.Where(r => !r.Passed).Select(r => r.Summary)));
+            Assert.Equal("모두 정해졌다", report.Ending);
+
+            var client = report.Results[0];
+            Assert.Equal("통과: 클라이언트 단계 (5/5)", client.Summary);
+            Assert.Equal("EQ01_PLC", client.Device);
+            Assert.Contains(client.Log, l => l.EndsWith(" 쓰기: EQ01_LOT_START_REQ.QTY ← 25, .REQ ← 1"));
+            Assert.Contains(client.Log, l => l.Contains(" wait 참, ") && l.EndsWith("EQ01_LOT_START_REPLY.REPLY = 1 (= 1 → 참)"));
+            Assert.Contains(client.Log, l => l.EndsWith(" 쉬었다: 100ms"));
+            Assert.Equal((1, 1), (report.Results[1].Occurred, report.Results[1].Satisfied));
+            lock (messages) Assert.Contains("클라이언트 쓰기: EQ01_LOT_START_REQ.REQ ← 0", messages);
+
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var xml = Path.Combine(folder, "r.xml");
+                ExpectationReportWriter.Write(report, xml);
+                Assert.Contains("name=\"클라이언트 단계\"", File.ReadAllText(xml));
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task A_failed_client_step_stops_the_rest_and_fails_the_run()
+        {
+            await using var host = await StartSampleAsync();
+            var device = host.Devices.Single().Device!;
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1", "시작 워크플로우가 MODE를 쓴다");
+
+            // 수량 0은 거절(RESULT 2)된다. 승인을 기다리는 단계가 실패하고, 요청을 내리는 단계는 하지 않는다.
+            using var runner = new ExpectationRunner(ExpectationFile.Parse(
+                "client:\n" +
+                "  - write: EQ01_LOT_START_REQ.QTY = 0; EQ01_LOT_START_REQ.REQ = 1\n" +
+                "  - wait: EQ01_LOT_START_REPLY.RESULT = 1\n" +
+                "    within: 500ms\n" +
+                "  - write: EQ01_LOT_START_REQ.REQ = 0\n"), host);
+            var report = await runner.RunAsync(null, CancellationToken.None);
+            Assert.False(report.Passed);
+            var client = Assert.Single(report.Results);
+            Assert.Equal((3, 1), (client.Occurred, client.Satisfied));
+            Assert.StartsWith("2번째 단계(wait EQ01_LOT_START_REPLY.RESULT = 1): 500ms 안에 참이 되지 않았다. 마지막 값: ", Assert.Single(client.Failures));
+            Assert.Contains("RESULT", client.Failures[0]);
+            Assert.Equal("1", device.ReadItem("EQ01_LOT_START_REQ", "REQ"));
+
+            // 제한 시간이 단계보다 먼저 오면 그 단계를 하는 중에 끝났다고 적는다.
+            using var slow = new ExpectationRunner(ExpectationFile.Parse("timeout: 300ms\nclient:\n  - wait: EQ01_LOT_START_REQ.QTY = 99\n    within: 10s\n"), host);
+            var late = await slow.RunAsync(null, CancellationToken.None);
+            Assert.Equal("제한 시간 300ms이 지났다", late.Ending);
+            Assert.Equal("1번째 단계(wait EQ01_LOT_START_REQ.QTY = 99)을 하는 중에 끝났다(제한 시간이 지났거나 멈췄다).", Assert.Single(late.Results[0].Failures));
+        }
+
+        [Fact]
+        public async Task Runner_checks_client_steps_against_the_running_device()
+        {
+            await using var host = await StartSampleAsync();
+            using var runner = new ExpectationRunner(ExpectationFile.Parse(
+                "client:\n" +
+                "  - write: NO_SUCH.TAG = 1\n" +
+                "  - wait: EQ01_STATUS.NOPE = 1\n" +
+                "  - device: OTHER\n    write: EQ01_STATUS.MODE = 1\n" +
+                "  - write: EQ01_STATUS.MODE = abc\n" +
+                "  - delay: 1s\n"), host);
+            var problems = runner.Check();
+            Assert.Contains(problems, p => p.StartsWith("1번째 client 단계(write NO_SUCH.TAG = 1) write") && p.Contains("NO_SUCH"));
+            Assert.Contains(problems, p => p.StartsWith("2번째 client 단계(wait EQ01_STATUS.NOPE = 1) wait") && p.Contains("NOPE"));
+            Assert.Contains(problems, p => p.StartsWith("3번째 client 단계") && p.Contains("'OTHER'가 없다"));
+            Assert.Contains(problems, p => p.StartsWith("4번째 client 단계") && p.Contains("abc"));
+            Assert.DoesNotContain(problems, p => p.StartsWith("5번째"));
         }
 
         [Fact]

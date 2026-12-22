@@ -293,6 +293,50 @@ namespace NexaEmulator.Runtime
         }
 
         /// <summary>
+        /// 클라이언트가 보낼 일괄 쓰기 하나: 적은 항목이 걸친 워드(비트 장치는 점)를 지금 메모리 값으로 채우고 새 값을 얹는다.
+        /// 워드 비트 항목은 그 워드의 다른 비트를 지금 값 그대로 담는다. 값은 <see cref="WriteItems"/>와 같은 규칙으로 바꾼다(틀리면 <see cref="FormatException"/>).
+        /// </summary>
+        internal ClientFrame ClientImage(PlcBlock block, IReadOnlyList<KeyValuePair<PlcItem, string>> values)
+        {
+            if (block is null) throw new ArgumentNullException(nameof(block));
+            if (values is null || values.Count == 0) throw new ArgumentException("쓸 값이 없다.", nameof(values));
+
+            if (block.IsBitDevice)
+            {
+                var points = values.Select(v => (v.Key.Offset, Bits: EncodeBits(v.Key, v.Value))).ToList();
+                var first = points.Min(p => p.Offset);
+                var end = points.Max(p => p.Offset + p.Bits.Length);
+                var bits = Memory.ReadBits(block.Device, block.HeadDevice + first, end - first).ToArray();
+                foreach (var (offset, itemBits) in points) Array.Copy(itemBits, 0, bits, offset - first, itemBits.Length);
+                return new ClientFrame(block.Device, block.HeadDevice + first, null, bits);
+            }
+
+            var parts = values.Select(v => v.Key.IsWordBit
+                ? new WordPart(v.Key.FirstBit / 16, v.Key.End, null, v.Key.FirstBit, EncodeBits(v.Key, v.Value))
+                : new WordPart(v.Key.Offset, v.Key.Offset + v.Key.Points, ItemCodec.Encode(v.Key.Representation, v.Value, v.Key.Points, v.Key.Multiplier), 0, null)).ToList();
+            var firstWord = parts.Min(p => p.FirstWord);
+            var endWord = parts.Max(p => p.EndWord);
+            var words = Memory.ReadWords(block.Device, block.HeadDevice + firstWord, endWord - firstWord).ToArray();
+            foreach (var part in parts)
+            {
+                if (part.Words != null)
+                {
+                    Array.Copy(part.Words, 0, words, part.FirstWord - firstWord, part.Words.Length);
+                    continue;
+                }
+
+                for (var i = 0; i < part.Bits!.Length; i++)
+                {
+                    var bit = part.FirstBit - firstWord * 16 + i;
+                    var mask = (ushort)(1 << (bit % 16));
+                    words[bit / 16] = part.Bits[i] ? (ushort)(words[bit / 16] | mask) : (ushort)(words[bit / 16] & ~mask);
+                }
+            }
+
+            return new ClientFrame(block.Device, block.HeadDevice + firstWord, words, null);
+        }
+
+        /// <summary>
         /// 읽을 항목의 값을 쓸 항목에 쓰고, 쓴 값을 글자로 돌려준다. 두 항목의 표현·크기·배율이 같으면 워드(비트)를 그대로 옮긴다.
         /// 글자로 바꿨다 되돌리면 값이 바뀌는 경우가 있어서다(DBL "4464.10"은 소수 워드 10이지만 다시 쓰면 1이 된다).
         /// </summary>

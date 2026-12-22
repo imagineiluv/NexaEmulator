@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
+using NexaLogic.Plc.Simulator;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -66,6 +67,72 @@ namespace NexaEmulator.Tests
                 Assert.Equal("태그 EQ01_LOT_START_REQ.QTY에 썼다: 25", actions[0].Text);
                 Assert.Equal("태그 EQ01_LOT_START_REQ에 썼다: LOT_ID=LOT-7, QTY=3", actions[1].Text);
             }
+        }
+
+        /// <summary>?as=client는 장치가 받는 포트로 MC 일괄 쓰기를 보낸다. 그래서 source: client 쓰기 트리거(lot-start-reply)가 걸린다.</summary>
+        [Fact]
+        public async Task As_client_writes_go_through_the_mc_port_and_fire_client_triggers()
+        {
+            await using var host = await StartAsync();
+            var remote = host.Remote!;
+            var device = host.Devices[0].Device!;
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_STATUS", "MODE") == "1", "시작 워크플로우가 MODE를 쓴다");
+            var sources = new List<McWriteSource>();
+            device.BlockWritten += (s, e) => { if (e.Block.Name == "LOT_START_REQ") lock (sources) sources.Add(e.Source); };
+            var actions = new List<string>();
+            remote.Acted += (s, e) => { lock (actions) actions.Add(e.Text); };
+
+            // 기본(에뮬레이터 쓰기)은 클라이언트 쓰기 트리거를 걸지 않는다.
+            var (code, _) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ", "{\"values\": {\"QTY\": \"25\", \"REQ\": \"1\"}}");
+            Assert.Equal(200, code);
+            await Task.Delay(300);
+            Assert.Equal("0", device.ReadItem("EQ01_LOT_START_REPLY", "REPLY"));
+            (code, _) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/REQ?as=emulator", "{\"value\": 0}");
+            Assert.Equal(200, code);
+
+            JsonDocument block;
+            (code, block) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ?as=client", "{\"values\": {\"REQ\": 1}}");
+            Assert.Equal(200, code);
+            Assert.Equal("1", block.RootElement.GetProperty("values").GetProperty("REQ").GetString());
+            Assert.Equal("25", block.RootElement.GetProperty("values").GetProperty("QTY").GetString());
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_LOT_START_REPLY", "REPLY") == "1", "클라이언트 쓰기로 응답 워크플로우가 돈다");
+            Assert.Equal("1", device.ReadItem("EQ01_LOT_START_REPLY", "RESULT"));
+
+            JsonDocument item;
+            (code, item) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/REQ?as=client", "{\"value\": 0}");
+            Assert.Equal(200, code);
+            Assert.Equal("0", item.RootElement.GetProperty("value").GetString());
+            await TestSupport.EventuallyAsync(() => device.ReadItem("EQ01_LOT_START_REPLY", "REPLY") == "0", "요청을 내리면 응답도 내린다");
+
+            lock (sources) Assert.Equal(new[] { McWriteSource.Host, McWriteSource.Host, McWriteSource.Client, McWriteSource.Client }, sources);
+            lock (actions)
+            {
+                Assert.Contains("태그 EQ01_LOT_START_REQ에 클라이언트로 썼다: REQ=1", actions);
+                Assert.Contains("태그 EQ01_LOT_START_REQ.REQ에 클라이언트로 썼다: 0", actions);
+            }
+
+            // 틀린 as와 값은 400, 장치가 거절하면 502, 받지 않기 중이면 409.
+            JsonDocument error;
+            (code, error) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/REQ?as=plc", "{\"value\": 1}");
+            Assert.Equal(400, code);
+            Assert.Contains("as는 client", error.RootElement.GetProperty("error").GetString());
+            (code, _) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/QTY?as=client", "{\"value\": \"abc\"}");
+            Assert.Equal(400, code);
+
+            device.SetFaults(new CommFaults { Scope = FaultScope.Writes, Response = FaultResponse.ErrorEndCode, EndCode = 0xC05B, Count = 1 });
+            (code, error) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/QTY?as=client", "{\"value\": 7}");
+            Assert.Equal(502, code);
+            Assert.Contains("C05B", error.RootElement.GetProperty("error").GetString());
+            Assert.Equal("25", device.ReadItem("EQ01_LOT_START_REQ", "QTY"));
+
+            device.Suspend();
+            (code, error) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/QTY?as=client", "{\"value\": 7}");
+            Assert.Equal(409, code);
+            Assert.Contains("접속을 받지 않아", error.RootElement.GetProperty("error").GetString());
+            device.Resume();
+            (code, _) = await SendAsync(remote, "PUT", "/api/devices/EQ01_PLC/tags/EQ01_LOT_START_REQ/QTY?as=client", "{\"value\": 7}");
+            Assert.Equal(200, code);
+            Assert.Equal("7", device.ReadItem("EQ01_LOT_START_REQ", "QTY"));
         }
 
         [Fact]

@@ -106,6 +106,20 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Expectation_text_renames_client_writes_and_waits_too()
+        {
+            const string yaml = "client:\n  - write: EQ01_LOT_START_REQ.QTY = 25; EQ01_LOT_START_REQ.REQ = 1   # 요청\n" +
+                "  - wait: \"EQ01_LOT_START_REPLY.REPLY = 1\"\n    within: 3s\n  - device: OTHER\n    write: EQ01_STATUS.MODE = 2\n" +
+                "  - write: |\n      EQ01_LOT_START_REPLY.RESULT = {EQ01_STATUS.MODE}\n  - delay: 1s\n";
+            var changes = new List<NameChange>();
+            var text = ExpectationText.Rewrite(yaml, "a.expect.yaml", d => d is null, TagRenamer.ToBlockNames(_catalog), changes);
+            Assert.Equal("client:\n  - write: LOT_START_REQ.QTY = 25; LOT_START_REQ.REQ = 1   # 요청\n" +
+                "  - wait: \"LOT_START_REPLY.REPLY = 1\"\n    within: 3s\n  - device: OTHER\n    write: EQ01_STATUS.MODE = 2\n" +
+                "  - write: |\n      LOT_START_REPLY.RESULT = {EQ_STATUS.MODE}\n  - delay: 1s\n", text);
+            Assert.Equal(new[] { "client 1번째 · write", "client 2번째 · wait", "client 4번째 · write" }, changes.Select(c => c.Where));
+        }
+
+        [Fact]
         public void A_plan_reads_first_and_writes_with_a_backup()
         {
             IoNameWorkflow().Save(InFolder("a.workflow"));

@@ -14,10 +14,15 @@ namespace NexaEmulator.Testing
     /// 띄운 장치에서 기대 조건을 본다. 장치 메모리가 바뀔 때(클라이언트 쓰기, 워크플로우 쓰기)마다, 그리고 50ms마다 조건을 본다.
     /// when이 거짓에서 참이 되면 그 순간부터 within 안에 then이 참이 돼야 한다(그 순간 이미 참이면 바로 통과).
     /// never는 끝날 때까지 참이 되면 안 된다. 모든 when·then 기대가 정해지면(통과하거나 실패) 일찍 끝나고, 아니면 제한 시간에 끝난다.
+    /// client 단계가 있으면 단계가 모두 끝나고(실패해도) when·then 기대가 모두 정해질 때 끝난다. never만 있으면 마지막 단계에서 끝나므로,
+    /// 더 보려면 마지막에 delay 단계를 둔다.
     /// </summary>
     public sealed class ExpectationRunner : IDisposable
     {
         internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
+
+        /// <summary>client 단계 결과의 이름.</summary>
+        public const string ClientResultName = "클라이언트 단계";
 
         private readonly ExpectationFile _file;
         private readonly EmulatorHost _host;
@@ -25,6 +30,12 @@ namespace NexaEmulator.Testing
         private readonly List<Tracker> _trackers = new List<Tracker>();
         private readonly List<(PlcDevice Device, EventHandler<McDeviceWrittenEventArgs> Handler)> _subscriptions = new List<(PlcDevice, EventHandler<McDeviceWrittenEventArgs>)>();
         private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+        private readonly Dictionary<PlcDevice, ClientWriter> _writers = new Dictionary<PlcDevice, ClientWriter>();
+        private readonly List<string> _clientFailures = new List<string>();
+        private readonly List<string> _clientLog = new List<string>();
+        private Task? _clientTask;
+        private int _clientDone;
+        private DateTimeOffset? _clientEndedAt;
         private DateTimeOffset _startedAt;
         private bool _started;
 
@@ -59,6 +70,19 @@ namespace NexaEmulator.Testing
                 var device = FindDevice(run.Device, where, problems);
                 if (device is null) continue;
                 if (FindWorkflow(device.Name, run.Workflow!) is null) problems.Add(where + ": 장치 " + device.Name + "에 그런 워크플로우가 없다(id나 이름).");
+            }
+
+            number = 0;
+            foreach (var step in _file.Client)
+            {
+                number++;
+                if (!UsesDevice(step)) continue;
+                var where = number + "번째 client 단계(" + step.DisplayName + ")";
+                var device = FindDevice(step.Device, where, problems);
+                if (device is null) continue;
+                if (!string.IsNullOrWhiteSpace(step.Write))
+                    problems.AddRange(WriteList.Find(where + " write", null, null, null, step.Write, device.Catalog).Select(p => p.ToString()));
+                problems.AddRange(ConditionList.Check(where + " wait", step.Wait, step.Match, device.Catalog));
             }
 
             return problems;
@@ -113,6 +137,9 @@ namespace NexaEmulator.Testing
                     }
                 });
             }
+
+            // 기대를 보기 시작한 뒤에 클라이언트 단계를 시작한다(첫 쓰기부터 기대가 본다).
+            if (_file.Client.Count > 0) _clientTask = Task.Run(() => RunClientAsync(_stopping.Token));
         }
 
         /// <summary>
@@ -123,7 +150,7 @@ namespace NexaEmulator.Testing
             if (!_started) Start();
             var timeout = limit is TimeSpan given && given < _file.TimeoutValue ? given : _file.TimeoutValue;
             var deadline = _startedAt + timeout;
-            var waitsForEnd = _trackers.All(t => t.Spec.Kind == ExpectationKind.Never);
+            var waitsForEnd = _clientTask is null && _trackers.All(t => t.Spec.Kind == ExpectationKind.Never);
             string ending;
             var stopped = false;
             while (true)
@@ -132,7 +159,7 @@ namespace NexaEmulator.Testing
                 Evaluate(now, null);
                 lock (_gate)
                 {
-                    if (!waitsForEnd && _trackers.All(t => t.Settled))
+                    if (!waitsForEnd && (_clientTask is null || _clientTask.IsCompleted) && _trackers.All(t => t.Settled))
                     {
                         ending = "모두 정해졌다";
                         break;
@@ -166,9 +193,12 @@ namespace NexaEmulator.Testing
             var endedAt = DateTimeOffset.Now;
             Unsubscribe();
             _stopping.Cancel();
+            if (_clientTask != null) await _clientTask.ConfigureAwait(false); // 취소를 받아 실패로 남기고 끝난다
+            CloseWriters();
             lock (_gate)
             {
                 var results = _trackers.Select(t => t.Finish(endedAt)).ToList();
+                if (_clientTask != null) results.Insert(0, ClientResult(endedAt));
                 return new ExpectationReport(_file.DisplayName, _startedAt, endedAt, ending, results, stopped);
             }
         }
@@ -177,6 +207,186 @@ namespace NexaEmulator.Testing
         {
             Unsubscribe();
             _stopping.Cancel();
+            CloseWriters();
+        }
+
+        private static bool UsesDevice(ClientStep step) => !string.IsNullOrWhiteSpace(step.Write) || !string.IsNullOrWhiteSpace(step.Wait);
+
+        /// <summary>client 단계를 차례로 한다. 실패하면 이유를 남기고 멈춘다. 예외를 던지지 않는다.</summary>
+        private async Task RunClientAsync(CancellationToken stop)
+        {
+            var number = 0;
+            var where = string.Empty;
+            try
+            {
+                foreach (var step in _file.Client)
+                {
+                    number++;
+                    where = number + "번째 단계(" + step.DisplayName + ")";
+                    if (step.DelayValue > TimeSpan.Zero) await Task.Delay(step.DelayValue, stop).ConfigureAwait(false);
+                    var device = UsesDevice(step) ? FindDevice(step.Device, where, new List<string>())! : null;
+                    if (!string.IsNullOrWhiteSpace(step.Write))
+                    {
+                        string text;
+                        try
+                        {
+                            text = await Writer(device!).WriteAsync(step.Write!, stop).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is ClientWriteException || ex is FormatException || ex is KeyNotFoundException || ex is InvalidOperationException || ex is ArgumentException)
+                        {
+                            ClientFail(where + ": " + ex.Message);
+                            return;
+                        }
+
+                        ClientLog("쓰기: " + text);
+                        Message?.Invoke(device!.Name, "클라이언트 쓰기: " + text);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(step.Wait))
+                    {
+                        bool met;
+                        string text;
+                        TimeSpan took;
+                        try
+                        {
+                            (met, text, took) = await WaitAsync(device!, step, stop).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is FormatException || ex is KeyNotFoundException || ex is InvalidOperationException || ex is ArgumentException)
+                        {
+                            ClientFail(where + ": 조건을 보지 못했다: " + ex.Message);
+                            return;
+                        }
+
+                        if (!met)
+                        {
+                            ClientFail(where + ": " + DurationText.Format(step.WithinValue) + " 안에 참이 되지 않았다. 마지막 값: " + text);
+                            return;
+                        }
+
+                        ClientLog("wait 참, " + Seconds(took) + " 뒤: " + text);
+                        Message?.Invoke(device!.Name, "클라이언트 기다림 참(" + Seconds(took) + "): " + text);
+                    }
+                    else
+                    {
+                        ClientLog("쉬었다: " + DurationText.Format(step.DelayValue));
+                    }
+
+                    lock (_gate) _clientDone++;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                ClientFail(where + "을 하는 중에 끝났다(제한 시간이 지났거나 멈췄다).");
+            }
+            catch (Exception ex)
+            {
+                // 기대 시험 전체를 멈추지 않고 이 결과의 실패로 남긴다(장치가 내려갔거나 러너를 닫는 중 등).
+                ClientFail(where + ": " + ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                lock (_gate) _clientEndedAt = DateTimeOffset.Now;
+            }
+        }
+
+        /// <summary>
+        /// 조건이 참이 될 때까지 기다린다. 메모리가 바뀔 때마다(쓴 쪽 스레드에서 바로) 그리고 50ms마다 보므로 잠깐 참이 됐다 돌아가도 놓치지 않는다.
+        /// 값의 자리표시는 시작할 때 바꾼다. 조건을 보지 못하면 예외.
+        /// </summary>
+        private static async Task<(bool Met, string Text, TimeSpan Took)> WaitAsync(PlcDevice device, ClientStep step, CancellationToken stop)
+        {
+            var conditions = ConditionList.Parse(step.Wait);
+            if (conditions.Any(c => ValueTemplate.HasBraces(c.Value))) conditions = ConditionList.Expand(conditions, device);
+            var started = DateTimeOffset.Now;
+            var deadline = started + step.WithinValue;
+            var met = new TaskCompletionSource<(string Text, DateTimeOffset At)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var last = string.Empty;
+
+            void Look()
+            {
+                if (met.Task.IsCompleted) return;
+                try
+                {
+                    var (result, text) = ConditionList.Evaluate(conditions, step.Match, device);
+                    last = text;
+                    if (result) met.TrySetResult((text, DateTimeOffset.Now));
+                }
+                catch (Exception ex) when (ex is FormatException || ex is KeyNotFoundException || ex is InvalidOperationException || ex is ArgumentException)
+                {
+                    met.TrySetException(ex);
+                }
+            }
+
+            EventHandler<McDeviceWrittenEventArgs> handler = (s, e) => Look();
+            device.Written += handler;
+            try
+            {
+                Look();
+                while (!met.Task.IsCompleted)
+                {
+                    var left = deadline - DateTimeOffset.Now;
+                    if (left <= TimeSpan.Zero) break;
+                    await Task.WhenAny(met.Task, Task.Delay(left < PollInterval ? left : PollInterval, stop)).ConfigureAwait(false);
+                    stop.ThrowIfCancellationRequested();
+                    Look();
+                }
+
+                if (!met.Task.IsCompleted) return (false, last, deadline - started);
+                var (metText, at) = await met.Task.ConfigureAwait(false);
+                return (true, metText, at - started);
+            }
+            finally
+            {
+                device.Written -= handler;
+            }
+        }
+
+        private ClientWriter Writer(PlcDevice device)
+        {
+            lock (_writers)
+            {
+                if (!_writers.TryGetValue(device, out var writer)) _writers[device] = writer = new ClientWriter(device);
+                return writer;
+            }
+        }
+
+        private void CloseWriters()
+        {
+            lock (_writers)
+            {
+                foreach (var writer in _writers.Values) writer.Dispose();
+                _writers.Clear();
+            }
+        }
+
+        private void ClientLog(string message)
+        {
+            lock (_gate) _clientLog.Add(Clock(DateTimeOffset.Now) + " " + message);
+        }
+
+        private void ClientFail(string message)
+        {
+            lock (_gate)
+            {
+                _clientFailures.Add(message);
+                _clientLog.Add(Clock(DateTimeOffset.Now) + " 실패: " + message);
+            }
+
+            Message?.Invoke(null, "클라이언트 단계 실패: " + message);
+        }
+
+        /// <summary>client 단계 결과 하나. 일어난 수는 단계 수, 해낸 수는 끝낸 단계 수다. 잠금 안에서 부른다.</summary>
+        private ExpectationResult ClientResult(DateTimeOffset endedAt)
+        {
+            var devices = _file.Client.Where(UsesDevice)
+                .Select(s => FindDevice(s.Device, string.Empty, new List<string>())?.Name)
+                .Where(n => n != null)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var device = devices.Count > 0 ? string.Join(", ", devices) : _host.Devices.FirstOrDefault(d => d.Device != null)?.Name ?? string.Empty;
+            var failures = _clientFailures.ToList();
+            if (failures.Count == 0 && _clientDone < _file.Client.Count) failures.Add((_clientDone + 1) + "번째 단계를 하지 못하고 끝났다.");
+            return new ExpectationResult(ClientResultName, device, ExpectationKind.Client, failures.Count == 0, _file.Client.Count, _clientDone,
+                (_clientEndedAt ?? endedAt) - _startedAt, failures, _clientLog.ToList());
         }
 
         private void Unsubscribe()
@@ -425,10 +635,10 @@ namespace NexaEmulator.Testing
 
         public bool Passed { get; }
 
-        /// <summary>when이 참이 된 횟수(Eventually는 1, Never는 0).</summary>
+        /// <summary>when이 참이 된 횟수(Eventually는 1, Never는 0, Client는 단계 수).</summary>
         public int Occurred { get; }
 
-        /// <summary>then이 제때 참이 된 횟수.</summary>
+        /// <summary>then이 제때 참이 된 횟수(Client는 끝낸 단계 수).</summary>
         public int Satisfied { get; }
 
         /// <summary>시작부터 정해질 때까지(정해지지 않았으면 끝날 때까지).</summary>

@@ -241,7 +241,26 @@ expectations:
 - then 값의 `{태그.항목}`은 when이 참이 된 순간의 값으로 바뀐다(요청 값을 돌려주는지 볼 때).
 - 장치 메모리가 바뀔 때마다(클라이언트·워크플로우 쓰기) 바로 보고, 그 사이에도 50ms마다 본다. 장치를 띄운 뒤부터 본다(시작 워크플로우가 먼저 쓴 값은 then만 쓴 기대로 본다).
 - when·then 기대가 모두 정해지면 timeout 전에 끝난다. never만 있으면 timeout(또는 `--seconds`, 둘 중 짧은 것)까지 본다.
-- 클라이언트 쪽은 실제 클라이언트 프로그램, 시험용 클라이언트(`tools\MCProtocolTestSet`), 원격 제어(아래), 또는 워크플로우로 흉내 낸다.
+- 클라이언트 쪽은 아래 `client` 단계, 실제 클라이언트 프로그램, 시험용 클라이언트(`tools\MCProtocolTestSet`), 원격 제어(`?as=client`, 아래), 또는 워크플로우로 흉내 낸다.
+
+**클라이언트 단계(`client`).** 기대 파일 안에서 클라이언트 쪽을 흉내 낸다. 적은 차례대로, 장치가 받는 포트에 MC 3E 일괄 쓰기(바이너리)를 보내고 응답을 기다린다. 클라이언트 쓰기이므로 `source: client` 쓰기 트리거가 걸리고, 통신 기록에 "쓰기"로 남고, 넣어 둔 통신 이상도 받는다.
+
+```yaml
+client:
+  - write: LOT_START_REQ.LOT_ID = LOT-0001; LOT_START_REQ.QTY = 25; LOT_START_REQ.REQ = 1
+    delay: 1s                    # 이만큼 기다렸다가 쓴다(시작 워크플로우가 초기값을 쓴 뒤에)
+  - wait: LOT_START_REPLY.REPLY = 1
+    within: 3s                   # 기본 3s. 지나면 실패하고 남은 단계는 하지 않는다
+  - write: LOT_START_REQ.REQ = 0
+  - wait: LOT_START_REPLY.REPLY = 0
+  - delay: 2s                    # write·wait 없이 delay만 적으면 쉬기만 한다
+```
+
+- 한 단계에 `write`나 `wait` 하나를 적는다. 장치가 여럿이면 `device`도 적는다. `wait`에는 `match: any`도 쓴다.
+- `write`는 워크플로우의 쓸 값 목록과 같다(`;`나 줄바꿈으로 나눔). 블록마다 일괄 쓰기 하나를, 처음 나온 블록 순서대로 보낸다. 적은 항목이 걸친 워드(비트 장치는 점)만 보내고, 그 사이의 다른 항목은 보내기 직전의 값을 담는다. 값의 자리표시 `{태그.항목}`은 쓸 때의 값으로 바뀐다. 이름이나 값이 틀리면 띄우기 전에 알린다.
+- `wait`는 메모리가 바뀔 때마다 바로 보므로 잠깐 참이 됐다 돌아가도 놓치지 않는다. 값의 자리표시는 그 단계를 시작할 때 바꾼다.
+- 결과에는 "클라이언트 단계" 하나로 맨 앞에 나온다(끝낸 단계 수/모든 단계 수). 장치가 거절하거나(이상 종료 코드) 응답이 5초 안에 오지 않거나 wait가 제때 참이 되지 않으면 실패한다.
+- `client`가 있으면 단계가 모두 끝나고(실패해도) when·then 기대가 모두 정해질 때 끝난다. never만 있으면 마지막 단계에서 끝나므로, 더 보려면 마지막에 `delay` 단계를 둔다. `expectations` 없이 `client`만 적어도 된다.
 
 ### 원격 제어(HTTP, JSON)
 
@@ -254,8 +273,8 @@ expectations:
 | `GET /api/status` | 버전, 장치마다 받는 중·주소·클라이언트 수·통신 이상·워크플로우 수 |
 | `GET /api/devices/{장치}/tags` | 모든 블록·항목과 지금 값(태그 값 목록과 같다) |
 | `GET /api/devices/{장치}/tags/{태그}[/{항목}]` | 블록의 항목 값들, 또는 항목 하나 |
-| `PUT /api/devices/{장치}/tags/{태그}/{항목}` | `{"value": "1"}` 항목 하나 쓰기(에뮬레이터 쓰기) |
-| `PUT /api/devices/{장치}/tags/{태그}` | `{"values": {"REQ": "1", "QTY": 25}}` 한 블록의 여러 항목을 한 번에 |
+| `PUT /api/devices/{장치}/tags/{태그}/{항목}` | `{"value": "1"}` 항목 하나 쓰기(에뮬레이터 쓰기). `?as=client`면 클라이언트 쓰기(아래) |
+| `PUT /api/devices/{장치}/tags/{태그}` | `{"values": {"REQ": "1", "QTY": 25}}` 한 블록의 여러 항목을 한 번에. `?as=client`도 된다 |
 | `GET /api/devices/{장치}/workflows` | 워크플로우 id·이름·트리거·실행 중·정지 |
 | `POST /api/devices/{장치}/workflows/{id}/run` | 실행(202). `?wait=true`면 끝날 때까지 기다려 상태를 돌려준다 |
 | `POST /api/devices/{장치}/workflows/{id}/pause`, `/resume` | 정지·재개(화면의 정지와 같다) |
@@ -280,6 +299,11 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   ```
 - 연결은 한 번에 64개까지다(넘으면 바로 닫는다). 상대가 응답을 10초 안에 읽지 않으면 닫는다.
 - 바꾼 것은 화면의 장치 알림과 콘솔에 `원격: …`으로 남는다. 보낸 곳과 거절한 요청까지는 `remote-날짜.log`에 남는다. 쓰기는 통신 기록 파일에도 에뮬레이터 쓰기로 남는다.
+- 태그 쓰기는 기본이 에뮬레이터 쓰기라 `source: client` 쓰기 트리거가 걸리지 않는다. 클라이언트 요청을 흉내 내려면 `?as=client`를 붙인다. 그러면 장치가 받는 포트로 MC 3E 일괄 쓰기(적은 항목이 걸친 워드만, 사이의 값은 그대로)를 보내므로 트리거가 걸리고, 통신 기록에 클라이언트 쓰기로 남고, 통신 이상도 받는다. 장치가 받지 않기 중이면 409, 장치가 거절하거나 응답이 없으면 502다.
+
+  ```powershell
+  Invoke-RestMethod "$api/tags/LOT_START_REQ?as=client" -Method Put -ContentType application/json -Body '{"values": {"QTY": 25, "REQ": 1}}'
+  ```
 
 ### 통신 기록 재생(`--replay`)
 
@@ -319,6 +343,38 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 ## 워크플로우
 
 워크플로우는 장치의 `workflowFolder`에 있는 `*.workflow` 파일(NexaFramework.Workflow canonical v2 JSON) 하나에 하나씩 들어 있다. 화면에서 만들고 저장하면 된다.
+
+**글로 쓸 때(축약형).** 편집기 없이 손이나 스크립트·에이전트로 쓸 때는 아래처럼 줄여 써도 읽는다(`--check`, 화면, 실행 모두). 화면에서 저장하면 전체 모양으로 다시 쓴다.
+
+```json
+{
+  "id": "lot-start-reply",
+  "name": "LOT 시작 요청 응답",
+  "trigger": { "on": "write", "tag": "LOT_START_REQ", "item": "REQ", "value": "1" },
+  "nodes": [
+    { "id": "check", "type": "plc.check", "label": "수량 확인", "properties": { "tag": "LOT_START_REQ", "item": "QTY", "op": ">", "value": "0" } },
+    { "id": "ok", "type": "plc.write", "properties": { "tag": "LOT_START_REPLY", "item": "RESULT", "value": "1" } },
+    { "id": "ng", "type": "plc.write", "properties": { "tag": "LOT_START_REPLY", "item": "RESULT", "value": "2" } },
+    { "id": "reply", "type": "plc.write", "joinPolicy": "any", "properties": { "tag": "LOT_START_REPLY", "item": "REPLY", "value": "1" } },
+    { "id": "wait_off", "type": "plc.wait", "properties": { "tag": "LOT_START_REQ", "item": "REQ", "value": "0" } },
+    { "id": "late", "type": "log", "properties": { "message": "클라이언트가 5초 안에 REQ를 내리지 않았다." } },
+    { "id": "clear", "type": "plc.write", "joinPolicy": "any", "properties": { "tag": "LOT_START_REPLY", "value": "0,0" } }
+  ],
+  "edges": [
+    "check.true -> ok -> reply",
+    "check.false -> ng -> reply -> wait_off",
+    "wait_off.matched -> clear",
+    "wait_off.timeout -> late -> clear"
+  ]
+}
+```
+
+- 맨 위에 `id`, `name`, `description`, `trigger`, `nodes`, `edges`만 적는다(`id`를 비우면 파일 이름). `trigger`는 아래 트리거 표와 같다.
+- 생략하면 채우는 것: `version`, `metadata`, 노드의 `joinPolicy`(`all`), `properties`, `ports`(노드 형식에서), 기본값이 있는 속성(비교 `eq`, `plc.wait`의 `timeoutMs` 5000), 연결 id(`e1`, `e2`…). 노드의 `type`은 `typeId`, `label`은 화면에 보이는 이름이다.
+- 연결은 `"보내는노드.포트 -> 받는노드"`로 적는다. 나가는 포트가 하나뿐인 노드(`plc.write`, `log` 등)는 포트를 생략하고, `"a -> b -> c"`처럼 이어 적을 수 있다(가운데 노드의 `.포트`는 나가는 포트). 받는 포트는 늘 `in`이다. `{ "from": "a.out", "to": "b" }` 객체로도 적는다.
+- 정수 속성은 `"3000"`처럼 글로, 비교는 `>=`처럼 적어도 된다.
+- 틀리면 어디가 왜 틀렸는지 알린다. 예: `노드 'check'에 나가는 포트 'yes'가 없다(있는 포트: true, false).`
+- 전체 모양(`graph`가 있는 파일)도 같은 규칙으로 빈 것을 채워 읽는다. 다 적힌 파일은 그대로 읽는다.
 
 **트리거** (`metadata.extensions["nexa.plcemu"].trigger`):
 
@@ -604,6 +660,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 - 시나리오 예제의 주고받기와 수동 흐름을 MC 프레임으로 끝까지 돌렸다(테스트 `ScenarioTests`).
 - 시험용 클라이언트(`tools\MCProtocolTestSet`)를 예제 장치에 붙여 D 워드 쓰기·읽기와 샘플 응답을 화면으로 확인했다.
 - 통신 이상(지연, 오류 응답, 응답 안 함, 끊기)을 MC 프레임으로 확인했다(테스트 `CommFaultTests`, 바이너리·ASCII).
+- 기대 파일의 `client` 단계와 원격 제어 `?as=client`가 MC 일괄 쓰기로 `source: client` 트리거를 거는 것을 확인했다(테스트 `ClientWriterTests`, `ExpectationTests`, `RemoteControlTests`). 기대 시험 샘플이 이것으로 LOT 시작을 끝까지 주고받는다.
 
 **남았다:**
 
