@@ -20,7 +20,7 @@
 
   | 프로젝트 | 패키지 |
   | --- | --- |
-  | Core | YamlDotNet 18.1.0, System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions(버전은 Core 프로젝트 파일) |
+  | Core | YamlDotNet 18.1.2, System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions(버전은 Core 프로젝트 파일) |
   | Tests | xunit 2.4.2, xunit.runner.visualstudio 2.4.5, Microsoft.NET.Test.Sdk 16.11.0 |
   | `-Vs2019Check`일 때만 | Microsoft.Net.Compilers.Toolset 3.11.0 |
 
