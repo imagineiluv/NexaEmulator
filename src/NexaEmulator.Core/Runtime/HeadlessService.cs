@@ -119,7 +119,7 @@ namespace NexaEmulator.Runtime
 
         public static bool IsValidName(string? name) => name != null && ValidName.IsMatch(name);
 
-        /// <summary>설치 명령들: 만들기(자동 시작 지연), 설명, 실패하면 다시 띄우기.</summary>
+        /// <summary>설치 명령들: 만들기(LocalService 계정, 자동 시작 지연), 설명, 실패하면 다시 띄우기.</summary>
         public static IReadOnlyList<string> Install(string exePath, HeadlessOptions options)
         {
             var settings = Path.GetFullPath(options.SettingsPath);
@@ -128,7 +128,7 @@ namespace NexaEmulator.Runtime
                           (options.Verbose ? " --verbose" : string.Empty);
             return new[]
             {
-                "create " + options.ServiceName + " binPath= " + Quote(command) + " start= delayed-auto DisplayName= " + Quote("NexaEmulator (" + options.ServiceName + ")"),
+                "create " + options.ServiceName + " binPath= " + Quote(command) + " obj= " + Quote(ServiceAccess.Account) + " start= delayed-auto DisplayName= " + Quote("NexaEmulator (" + options.ServiceName + ")"),
                 "description " + options.ServiceName + " " + Quote("설비 쪽 PLC 에뮬레이터 콘솔 모드: " + settings),
                 "failure " + options.ServiceName + " reset= 86400 actions= restart/5000/restart/5000/restart/60000",
             };
@@ -144,6 +144,23 @@ namespace NexaEmulator.Runtime
         {
             runSc ??= RunSc;
             var install = options.InstallService;
+            EmulatorSettings? settings = null;
+            if (install)
+            {
+                var path = Path.GetFullPath(options.SettingsPath);
+                try
+                {
+                    settings = EmulatorSettings.Load(path);
+                }
+                catch (Exception ex)
+                {
+                    output.WriteLine("설정을 읽지 못해 설치하지 않았다(" + path + "): " + ex.Message);
+                    return HeadlessExitCode.Settings;
+                }
+
+                if (!CheckReadable(exePath, path, settings, output)) return HeadlessExitCode.Service;
+            }
+
             var commands = install ? Install(exePath, options) : Uninstall(options.ServiceName);
             for (var i = 0; i < commands.Count; i++)
             {
@@ -162,8 +179,26 @@ namespace NexaEmulator.Runtime
 
             if (install)
             {
-                output.WriteLine("서비스 " + options.ServiceName + "를 설치했다(자동 시작, 지연). 지금 시작: sc.exe start " + options.ServiceName);
-                output.WriteLine("콘솔 줄은 기록 폴더의 service-날짜.log에 남는다: " + HeadlessService.LogFolder(options.SettingsPath));
+                output.WriteLine("서비스 " + options.ServiceName + "를 설치했다(LocalService 계정, 자동 시작, 지연). 지금 시작: sc.exe start " + options.ServiceName);
+                if (settings!.Resolve(settings.Logs?.Folder) is null)
+                {
+                    output.WriteLine(@"logs.folder가 비어 있어 기록은 LocalService 프로필 아래(%WINDIR%\ServiceProfiles\LocalService\AppData\Local\NexaEmulator\logs)에 남는다.");
+                    return HeadlessExitCode.Ok;
+                }
+
+                var logs = settings.LogFolder();
+                try
+                {
+                    ServiceAccess.GrantModify(logs);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException || ex is InvalidOperationException)
+                {
+                    output.WriteLine("기록 폴더에 LocalService 쓰기 권한을 주지 못했다(" + ex.Message + "). 시작하기 전에 직접 준다:");
+                    output.WriteLine("  icacls " + Quote(logs) + " /grant \"*" + ServiceAccess.AccountSid + ":(OI)(CI)M\"");
+                    return HeadlessExitCode.Service;
+                }
+
+                output.WriteLine("콘솔 줄은 기록 폴더의 service-날짜.log에 남는다(LocalService에 쓰기 권한을 주었다): " + logs);
             }
             else
             {
@@ -171,6 +206,20 @@ namespace NexaEmulator.Runtime
             }
 
             return HeadlessExitCode.Ok;
+        }
+
+        /// <summary>서비스 계정이 읽지 못할 파일이 있으면 알리고 false. 읽기 권한은 사용자가 정할 일이라 대신 주지 않는다.</summary>
+        private static bool CheckReadable(string exePath, string settingsPath, EmulatorSettings settings, TextWriter output)
+        {
+            var blocked = ServiceAccess.FilesToRead(exePath, settingsPath, settings).Where(f => !ServiceAccess.CanRead(f)).ToList();
+            if (blocked.Count == 0) return true;
+            output.WriteLine("서비스는 LocalService 계정으로 도는데, 이 계정이 읽지 못하는 파일이 " + blocked.Count + "개 있어 설치하지 않았다:");
+            foreach (var file in blocked.Take(5)) output.WriteLine("  " + file);
+            if (blocked.Count > 5) output.WriteLine("  … 외 " + (blocked.Count - 5) + "개");
+            output.WriteLine(@"사용자 폴더나 네트워크가 아닌 곳(예: C:\Nexa)으로 옮기거나, 폴더에 읽기 권한을 준 뒤 다시 설치한다:");
+            foreach (var folder in blocked.Select(f => Path.GetDirectoryName(f)!).Distinct(StringComparer.OrdinalIgnoreCase))
+                output.WriteLine("  icacls " + Quote(folder) + " /grant \"*" + ServiceAccess.AccountSid + ":(OI)(CI)RX\"");
+            return false;
         }
 
         private static (int, string) RunSc(string arguments)

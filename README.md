@@ -194,17 +194,19 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 
 ### Windows 서비스로 두기
 
-PC를 켜면 로그온 없이 에뮬레이터가 뜨게 한다. **관리자 PowerShell**에서 설치한다. 설정 파일은 전체 경로로 적히고, 서비스는 LocalSystem으로 돈다.
+PC를 켜면 로그온 없이 에뮬레이터가 뜨게 한다. **관리자 PowerShell**에서 설치한다. 설정 파일은 전체 경로로 적히고, 서비스는 권한이 작은 LocalService 계정으로 돈다(예전 판은 LocalSystem).
 
 ```powershell
-.\NexaEmulator.Console.exe C:\Nexa\emulator.yaml --install-service --service-name NexaEmulator-EQ01 --remote 8790
+C:\Nexa\NexaEmulator.Console.exe C:\Nexa\emulator.yaml --install-service --service-name NexaEmulator-EQ01 --remote 8790
 sc.exe start NexaEmulator-EQ01
 Invoke-RestMethod http://127.0.0.1:8790/api/health     # 상태 끝점
 .\NexaEmulator.Console.exe --uninstall-service --service-name NexaEmulator-EQ01
 ```
 
 - 설치는 sc.exe로 서비스를 만든다: 자동 시작(지연), 실패하면 5초·5초·60초 뒤 다시 띄운다(하루 지나면 횟수를 처음부터). `--remote`·`--verbose`를 주면 서비스 명령줄에도 넣는다. 이름(기본 `NexaEmulator`)을 달리하면 설정 파일마다 서비스를 둘 수 있다.
-- 콘솔에 쓰던 줄은 기록 폴더의 `service-날짜.log`에 쓴다. 서비스는 LocalSystem이라 `logs.folder`를 비우면 시스템 프로필 아래로 가므로, 설정에 `logs: folder: logs`처럼 적어 둔다.
+- 콘솔에 쓰던 줄은 기록 폴더의 `service-날짜.log`에 쓴다. `logs.folder`를 비우면 LocalService 프로필 아래로 가므로, 설정에 `logs: folder: logs`처럼 적어 둔다. 설치할 때 그 기록 폴더에 LocalService의 수정 권한을 준다.
+- LocalService는 사용자 폴더(`C:\Users\…`)와 네트워크 경로의 파일을 읽지 못한다. 실행 파일·설정·MAP·IOConfig·워크플로우 가운데 읽지 못할 파일이 있으면 설치하지 않고, 파일 이름과 권한을 주는 `icacls` 명령을 보인다(종료 코드 7). `C:\Nexa` 같은 폴더에 두면 된다.
+- 예전 판으로 설치한 서비스는 LocalSystem 그대로다. 지우고(`--uninstall-service`) 다시 설치하면 바뀐다.
 - 서비스를 멈추면(또는 PC를 끄면) 워크플로우를 멈추고 장치를 닫는다. 설정 오류 등으로 실행기가 스스로 끝나면 그 종료 코드로 서비스가 멈추고, 복구 설정이 다시 띄운다.
 - 상태 끝점은 원격 제어의 `GET /api/health`다. 켜 둔 장치가 모두 떠 있으면 200 `{"status": "ok", ...}`, 띄우지 못한 장치가 있으면 503 `degraded`와 장치별 이유. 받지 않기(suspend)로 멈춘 장치는 세기만 한다.
 - 관리자 권한이 없으면 sc.exe가 거부하고 종료 코드 7이다.

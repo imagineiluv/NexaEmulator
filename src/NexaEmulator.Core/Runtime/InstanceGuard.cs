@@ -53,7 +53,7 @@ namespace NexaEmulator.Runtime
                 }
                 catch (UnauthorizedAccessException)
                 {
-                    // 다른 계정(예: 서비스의 LocalSystem)이 만든 것을 열 권한이 없다. 그쪽이 돌고 있다.
+                    // 다른 계정(예: 서비스의 LocalService)이 만든 것을 열 권한이 없다. 그쪽이 돌고 있다.
                     busy = "다른 계정(서비스 등)에서 같은 설정 파일로 돌고 있다.";
                     return null;
                 }
