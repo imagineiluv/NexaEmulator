@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Tags;
 using Xunit;
@@ -89,6 +90,66 @@ namespace NexaEmulator.Tests
                     Assert.Equal("LOT_START_REPLY", picker.Text);
                     Assert.True(TagPicker.CommitFocused(picker.Input));
                     Assert.Equal("PORT_{$port}_BLOCK", picker.Text);
+                });
+            });
+        }
+
+        private static T Find<T>(DependencyObject root) where T : DependencyObject
+        {
+            for (DependencyObject at = root; ; at = VisualTreeHelper.GetChild(at, 0))
+                if (at is T found) return found;
+        }
+
+        /// <summary>
+        /// 목록의 줄을 왼쪽 단추로 누른다. 실제 마우스처럼 줄 안의 글에서 난 누르기를 넣고, 화면 일이 끝날 때까지 기다린다.
+        /// 줄이 누르기를 처리했으면 true(그래야 포커스가 글 상자에 남는다).
+        /// </summary>
+        private static bool Click(TagPicker picker, string name)
+        {
+            WpfThread.Settle();
+            var rows = (ListBox)picker.FindName("Rows");
+            var row = (DependencyObject)rows.ItemContainerGenerator.ContainerFromItem(picker.Matches.Single(m => m.Name == name));
+            var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent };
+            Find<TextBlock>(row).RaiseEvent(press);
+            WpfThread.Settle();
+            return press.Handled;
+        }
+
+        [Fact]
+        public void Clicking_a_row_picks_that_row_and_not_the_typed_text_or_the_selected_row()
+        {
+            _wpf.Run(() =>
+            {
+                var catalog = Catalog();
+                var picker = new TagPicker { CatalogSource = () => catalog };
+                TagMatch? picked = null;
+                var commits = 0;
+                picker.Picked += (s, e) => picked = e.Match;
+                picker.Committed += (s, e) => commits++;
+                WpfThread.Show(new StackPanel { Children = { picker } }, window =>
+                {
+                    // 첫 줄이 골라져 있어도 누른 줄을 넣는다.
+                    picker.Input.Text = "lotstartrep";
+                    picker.Open(true);
+                    Assert.True(Click(picker, "LOT_START_REPLY.RESULT"));
+                    Assert.False(picker.IsOpen);
+                    Assert.Equal(("LOT_START_REPLY", "LOT_START_REPLY"), (picker.Text, picker.Input.Text));
+                    Assert.Equal("RESULT", picked!.Item!.Name);
+                    Assert.Equal(1, commits);
+
+                    // 모두 보기에서 블록 줄을 누르면 항목 없이 블록만 고른다.
+                    picker.Open(false);
+                    Assert.True(Click(picker, "PROCESS_DATA"));
+                    Assert.Equal("PROCESS_DATA", picker.Text);
+                    Assert.Null(picked.Item);
+                    Assert.Equal(2, commits);
+
+                    // 항목 칸은 항목 이름만 넣는다.
+                    picker.BlockSource = () => "EQ_STATUS";
+                    picker.Open(false);
+                    Assert.True(Click(picker, picker.Matches.Single(m => m.Item!.Name == "MODE").Name));
+                    Assert.Equal("MODE", picker.Text);
+                    Assert.Equal(3, commits);
                 });
             });
         }
