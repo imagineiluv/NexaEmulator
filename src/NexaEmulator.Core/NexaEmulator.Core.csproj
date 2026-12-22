@@ -110,6 +110,7 @@
     <Compile Include="Workflows\TriggerTarget.cs" />
     <Compile Include="Workflows\TagProblem.cs" />
     <Compile Include="Workflows\ValueTemplate.cs" />
+    <Compile Include="Workflows\WorkflowChecker.cs" />
     <Compile Include="Workflows\WorkflowEngine.cs" />
     <Compile Include="Workflows\WorkflowFolderWatch.cs" />
     <Compile Include="Workflows\WorkflowHistory.cs" />

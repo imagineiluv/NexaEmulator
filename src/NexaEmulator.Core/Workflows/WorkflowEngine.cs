@@ -208,12 +208,7 @@ namespace NexaEmulator.Workflows
         {
             // 읽기 전에 적어 둔다. 읽는 사이에 바뀐 파일은 다음 검사에서 다르게 보여 다시 읽힌다.
             var stamps = Stamp(Folder);
-            var entries = new List<WorkflowEntry>();
-            if (Directory.Exists(Folder))
-            {
-                foreach (var path in Directory.GetFiles(Folder, "*.workflow").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
-                    entries.Add(LoadEntry(path));
-            }
+            var entries = LoadFolder(Folder, Device.Catalog);
 
             lock (_gate)
             {
@@ -615,7 +610,14 @@ namespace NexaEmulator.Workflows
             lock (_gate) StopTimers(_entries);
         }
 
-        private WorkflowEntry LoadEntry(string path)
+        /// <summary>폴더의 *.workflow를 이름 순서로 읽고 컴파일한다. 폴더가 없으면 빈 목록.</summary>
+        /// <param name="catalog">태그 이름을 볼 목록. null이면 이름은 보지 않는다.</param>
+        internal static List<WorkflowEntry> LoadFolder(string folder, TagCatalog? catalog) =>
+            Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "*.workflow").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).Select(p => LoadEntry(p, catalog)).ToList()
+                : new List<WorkflowEntry>();
+
+        private static WorkflowEntry LoadEntry(string path, TagCatalog? catalog)
         {
             WorkflowModel model;
             try
@@ -628,7 +630,9 @@ namespace NexaEmulator.Workflows
             }
 
             var (compiled, errors) = model.Compile();
-            return new WorkflowEntry(path, model, compiled, errors, model.CheckTags(Device.Catalog), TriggerTarget.Of(model.Trigger, Device.Catalog));
+            return catalog is null
+                ? new WorkflowEntry(path, model, compiled, errors, Array.Empty<string>())
+                : new WorkflowEntry(path, model, compiled, errors, model.CheckTags(catalog), TriggerTarget.Of(model.Trigger, catalog));
         }
 
         /// <summary>

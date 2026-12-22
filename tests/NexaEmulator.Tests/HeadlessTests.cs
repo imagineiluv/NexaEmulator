@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using Xunit;
 
@@ -64,6 +65,60 @@ namespace NexaEmulator.Tests
             code = await HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = Path.Combine(Path.GetTempPath(), "no-such-" + Guid.NewGuid().ToString("N") + ".yaml") }, output, CancellationToken.None);
             Assert.Equal(HeadlessExitCode.Settings, code);
             Assert.Contains("오류: 설정을 읽지 못했다(", output.ToString());
+        }
+
+        [Theory]
+        [InlineData("emulator.yaml")]
+        [InlineData("emulator-ioconfig.yaml")]
+        [InlineData("ports/emulator.yaml")]
+        [InlineData("scenario/emulator.yaml")]
+        public async Task Samples_pass_the_strict_check(string file)
+        {
+            var output = new SafeWriter();
+            var options = HeadlessOptions.Parse(new[] { TestSupport.Sample(file.Split('/')), "--check", "--strict" });
+            Assert.True(await HeadlessRunner.RunAsync(options, output, CancellationToken.None) == HeadlessExitCode.Ok, output.ToString());
+        }
+
+        [Fact]
+        public async Task Check_reads_the_workflows_and_strict_fails_on_warnings()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var workflows = Path.Combine(folder, "workflows");
+                Directory.CreateDirectory(workflows);
+                var yaml = Path.Combine(folder, "a.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: P\n    listenAddress: 127.0.0.1\n    port: 5999\n    mapFile: '" + TestSupport.Sample("ports", "PORT_PLC_MAP.xml") + "'\n    workflowFolder: workflows\n");
+                async Task<(int Code, string Text)> CheckAsync(params string[] more)
+                {
+                    var output = new SafeWriter();
+                    var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--check" }.Concat(more).ToArray()), output, CancellationToken.None);
+                    return (code, output.ToString());
+                }
+
+                var one = File.ReadAllText(TestSupport.Sample("ports", "workflows", "PORT_PLC", "port-init-one.workflow"));
+                File.WriteAllText(Path.Combine(workflows, "typo.workflow"), one.Replace("QTY = 25", "QTYY = 25"));
+                var (code, text) = await CheckAsync();
+                Assert.Equal(HeadlessExitCode.Ok, code);
+                Assert.Contains("[P] 경고: typo.workflow: 노드 state 쓸 값 목록: QTYY: ", text);
+                Assert.Contains("오류 0개, 경고 1개.", text);
+                Assert.Equal(HeadlessExitCode.Settings, (await CheckAsync("--strict")).Code);
+
+                File.WriteAllText(Path.Combine(workflows, "broken.workflow"), "{");
+                File.WriteAllText(Path.Combine(workflows, "type.workflow"), one.Replace("\"plc.write\"", "\"plc.none\""));
+                (code, text) = await CheckAsync();
+                Assert.Equal(HeadlessExitCode.Settings, code);
+                Assert.Contains("[P] 오류: broken.workflow: ", text);
+                Assert.Contains("[P] 오류: type.workflow: ", text);
+
+                // 설정 편집 화면의 검사는 워크플로우 오류로 저장을 막지 않는다.
+                Assert.DoesNotContain(SettingsChecker.Check(EmulatorSettings.Load(yaml)), f => f.Level == CheckLevel.Error);
+                Assert.Contains("--check와 같이", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { yaml, "--strict" })).Message);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
         }
 
         [Fact]
