@@ -544,9 +544,21 @@
                       </DockPanel>
                       <TextBlock Text="{Binding Subtitle}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
-                      <TextBlock Text="{Binding Problem}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.Danger}" Margin="20,4,0,0" TextWrapping="Wrap"
-                                 MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding Problem}"
-                                 Visibility="{Binding HasProblem, Converter={StaticResource Nx.BoolToVisibility}}" />
+                      <!-- 돌지 못하거나 실패한 것은 빨강, 실행을 막지 않는 경고는 노랑. -->
+                      <TextBlock Text="{Binding Problem}" FontSize="{StaticResource Nx.FontSmall}" Margin="20,4,0,0" TextWrapping="Wrap"
+                                 MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProblemDetail}"
+                                 Visibility="{Binding HasProblem, Converter={StaticResource Nx.BoolToVisibility}}">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsProblemError}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Nx.Danger}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
                       <Border Style="{StaticResource Nx.Pill}" Margin="20,6,0,0" Background="{DynamicResource Nx.Accent}" BorderThickness="0"
                               Visibility="{Binding HasBadge, Converter={StaticResource Nx.BoolToVisibility}}">
                         <TextBlock Text="{Binding Badge}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource Nx.AccentText}" />

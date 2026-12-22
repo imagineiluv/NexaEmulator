@@ -42,8 +42,11 @@ namespace NexaEmulator.Desktop
                 case RunEventKind.RunStarted:
                     row.Started(e.RunId);
                     break;
+                case RunEventKind.NodeFinished when e.Status == "실패" && e.NodeId != null:
+                    row.NodeFailed(e.NodeId, e.Message);
+                    return;
                 case RunEventKind.RunFinished:
-                    row.Finished(e.Status == WorkflowRunStatusText.Succeeded, e.Timestamp, e.Status ?? string.Empty);
+                    row.Finished(e);
                     break;
                 case RunEventKind.Notice when e.Status == "예약":
                     row.Queued();
@@ -88,11 +91,6 @@ namespace NexaEmulator.Desktop
             _runs.Clear();
             RunCountText.Text = string.Empty;
             FlowCanvas.ClearStates();
-        }
-
-        private static class WorkflowRunStatusText
-        {
-            public static readonly string Succeeded = NexaFramework.Workflow.Runtime.WorkflowRunStatus.Succeeded.ToString();
         }
     }
 }

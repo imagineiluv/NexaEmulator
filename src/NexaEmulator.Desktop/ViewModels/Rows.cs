@@ -143,6 +143,9 @@ namespace NexaEmulator.Desktop.ViewModels
         private string _run = string.Empty;
         private string _last = string.Empty;
         private bool _paused;
+        private readonly string _loadProblem = string.Empty;
+        private string _nodeFailure = string.Empty;
+        private string _failure = string.Empty;
 
         public WorkflowRow(WorkflowEntry entry)
         {
@@ -151,16 +154,12 @@ namespace NexaEmulator.Desktop.ViewModels
             if (!entry.IsRunnable)
             {
                 _visual = WorkflowVisual.Error;
-                Problem = "오류: " + string.Join(" / ", entry.Errors);
+                _loadProblem = "오류: " + string.Join(" / ", entry.Errors);
             }
             else if (entry.Warnings.Count > 0)
             {
                 _visual = WorkflowVisual.Warning;
-                Problem = "경고: " + string.Join(" / ", entry.Warnings);
-            }
-            else
-            {
-                Problem = string.Empty;
+                _loadProblem = "경고: " + string.Join(" / ", entry.Warnings);
             }
         }
 
@@ -172,9 +171,16 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Subtitle => Trigger + (_last.Length == 0 ? string.Empty : " · " + _last);
 
-        public string Problem { get; }
+        /// <summary>카드에 보일 문제: 마지막 실행이 실패했으면 그 이유, 아니면 읽을 때 찾은 오류·경고.</summary>
+        public string Problem => _failure.Length > 0 ? _failure : _loadProblem;
+
+        /// <summary>풍선 도움말: 실행 실패와 읽을 때 찾은 문제를 모두.</summary>
+        public string ProblemDetail => _failure.Length > 0 && _loadProblem.Length > 0 ? _failure + "\n\n" + _loadProblem : Problem;
 
         public bool HasProblem => Problem.Length > 0;
+
+        /// <summary>돌지 못하거나 실패했는지. 경고뿐이면 false(실행은 된다).</summary>
+        public bool IsProblemError => _failure.Length > 0 || !Entry.IsRunnable;
 
         public WorkflowVisual Visual
         {
@@ -227,12 +233,25 @@ namespace NexaEmulator.Desktop.ViewModels
             if (!_run.Contains("예약")) SetRun((_run.Length == 0 ? string.Empty : _run + " · ") + "예약 1");
         }
 
-        public void Finished(bool succeeded, DateTimeOffset at, string status)
+        /// <summary>노드가 실패했다. 실행이 실패로 끝나면 이 글을 이유로 보인다.</summary>
+        public void NodeFailed(string nodeId, string message) => _nodeFailure = nodeId + ": " + message;
+
+        /// <summary>실행이 끝났다. 실패하면 이유를 카드에 남기고, 다음에 성공하면 지운다. 취소는 실패로 보이지 않는다.</summary>
+        public void Finished(RunEvent e)
         {
+            if (e is null) throw new ArgumentNullException(nameof(e));
+            var succeeded = e.Status == "Succeeded";
+            var canceled = e.Status == "Canceled";
             SetRun(string.Empty);
-            Visual = succeeded ? WorkflowVisual.Succeeded : WorkflowVisual.Failed;
-            _last = at.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : " " + status);
+            Visual = succeeded ? WorkflowVisual.Succeeded : canceled ? WorkflowVisual.Idle : WorkflowVisual.Failed;
+            _last = e.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + (succeeded ? string.Empty : canceled ? " 취소" : " 실패");
+            _failure = succeeded || canceled ? string.Empty : "실패: " + (_nodeFailure.Length > 0 ? _nodeFailure : e.Message.Length > 0 ? e.Message : e.Status);
+            _nodeFailure = string.Empty;
             Raise(nameof(Subtitle));
+            Raise(nameof(Problem));
+            Raise(nameof(ProblemDetail));
+            Raise(nameof(HasProblem));
+            Raise(nameof(IsProblemError));
         }
     }
 
