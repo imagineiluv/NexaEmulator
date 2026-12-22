@@ -302,6 +302,13 @@
       </StackPanel>
     </DataTemplate>
 
+    <!-- 목록 속성(함께 볼 조건·쓸 값·읽을 값)의 표. 목록이 아닌 속성에는 만들지 않는다. -->
+    <DataTemplate x:Key="PropertyListTemplate">
+      <controls:TagListEditor Kind="{Binding ListKind, Mode=OneTime}" NodeTag="{Binding NodeTag}" Text="{Binding Value, Mode=TwoWay}"
+                              CatalogSource="{Binding CatalogSource}" Label="{Binding Label}" Help="{Binding DisplayName}"
+                              AutomationProperties.Name="{Binding Info.DisplayName}" />
+    </DataTemplate>
+
     <Style x:Key="ToolbarSeparator" TargetType="Border">
       <Setter Property="Width" Value="1" />
       <Setter Property="Height" Value="20" />
@@ -833,7 +840,22 @@
                                            TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasHint, Converter={StaticResource Nx.BoolToVisibility}}" />
                                 <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Warnings}" Focusable="False"
                                               ItemTemplate="{StaticResource FieldWarningTemplate}" />
-                                <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}" />
+                                <TextBlock Text="{Binding Label}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.FormLabel}"
+                                           Visibility="{Binding HasSideLabel, Converter={StaticResource Nx.BoolToVisibility}}" />
+                                <!-- 줄마다 칸이 여럿이라 이름을 위에 두고 두 칸을 모두 쓴다. -->
+                                <ContentControl Grid.ColumnSpan="2" Focusable="False" Content="{Binding}">
+                                  <ContentControl.Style>
+                                    <Style TargetType="ContentControl">
+                                      <Setter Property="Visibility" Value="Collapsed" />
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsList}" Value="True">
+                                          <Setter Property="ContentTemplate" Value="{StaticResource PropertyListTemplate}" />
+                                          <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </ContentControl.Style>
+                                </ContentControl>
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}"
                                          desktop:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
                                          Visibility="{Binding IsText, Converter={StaticResource Nx.BoolToVisibility}}" />
@@ -920,9 +942,8 @@
                       <TextBlock Text="값" Style="{StaticResource Nx.FieldLabel}" />
                       <TextBox x:Name="TriggerValueBox" LostFocus="OnTriggerChanged" />
                       <ItemsControl x:Name="TriggerValueWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
-                      <TextBlock Text="함께 볼 조건 (선택)" Style="{StaticResource Nx.FieldLabel}" />
-                      <TextBox x:Name="TriggerAlsoBox" LostFocus="OnTriggerChanged" AutomationProperties.Name="함께 볼 조건"
-                               ToolTip="다른 태그의 조건을 ;로 나눠 적는다. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0. 묶은 조건이 거짓에서 참으로 바뀔 때 실행한다(어느 태그가 쓰여 바뀌어도)." />
+                      <controls:TagListEditor x:Name="TriggerAlsoBox" Edited="OnTriggerChanged" Label="함께 볼 조건 (선택)" Margin="0,10,0,0" AutomationProperties.Name="함께 볼 조건"
+                               Help="다른 태그의 조건을 ;로 나눠 적는다. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0. 묶은 조건이 거짓에서 참으로 바뀔 때 실행한다(어느 태그가 쓰여 바뀌어도)." />
                       <ItemsControl x:Name="TriggerAlsoWarnings" Focusable="False" ItemTemplate="{StaticResource FieldWarningTemplate}" />
                       <TextBlock Text="조건 묶기" Style="{StaticResource Nx.FieldLabel}" />
                       <ComboBox x:Name="TriggerMatchBox" SelectionChanged="OnTriggerChanged" AutomationProperties.Name="조건 묶기" />

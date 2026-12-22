@@ -61,6 +61,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Controls\TagListEditor.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Controls\TagPicker.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -141,6 +145,9 @@
     <Compile Include="Controls\NoticeBar.xaml.cs">
       <DependentUpon>NoticeBar.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\TagListEditor.xaml.cs">
+      <DependentUpon>TagListEditor.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Controls\TagPicker.xaml.cs">
       <DependentUpon>TagPicker.xaml</DependentUpon>
     </Compile>
@@ -152,6 +159,7 @@
     <Compile Include="ViewModels\FieldWarning.cs" />
     <Compile Include="ViewModels\Rows.cs" />
     <Compile Include="ViewModels\SettingsRows.cs" />
+    <Compile Include="ViewModels\TagListRow.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

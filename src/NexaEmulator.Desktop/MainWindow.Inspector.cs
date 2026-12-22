@@ -41,6 +41,7 @@ namespace NexaEmulator.Desktop
             var ofNode = nodeId is null ? new List<TagProblem>() : problems.Where(p => p.NodeId == nodeId).ToList();
             foreach (var row in _properties)
             {
+                row.NodeTag = _shownNode?.GetText("tag") ?? string.Empty;
                 row.Warnings = FieldWarning.For(ofNode, row.Info.Name, row.Value, _shownNode?.GetText("tag"));
                 row.Hint = row.Info.Kind == NodePropertyKind.Tag && EditingCatalog is TagCatalog tags ? NameTemplate.DescribeMatches(row.Value, tags) : string.Empty;
             }
@@ -195,7 +196,7 @@ namespace NexaEmulator.Desktop
                 {
                     foreach (var property in node.Type.Properties)
                     {
-                        var row = new PropertyRow(property, node.GetText(property.Name));
+                        var row = new PropertyRow(property, node.GetText(property.Name)) { NodeTag = node.GetText("tag") };
                         row.CatalogSource = () => EditingCatalog;
                         if (row.Info.Kind == NodePropertyKind.Tag && UsesIoNames) row.Note = " · IOName도 된다";
                         row.PropertyChanged += OnPropertyRowChanged;

@@ -27,6 +27,8 @@ namespace NexaEmulator.Workflows
         Tag,
         /// <summary>블록의 항목. 어느 태그 칸의 항목인지는 <see cref="NodePropertyInfo.TagProperty"/>.</summary>
         Item,
+        /// <summary>함께 볼 조건 목록(<see cref="ConditionList"/>).</summary>
+        Conditions,
         /// <summary>쓸 값 목록(<see cref="WriteList"/>). 한 줄에 하나.</summary>
         Writes,
         /// <summary>변수로 읽을 값 목록(<see cref="ReadList"/>). 한 줄에 하나.</summary>
@@ -100,7 +102,7 @@ namespace NexaEmulator.Workflows
         private static readonly NodePropertyInfo Item = new NodePropertyInfo("item", "항목(하나뿐이면 비워도 됨)", NodePropertyKind.Item, false, null, "tag");
         private static readonly NodePropertyInfo Op = new NodePropertyInfo("op", "비교", NodePropertyKind.Operator, true, "eq");
         private static readonly NodePropertyInfo Value = new NodePropertyInfo("value", "값({태그.항목}은 그 값)", NodePropertyKind.Text, true);
-        private static readonly NodePropertyInfo Also = new NodePropertyInfo("also", "함께 볼 조건(;로 나눔. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0)", NodePropertyKind.Text, false);
+        private static readonly NodePropertyInfo Also = new NodePropertyInfo("also", "함께 볼 조건(;로 나눔. 예: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY ≠ 0)", NodePropertyKind.Conditions, false);
         private static readonly NodePropertyInfo Match = new NodePropertyInfo("match", "조건 묶기(모두 또는 하나라도)", NodePropertyKind.Match, false);
         private static readonly NodePropertyInfo VariableName = new NodePropertyInfo("name", "변수 이름(예: count. {$count}로 쓴다)", NodePropertyKind.Text, true);
         private static readonly NodePropertyInfo Args = new NodePropertyInfo("args", "넘길 값(부르기 전에 정할 변수, 한 줄에 하나. 예: port = 02)", NodePropertyKind.Args, false);
@@ -168,7 +170,7 @@ namespace NexaEmulator.Workflows
                     Workflow,
                     new NodePropertyInfo("count", "횟수(0이면 조건이 참인 동안, 최대 " + FlowRepeatNode.MaxIterations + "번)", NodePropertyKind.Integer, false, "3"),
                     new NodePropertyInfo("items", "돌 값(쉼표로 나눔. 예: 01,02,03. 적으면 횟수는 보지 않는다)", NodePropertyKind.Text, false),
-                    new NodePropertyInfo("while", "돌 때마다 먼저 볼 조건(;로 나눔. 예: $index <= 10; EQ_STATUS.MODE = 1)", NodePropertyKind.Text, false),
+                    new NodePropertyInfo("while", "돌 때마다 먼저 볼 조건(;로 나눔. 예: $index <= 10; EQ_STATUS.MODE = 1)", NodePropertyKind.Conditions, false),
                     Match,
                     new NodePropertyInfo("index", "차례나 돌 값을 넣을 변수(비우면 index)", NodePropertyKind.Text, false),
                     Args,

@@ -82,6 +82,7 @@ namespace NexaEmulator.Workflows
                     if (ConditionList.NormalizeMatch(value) == ConditionList.All) Properties.Remove(property.Name);
                     else Properties[property.Name] = JsonValues.String(ConditionList.Any);
                     break;
+                case NodePropertyKind.Conditions:
                 case NodePropertyKind.Writes:
                 case NodePropertyKind.Reads:
                 case NodePropertyKind.Args:

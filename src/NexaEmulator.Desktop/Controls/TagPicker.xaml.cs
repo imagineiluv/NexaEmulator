@@ -31,6 +31,10 @@ namespace NexaEmulator.Desktop.Controls
         public static readonly DependencyProperty BlockSourceProperty = DependencyProperty.Register(
             nameof(BlockSource), typeof(Func<string>), typeof(TagPicker), new PropertyMetadata(null, (d, e) => ((TagPicker)d).ShowHint()));
 
+        /// <summary>빈 칸에 보일 글. 없으면 무엇으로 찾을 수 있는지 보인다.</summary>
+        public static readonly DependencyProperty HintProperty = DependencyProperty.Register(
+            nameof(Hint), typeof(string), typeof(TagPicker), new PropertyMetadata(null, (d, e) => ((TagPicker)d).ShowHint()));
+
         public static readonly DependencyProperty ErrorTextProperty = DependencyProperty.Register(
             nameof(ErrorText), typeof(string), typeof(TagPicker), new PropertyMetadata(null));
 
@@ -117,6 +121,12 @@ namespace NexaEmulator.Desktop.Controls
             set => SetValue(BlockSourceProperty, value);
         }
 
+        public string? Hint
+        {
+            get => (string?)GetValue(HintProperty);
+            set => SetValue(HintProperty, value);
+        }
+
         public string? ErrorText
         {
             get => (string?)GetValue(ErrorTextProperty);
@@ -196,7 +206,7 @@ namespace NexaEmulator.Desktop.Controls
         /// <summary>빈 칸에 무엇으로 찾을 수 있는지 보인다.</summary>
         private void ShowHint()
         {
-            HintText.Text = BlockSource is null ? "이름·항목·주소로 찾기" : "항목·주소로 찾기";
+            HintText.Text = !string.IsNullOrEmpty(Hint) ? Hint : BlockSource is null ? "이름·항목·주소로 찾기" : "항목·주소로 찾기";
             HintText.Visibility = Box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 

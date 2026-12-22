@@ -40,6 +40,9 @@ namespace NexaEmulator.Workflows
     {
         public static IReadOnlyList<ReadEntry> Parse(string? text) => Lines(text).Select(ToEntry).ToList();
 
+        /// <summary>줄마다 적혀 있던 글(<see cref="Parse"/>와 같은 차례).</summary>
+        internal static IReadOnlyList<string> Sources(string? text) => Lines(text).Select(l => l.SourceIn(text!)).ToList();
+
         public static string Format(IEnumerable<ReadEntry> entries) =>
             string.Join("\n", (entries ?? throw new ArgumentNullException(nameof(entries))).Select(e => e.Variable + " = " + e.Source));
 

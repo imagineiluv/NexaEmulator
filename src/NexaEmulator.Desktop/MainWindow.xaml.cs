@@ -140,6 +140,7 @@ namespace NexaEmulator.Desktop
             FlowCanvas.KeyDown += OnCanvasKeyDown;
             TriggerTagBox.CatalogSource = () => EditingCatalog;
             TriggerItemBox.CatalogSource = () => EditingCatalog;
+            TriggerAlsoBox.CatalogSource = () => EditingCatalog;
             TriggerItemBox.BlockSource = () => TriggerTagBox.Text;
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
             PreviewKeyDown += OnWindowKeyDown;

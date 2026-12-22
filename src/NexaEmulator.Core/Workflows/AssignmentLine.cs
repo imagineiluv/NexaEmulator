@@ -30,6 +30,9 @@ namespace NexaEmulator.Workflows
 
         public int ValueLength { get; }
 
+        /// <summary>글에서 이 줄이 적힌 부분.</summary>
+        public string SourceIn(string text) => text.Substring(TargetStart, ValueStart + ValueLength - TargetStart).TrimEnd();
+
         /// <summary>글을 줄들로 읽는다. 틀리면 몇 번째가 왜 틀렸는지 담은 <see cref="FormatException"/>.</summary>
         public static IReadOnlyList<AssignmentLine> Parse(string? source, string what, string example)
         {

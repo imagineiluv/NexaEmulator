@@ -293,6 +293,7 @@ namespace NexaEmulator.Desktop.ViewModels
         private string? _error;
         private IReadOnlyList<FieldWarning> _warnings = Array.Empty<FieldWarning>();
         private string _hint = string.Empty;
+        private string _nodeTag = string.Empty;
 
         public PropertyRow(NodePropertyInfo info, string value)
         {
@@ -337,10 +338,25 @@ namespace NexaEmulator.Desktop.ViewModels
         /// <summary>태그·항목을 고르는 칸(<see cref="Controls.TagPicker"/>).</summary>
         public bool IsTag => Info.Kind == NodePropertyKind.Tag || Info.Kind == NodePropertyKind.Item;
 
-        /// <summary>한 줄에 하나씩 적는 목록 칸.</summary>
-        public bool IsLines => Info.Kind == NodePropertyKind.Writes || Info.Kind == NodePropertyKind.Reads || Info.Kind == NodePropertyKind.Args;
+        /// <summary>한 줄에 하나씩 글로 적는 칸.</summary>
+        public bool IsLines => Info.Kind == NodePropertyKind.Args;
 
-        public bool IsText => !IsChoice && !IsTag && !IsLines;
+        /// <summary>태그가 든 목록을 줄마다 칸으로 고치는 표(<see cref="Controls.TagListEditor"/>).</summary>
+        public bool IsList => Info.Kind == NodePropertyKind.Conditions || Info.Kind == NodePropertyKind.Writes || Info.Kind == NodePropertyKind.Reads;
+
+        /// <summary>이름을 칸 왼쪽에 보이는지. 표는 이름을 위에 보인다.</summary>
+        public bool HasSideLabel => !IsList;
+
+        public ListKind ListKind => Info.Kind == NodePropertyKind.Writes ? ListKind.Writes : Info.Kind == NodePropertyKind.Reads ? ListKind.Reads : ListKind.Conditions;
+
+        public bool IsText => !IsChoice && !IsTag && !IsLines && !IsList;
+
+        /// <summary>노드의 태그. 쓸 값 목록에서 항목만 적은 줄이 이 블록에 쓴다.</summary>
+        public string NodeTag
+        {
+            get => _nodeTag;
+            set => Set(ref _nodeTag, value ?? string.Empty);
+        }
 
         /// <summary>고를 태그 목록을 주는 함수(화면이 넣는다).</summary>
         public Func<TagCatalog?>? CatalogSource { get; set; }

@@ -40,6 +40,9 @@ namespace NexaEmulator.Workflows
         /// <summary>목록 글을 읽는다. 비었으면 빈 목록. 틀리면 몇 번째가 왜 틀렸는지 담은 <see cref="FormatException"/>.</summary>
         public static IReadOnlyList<WriteEntry> Parse(string? text, string? nodeTag) => AssignmentLine.Parse(text, "쓸 값", "태그.항목 = 값").Select(l => ToEntry(l, nodeTag)).ToList();
 
+        /// <summary>줄마다 적혀 있던 글(<see cref="Parse"/>와 같은 차례).</summary>
+        internal static IReadOnlyList<string> Sources(string? text) => AssignmentLine.Parse(text, "쓸 값", "태그.항목 = 값").Select(l => l.SourceIn(text!)).ToList();
+
         /// <summary>줄들을 글로 적는다(한 줄에 하나).</summary>
         public static string Format(IEnumerable<WriteEntry> entries) =>
             string.Join("\n", (entries ?? throw new ArgumentNullException(nameof(entries))).Select(e => e.Target + " = " + AssignmentLine.Quote(e.Value)));
