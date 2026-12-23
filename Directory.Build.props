@@ -12,7 +12,7 @@
       제품 버전(주.부.고침). 여기 한 곳만 고친다. 빌드가 커밋 해시를 붙여 어셈블리 정보에 넣는다(Directory.Build.targets의 NexaBuildInfo).
       릴리스는 이 버전과 같은 태그 v주.부.고침을 올리면 .github/workflows/release.yml이 만든다.
     -->
-    <NexaVersion>0.2.0</NexaVersion>
+    <NexaVersion>0.3.0</NexaVersion>
     <LangVersion>9.0</LangVersion>
     <Nullable>enable</Nullable>
     <Deterministic>true</Deterministic>
