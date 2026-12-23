@@ -33,7 +33,7 @@ namespace NexaEmulator.Mcp
             try
             {
                 await using var tools = new EmulatorTools(path);
-                await McpServer.RunAsync(input, output, "NexaEmulator", BuildInfo.Version, EmulatorTools.Guide, tools.All, stop).ConfigureAwait(false);
+                await McpServer.RunAsync(input, output, "NexaEmulator", BuildInfo.Version, EmulatorTools.Overview, tools.All, stop).ConfigureAwait(false);
             }
             finally
             {
@@ -69,7 +69,11 @@ namespace NexaEmulator.Mcp
         /// <summary>띄운 장치의 진행 기록을 몇 줄까지 두는지.</summary>
         internal const int LogCapacity = 5000;
 
-        public const string Guide =
+        /// <summary>emu_devices가 워크플로우를 한 줄씩 보이는 한도(장치를 고르지 않았을 때). 넘으면 id만 보인다.</summary>
+        internal const int BriefWorkflowCount = 24;
+
+        /// <summary>서버 설명(initialize의 instructions)과 emu_nodes 맨 앞: 무엇인지와 일하는 순서.</summary>
+        public const string Overview =
             "NexaEmulator: 설비 쪽 PLC 에뮬레이터. 클라이언트(상위 PC)가 MC 3E로 쓰고 읽는 PLC 메모리를 흉내 내고, 워크플로우가 설비처럼 응답한다.\n" +
             "\n" +
             "일하는 순서\n" +
@@ -79,7 +83,10 @@ namespace NexaEmulator.Mcp
             "4. emu_check: 형식·포트·연결·없는 태그를 고칠 때까지 검사한다.\n" +
             "5. emu_expect: 기대 시험으로 주고받기를 확인한다. 실패하면 진행 기록을 보고 고친다(verbose: true면 더 자세히).\n" +
             "필요하면 emu_start로 띄워 두고 emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log로 살펴본다.\n" +
-            "\n" +
+            "워크플로우·기대 파일 쓰는 법과 노드 목록은 emu_nodes가 보인다.";
+
+        /// <summary>워크플로우 축약형 쓰는 법(emu_nodes 기본).</summary>
+        public const string WorkflowGuide =
             "워크플로우(축약형 JSON, 워크플로우 폴더의 이름.workflow 하나에 하나)\n" +
             "{\n" +
             "  \"id\": \"lot-start-reply\", \"name\": \"LOT 시작 요청 응답\",\n" +
@@ -100,9 +107,11 @@ namespace NexaEmulator.Mcp
             "- 생략하면 채운다: version, metadata, ports, joinPolicy all, 기본값 있는 속성(op eq, timeoutMs 5000 등), 연결 id. type은 typeId, label은 화면 이름.\n" +
             "- tag는 MAP의 블록 이름(IOConfig가 있으면 IOName도), item은 그 블록의 항목. 값 자리표시 {태그.항목}은 지금 값, {태그.항목+1}은 더한 값, {$변수}는 실행 변수.\n" +
             "- 조건(also, while, 기대 파일): \"태그.항목 = 값; 태그.항목 >= 값\". 비교 = != > >= < <=. match: all(기본)|any.\n" +
-            "- 쓸 값 목록(writes): \"태그.항목 = 값\"을 ;나 줄바꿈으로 나눈다. 블록마다 한 번에, 처음 나온 블록 순서대로 쓴다. 데이터를 먼저, 요청·완료 비트는 마지막에 적는다.\n" +
-            "\n" +
-            "기대 파일(YAML, emu_expect로 돌린다)\n" +
+            "- 쓸 값 목록(writes): \"태그.항목 = 값\"을 ;나 줄바꿈으로 나눈다. 블록마다 한 번에, 처음 나온 블록 순서대로 쓴다. 데이터를 먼저, 요청·완료 비트는 마지막에 적는다.\n";
+
+        /// <summary>기대 파일 쓰는 법(emu_nodes part: expect).</summary>
+        public const string ExpectGuide =
+            "기대 파일(YAML, emu_expect로 돌린다. 설정 파일과 같은 폴더에 이름.expect.yaml)\n" +
             "name: LOT 시작 주고받기\n" +
             "timeout: 30s                 # 이 안에 정해지지 않은 기대는 실패\n" +
             "client:                      # 클라이언트 쪽을 차례로 흉내 낸다(MC 3E 쓰기라 write 트리거가 걸린다)\n" +
@@ -124,8 +133,11 @@ namespace NexaEmulator.Mcp
             "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 기대와 client 단계에 device를 적는다.\n" +
             "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.";
 
+        /// <summary>쓰는 법 모두(예전 emu_nodes와 같다).</summary>
+        public const string Guide = Overview + "\n\n" + WorkflowGuide + "\n" + ExpectGuide;
+
         private const string FreePortsHelp =
-            "설정의 포트 대신 빈 포트에 따로 띄운다. 기록 파일은 남기지 않고 실제 클라이언트는 붙지 않는다. 포트를 다른 프로그램이 쓰고 있을 때. 기본 false.";
+            "설정의 포트 대신 빈 포트에 따로 띄운다(기록 파일 없음, 실제 클라이언트는 붙지 않는다). 포트를 다른 프로그램이 쓸 때. 기본 false.";
 
         private const string PortHint =
             "포트를 다른 프로그램(다른 설정을 연 화면 등)이 쓰고 있으면 freePorts: true로 빈 포트에 따로 띄운다.";
@@ -142,29 +154,29 @@ namespace NexaEmulator.Mcp
             {
                 new McpTool("emu_devices", "장치와 워크플로우 목록",
                     "설정 파일의 장치를 보인다: 받는 주소·포트, MAP·IOConfig 파일, 워크플로우 폴더(새 .workflow 파일을 둘 곳)와 그 안의 워크플로우(파일·id·이름·트리거·오류), 지금 띄운 상태. 장치를 띄우지 않는다.",
-                    Schema(), true, DevicesAsync),
+                    Schema(P("device", "string", "이 장치만 자세히(워크플로우가 많아 id만 보일 때).")), true, DevicesAsync),
                 new McpTool("emu_tags", "MAP에서 태그 찾기",
                     "MAP에서 블록(태그)과 항목을 찾는다. 사양서의 신호가 MAP에서 어느 이름인지 찾을 때 쓴다. 띄어 쓴 낱말을 모두 담은 것(이름의 일부, 밑줄로 나눈 낱말의 앞 글자, 주소 D2000)을 가까운 순서로 주소·형식과 함께 보인다. " +
                     "블록 이름을 주면 그 블록의 항목이 모두 나온다. query를 비우면 블록 목록.",
                     Schema(device, P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
                         P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50.")), true, TagsAsync),
                 new McpTool("emu_nodes", "쓰는 법과 노드 목록",
-                    "워크플로우(축약형 JSON)와 기대 파일(YAML)을 쓰는 법, 일하는 순서, 노드 목록(typeId, 나가는 포트, 속성과 기본값)을 보인다. 워크플로우나 기대 파일을 쓰기 전에 먼저 부른다.",
-                    Schema(P("type", "string", "노드 하나만 볼 때 그 typeId(예: plc.wait). 비우면 쓰는 법과 모든 노드.")), true, NodesAsync),
+                    "일하는 순서, 워크플로우(축약형 JSON) 쓰는 법, 노드 목록(한 줄씩)을 보인다. 기대 파일(YAML) 쓰는 법은 part: expect, 노드 하나의 속성 뜻과 기본값은 type. 워크플로우나 기대 파일을 쓰기 전에 먼저 부른다.",
+                    Schema(P("type", "string", "노드 하나만 자세히 볼 때 그 typeId(예: plc.wait)."),
+                        P("part", "string", "workflow(기본) | expect(기대 파일 쓰는 법) | all(모두, 노드 속성 설명까지).")), true, NodesAsync),
                 new McpTool("emu_check", "설정·워크플로우 검사",
                     "띄우지 않고 설정과 모든 워크플로우를 검사한다(콘솔 --check와 같다): MAP·IOConfig·폴더, 워크플로우 형식·포트·연결, 없는 태그·항목(비슷한 이름을 알려 준다). 워크플로우 파일을 쓰거나 고친 뒤 부른다.",
                     Schema(P("strict", "boolean", "경고도 실패로 친다. 기본 false.")), true, CheckAsync),
                 new McpTool("emu_expect", "기대 시험",
-                    "기대 파일(YAML)로 기대 시험을 돌린다(콘솔 --expect와 같다). 장치를 새로 띄우고, client 단계로 클라이언트 쪽 쓰기·기다림을 하고, 기대(when·then·never)가 정해지면 닫는다. 기대마다 통과·실패와 까닭, 진행 기록을 보인다. " +
-                    "emu_start로 띄워 둔 장치가 있으면 먼저 닫는다. 같은 설정 파일이 서비스·화면에서 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 그대로 두고 섞이지 않는다).",
-                    Schema(P("file", "string", "기대 파일 경로. 상대 경로는 지금 폴더, 없으면 설정 파일 폴더에서 찾는다. *.expect.yaml처럼 파일 이름에 * ?를 쓰면 맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다).", true),
+                    "기대 파일(YAML)로 기대 시험을 돌린다(콘솔 --expect와 같다). 장치를 새로 띄워 client 단계(클라이언트 쪽 쓰기·기다림)를 하고, 기대(when·then·never)가 정해지면 닫는다. " +
+                    "기대마다 통과·실패와 까닭을, 실패하면 진행 기록까지 보인다. emu_start로 띄운 장치는 먼저 닫는다. 같은 설정이 서비스·화면에서 돌면 빈 포트에 따로 띄운다.",
+                    Schema(P("file", "string", "기대 파일 경로(상대 경로는 지금 폴더, 없으면 설정 파일 폴더). *.expect.yaml처럼 * ?를 쓰면 맞는 파일을 이름 순으로 모두(파일마다 새로 띄운다).", true),
                         P("seconds", "number", "길어도 이만큼만 본다(기대 파일의 timeout보다 짧을 때)."),
                         P("verbose", "boolean", "받은 클라이언트 쓰기와 워크플로우의 노드 진행까지 적는다. 실패한 까닭을 찾을 때. 기본 false."),
                         P("freePorts", "boolean", FreePortsHelp)), false, ExpectAsync),
                 new McpTool("emu_start", "장치 띄우기",
-                    "설정의 장치를 띄워 둔다(워크플로우가 돈다). 같은 설정 파일이 서비스나 화면에서 이미 돌고 설정의 원격 제어(remote)가 켜져 있으면 띄우지 않고 거기에 붙는다. " +
-                    "freePorts면 빈 포트에 따로 띄운다(화면·서비스의 장치와 값이 섞이지 않는다. 워크플로우를 시험만 할 때). " +
-                    "띄운 뒤 emu_write·emu_read·emu_run·emu_log·emu_api를 쓰고, 다 보면 emu_stop.",
+                    "설정의 장치를 띄워 둔다(워크플로우가 돈다). 같은 설정이 서비스·화면에서 돌고 원격 제어(remote)가 켜져 있으면 띄우지 않고 거기에 붙는다. " +
+                    "freePorts면 빈 포트에 따로 띄운다(값이 섞이지 않는다). 띄운 뒤 emu_write·emu_read·emu_run·emu_log·emu_api를 쓰고, 다 보면 emu_stop.",
                     Schema(P("url", "string", "띄우지 않고 붙을 원격 제어 주소(예: http://127.0.0.1:8790/api). 토큰은 설정의 remote.token을 쓴다."),
                         P("freePorts", "boolean", FreePortsHelp)), false, StartAsync),
                 new McpTool("emu_stop", "장치 닫기",
@@ -214,32 +226,66 @@ namespace NexaEmulator.Mcp
         private Task<McpToolResult> DevicesAsync(JsonObject args, CancellationToken cancel)
         {
             var settings = LoadSettings();
+            var only = Str(args, "device");
+            var devices = string.IsNullOrWhiteSpace(only) ? settings.Devices.ToList() : new List<DeviceSettings> { PickDevice(settings, only) };
             var text = new StringBuilder();
-            text.AppendLine("설정 " + _settingsPath);
+            text.AppendLine("설정 " + _settingsPath + " (아래 경로는 이 폴더 기준)");
             text.AppendLine(StateText());
             var session = _session;
             var free = session is { Owned: true, Free: true } && !session.Run!.IsCompleted ? session.Endpoints : null;
-            foreach (var device in settings.Devices)
+            var loaded = devices.Select(device =>
+            {
+                var catalog = new EditorCatalog().Get(settings, device);
+                var folder = WorkflowFolder(settings, device);
+                return (Device: device, Catalog: catalog, Folder: folder, Entries: WorkflowEngine.LoadFolder(folder, catalog));
+            }).ToList();
+
+            // 작은 모델의 컨텍스트를 아끼려고, 워크플로우가 많으면 장치마다 id만 보인다.
+            var brief = string.IsNullOrWhiteSpace(only) && loaded.Sum(d => d.Entries.Count) > BriefWorkflowCount;
+            foreach (var (device, catalog, folder, entries) in loaded)
             {
                 var where = free != null && free.TryGetValue(device.Name, out var endpoint) ? " (지금은 빈 포트 " + endpoint + "에 따로 띄웠다)" : string.Empty;
                 text.AppendLine("장치 " + device.Name + ": " + device.ListenAddress + ":" + device.Port.ToString(CultureInfo.InvariantCulture) + where + (device.Enabled ? string.Empty : " (꺼져 있다: enabled false)"));
-                var catalog = new EditorCatalog().Get(settings, device);
-                text.AppendLine("  MAP " + (settings.Resolve(device.MapFile) ?? "(없음)") + (catalog is null ? " (읽지 못했다. emu_check가 까닭을 보인다)" : " (블록 " + catalog.Blocks.Count + "개)"));
+                text.AppendLine("  MAP " + Shown(settings.Resolve(device.MapFile)) + (catalog is null ? " (읽지 못했다. emu_check가 까닭을 보인다)" : " (블록 " + catalog.Blocks.Count + "개)"));
                 if (!string.IsNullOrWhiteSpace(device.IoConfigFile))
-                    text.AppendLine("  IOConfig " + settings.Resolve(device.IoConfigFile) + (string.IsNullOrWhiteSpace(device.IoDriverName) ? string.Empty : " (드라이버 " + device.IoDriverName + ")"));
-                var folder = WorkflowFolder(settings, device);
-                var entries = WorkflowEngine.LoadFolder(folder, catalog);
-                text.AppendLine("  워크플로우 폴더 " + folder + (Directory.Exists(folder) ? " (워크플로우 " + entries.Count + "개)" : " (아직 없다. 만들고 파일을 두면 된다)"));
+                    text.AppendLine("  IOConfig " + Shown(settings.Resolve(device.IoConfigFile)) + (string.IsNullOrWhiteSpace(device.IoDriverName) ? string.Empty : " (드라이버 " + device.IoDriverName + ")"));
+                var folderLine = "  워크플로우 폴더 " + Shown(folder) + (Directory.Exists(folder) ? " (워크플로우 " + entries.Count + "개)" : " (아직 없다. 만들고 파일을 두면 된다)");
+                if (brief)
+                {
+                    text.AppendLine(folderLine + (entries.Count > 0 ? ": " + string.Join(", ", entries.Select(e => e.Id + Problems(e, true))) : string.Empty));
+                    continue;
+                }
+
+                text.AppendLine(folderLine);
                 foreach (var entry in entries)
                 {
-                    var problems = (entry.Errors.Count > 0 ? ", 오류 " + entry.Errors.Count + "개" : string.Empty) + (entry.Warnings.Count > 0 ? ", 경고 " + entry.Warnings.Count + "개" : string.Empty);
-                    text.AppendLine("    " + Path.GetFileName(entry.FilePath) + ": id " + entry.Id + " · " + entry.Name + " · 트리거 " + entry.Trigger.Describe() +
-                                    (problems.Length > 0 ? " (" + problems.Substring(2) + ". emu_check)" : string.Empty));
+                    // 파일 이름이 id.workflow면 id만 적는다.
+                    var file = Path.GetFileName(entry.FilePath);
+                    var fileNote = string.Equals(file, entry.Id + ".workflow", StringComparison.OrdinalIgnoreCase) ? string.Empty : " (" + file + ")";
+                    text.AppendLine("    " + entry.Id + fileNote + " · " + entry.Name + " · 트리거 " + entry.Trigger.Describe() + Problems(entry, false));
                 }
             }
 
+            if (brief) text.AppendLine("워크플로우가 많아 id만 보였다. 파일·이름·트리거는 device를 주고 본다(예: device: " + loaded[0].Device.Name + ").");
             return Done(text);
+
+            static string Problems(WorkflowEntry entry, bool shortly)
+            {
+                var problems = (entry.Errors.Count > 0 ? ", 오류 " + entry.Errors.Count + "개" : string.Empty) + (entry.Warnings.Count > 0 ? ", 경고 " + entry.Warnings.Count + "개" : string.Empty);
+                if (problems.Length == 0) return string.Empty;
+                return shortly ? "(" + problems.Substring(2) + ")" : " (" + problems.Substring(2) + ". emu_check)";
+            }
         }
+
+        /// <summary>설정 파일 폴더 안이면 그 폴더 기준 경로, 밖이면 전체 경로.</summary>
+        private string Shown(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return "(없음)";
+            var folder = Path.GetDirectoryName(_settingsPath)!.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(path);
+            return full.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && full.Length > folder.Length ? full.Substring(folder.Length) : full;
+        }
+
 
         private Task<McpToolResult> TagsAsync(JsonObject args, CancellationToken cancel)
         {
@@ -265,38 +311,57 @@ namespace NexaEmulator.Mcp
         {
             var typeId = Str(args, "type");
             var text = new StringBuilder();
-            IEnumerable<NodeTypeInfo> types;
-            if (string.IsNullOrWhiteSpace(typeId))
+            if (!string.IsNullOrWhiteSpace(typeId))
             {
-                text.AppendLine(Guide);
-                text.AppendLine();
-                text.AppendLine("노드(typeId, 나가는 포트, 속성: 이름 [종류, 필수, 기본값] 설명)");
-                types = EmulatorNodeTypes.All;
-            }
-            else
-            {
-                types = new[]
-                {
-                    EmulatorNodeTypes.Find(typeId!.Trim())
-                    ?? throw new ArgumentException("노드 형식 '" + typeId + "'가 없다. 있는 것: " + string.Join(", ", EmulatorNodeTypes.All.Select(t => t.TypeId)) + "."),
-                };
+                AppendNode(text, EmulatorNodeTypes.Find(typeId!.Trim())
+                                 ?? throw new ArgumentException("노드 형식 '" + typeId + "'가 없다. 있는 것: " + string.Join(", ", EmulatorNodeTypes.All.Select(t => t.TypeId)) + "."));
+                return Done(text);
             }
 
-            foreach (var type in types)
+            switch ((Str(args, "part") ?? "workflow").Trim().ToLowerInvariant())
             {
-                text.AppendLine(type.TypeId + " (" + type.DisplayName + ") → " + string.Join(", ", type.OutputPorts));
-                text.AppendLine("  " + type.Description);
-                foreach (var property in type.Properties)
-                {
-                    var notes = new List<string> { KindText(property.Kind) };
-                    if (property.Required) notes.Add("필수");
-                    if (property.DefaultValue != null) notes.Add("기본 " + property.DefaultValue);
-                    text.AppendLine("  - " + property.Name + " [" + string.Join(", ", notes) + "] " + property.DisplayName);
-                }
+                case "expect":
+                    text.AppendLine(ExpectGuide);
+                    break;
+                case "all":
+                    text.AppendLine(Guide);
+                    text.AppendLine();
+                    text.AppendLine("노드(typeId, 나가는 포트, 속성: 이름 [종류, 필수, 기본값] 설명)");
+                    foreach (var type in EmulatorNodeTypes.All) AppendNode(text, type);
+                    break;
+                case "workflow":
+                    // 작은 모델의 컨텍스트를 아끼려고 노드는 한 줄씩만 보이고, 속성의 뜻은 type으로 따로 본다.
+                    text.AppendLine(Overview);
+                    text.AppendLine();
+                    text.AppendLine(WorkflowGuide);
+                    text.AppendLine();
+                    text.AppendLine("노드(typeId (이름) → 나가는 포트: 속성. *는 꼭 적는다. 속성의 뜻·기본값은 type으로 본다)");
+                    foreach (var type in EmulatorNodeTypes.All)
+                        text.AppendLine(type.TypeId + " (" + type.DisplayName + ") → " + string.Join(", ", type.OutputPorts) + ": " +
+                                        string.Join(", ", type.Properties.Select(p => p.Name + (p.Required && p.DefaultValue is null ? "*" : string.Empty))));
+                    text.AppendLine();
+                    text.AppendLine("기대 파일 쓰는 법은 part: expect, 모두 한 번에(노드 속성 설명까지)는 part: all.");
+                    break;
+                default:
+                    throw new ArgumentException("part는 workflow(기본), expect, all 가운데 하나다.");
             }
 
             return Done(text);
         }
+
+        private static void AppendNode(StringBuilder text, NodeTypeInfo type)
+        {
+            text.AppendLine(type.TypeId + " (" + type.DisplayName + ") → " + string.Join(", ", type.OutputPorts));
+            text.AppendLine("  " + type.Description);
+            foreach (var property in type.Properties)
+            {
+                var notes = new List<string> { KindText(property.Kind) };
+                if (property.Required) notes.Add("필수");
+                if (property.DefaultValue != null) notes.Add("기본 " + property.DefaultValue);
+                text.AppendLine("  - " + property.Name + " [" + string.Join(", ", notes) + "] " + property.DisplayName);
+            }
+        }
+
 
         private async Task<McpToolResult> CheckAsync(JsonObject args, CancellationToken cancel)
         {
@@ -336,7 +401,16 @@ namespace NexaEmulator.Mcp
                 if (moved) text.AppendLine("같은 설정 파일이 화면이나 서비스에서 돌고 있어 빈 포트에 따로 띄워 시험했다(그쪽 장치·클라이언트는 그대로 두었고 값이 섞이지 않는다).");
                 text.AppendLine(ExitText(code) + " · 기대 파일 " + file);
                 var lines = output.ToString();
-                text.Append(lines);
+                if (code == HeadlessExitCode.Ok && !verbose)
+                {
+                    // 모두 통과하면 결과만 돌려준다(진행 기록은 실패를 고칠 때 쓴다). 작은 모델의 컨텍스트를 아낀다.
+                    text.AppendLine(ResultLines(lines));
+                    text.AppendLine("모두 통과해 진행 기록은 뺐다(보려면 verbose: true).");
+                }
+                else
+                {
+                    text.Append(lines);
+                }
                 if (!options.FreePorts && code == HeadlessExitCode.Device && PortTaken(lines)) text.AppendLine(PortHint);
                 var failedToRun = code == HeadlessExitCode.Usage || code == HeadlessExitCode.Settings || code == HeadlessExitCode.AlreadyRunning;
                 return new McpToolResult(text.ToString().TrimEnd(), failedToRun);
@@ -402,8 +476,8 @@ namespace NexaEmulator.Mcp
                 foreach (var device in host.Devices)
                     if (device.Device?.LocalEndPoint is { } endpoint) endpoints[device.Name] = endpoint.ToString();
                 _session = new Session(new RemoteApi(host.Remote.BaseUrl, host.Settings.Remote?.Token), log, stop, run) { Free = free, Endpoints = endpoints };
-                return new McpToolResult(log.Since(0) + "\n" + (free ? "빈 포트에 따로 " : string.Empty) +
-                    "띄웠다. emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log·emu_api를 쓰고 다 보면 emu_stop. 원격 제어 " + host.Remote.BaseUrl);
+                return new McpToolResult(WithoutNodeSteps(log.Since(0)) + "\n" + (free ? "빈 포트에 따로 " : string.Empty) +
+                    "띄웠다. emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log·emu_api를 쓰고 다 보면 emu_stop. 노드 진행까지 보려면 emu_log. 원격 제어 " + host.Remote.BaseUrl);
             }
             finally
             {
@@ -759,6 +833,18 @@ namespace NexaEmulator.Mcp
 
         /// <summary>콘솔 줄 앞의 시각을 뺀다(검사 결과에는 필요 없다).</summary>
         private static string WithoutTimes(string text) => TimePrefix.Replace(text.Replace("\r\n", "\n"), string.Empty).TrimEnd();
+
+        private static readonly Regex ResultLine = new Regex(@"(통과|실패): |^기대 시험 |^기대 파일 |^── 기대 파일 |기대 \d+개 중 ", RegexOptions.CultureInvariant);
+
+        private static readonly Regex NodeStep = new Regex(@" #\d+ (노드 시작|노드 끝|실행 시작:) ", RegexOptions.CultureInvariant);
+
+        /// <summary>기대 시험 출력에서 결과 줄(기대마다 통과·실패, 모은 줄)만 시각 없이 남긴다.</summary>
+        private static string ResultLines(string output) =>
+            string.Join("\n", WithoutTimes(output).Split('\n').Where(line => ResultLine.IsMatch(line)));
+
+        /// <summary>띄운 뒤의 진행 기록에서 노드마다의 줄을 빼고 시각 없이 남긴다(실행 끝은 남는다).</summary>
+        private static string WithoutNodeSteps(string log) =>
+            string.Join("\n", WithoutTimes(log).Split('\n').Where(line => !NodeStep.IsMatch(line)));
 
         private static Task<McpToolResult> Done(StringBuilder text) => Task.FromResult(new McpToolResult(text.ToString().TrimEnd()));
 

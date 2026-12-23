@@ -85,7 +85,7 @@ namespace NexaEmulator.Mcp
             text.Append("2. 사양서의 신호를 ").Append(T("emu_tags")).Append("로 MAP의 블록.항목에 맞춘다. 없는 이름은 사용자에게 묻는다.\n");
             text.Append("3. ").Append(T("emu_nodes")).Append("를 보고, 축약형으로 그 장치의 워크플로우 폴더에 쓴다.\n");
             text.Append("4. ").Append(T("emu_check")).Append("로 검사하고 오류와 경고를 고친다.\n");
-            text.Append("5. 기대 파일을 쓰고 ").Append(T("emu_expect")).Append("로 돌린다. 실패하면 까닭과 진행 기록을 읽고 고친다.\n");
+            text.Append("5. 기대 파일을 쓰고(쓰는 법은 ").Append(T("emu_nodes")).Append(" part: expect) ").Append(T("emu_expect")).Append("로 돌린다. 실패하면 까닭과 진행 기록을 읽고 고친다.\n");
             return text.ToString();
         }
 
