@@ -362,6 +362,7 @@ namespace NexaEmulator.Tests
                 Assert.Equal("기대 파일 2개 중 1개 통과 (기대 3개 중 2개 통과)", all.Summary);
                 Assert.Contains("종료 코드 4: 실패한 기대가 있다\n진행 기록:\n", all.Detail);
                 Assert.Contains("── 기대 파일 2/2: c.expect.yaml", all.Detail);
+                Assert.DoesNotContain("Ctrl+C", all.Detail);
 
                 var missing = await WindowExpectations.RunAsync(yaml, Path.Combine(folder, "nope.expect.yaml"));
                 Assert.Equal(HeadlessExitCode.Settings, missing.Code);

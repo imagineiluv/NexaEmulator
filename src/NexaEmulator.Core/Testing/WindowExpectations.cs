@@ -45,7 +45,10 @@ namespace NexaEmulator.Testing
 
         /// <summary>출력에서 결과 줄(기대마다 통과·실패, 파일마다·모은 줄)만 시각 없이 남긴다.</summary>
         public static string ResultLines(string output) =>
-            string.Join("\n", WithoutTimes(output).Split('\n').Where(line => ResultLine.IsMatch(line)));
+            string.Join("\n", WithoutTimes(output).Split('\n').Where(line => ResultLine.IsMatch(line)).Select(WithoutConsoleHint));
+
+        /// <summary>콘솔에서만 맞는 말("Ctrl+C로 멈춘다")을 뺀다. 화면과 에이전트는 Ctrl+C를 누르지 않는다.</summary>
+        public static string WithoutConsoleHint(string text) => text.Replace("(Ctrl+C로 멈춘다)", string.Empty);
     }
 
     /// <summary>화면에서 돌린 기대 시험 하나의 결과.</summary>
@@ -97,7 +100,7 @@ namespace NexaEmulator.Testing
             {
                 var results = Results;
                 if (Passed) return results;
-                var log = WindowExpectations.WithoutTimes(Output);
+                var log = WindowExpectations.WithoutConsoleHint(WindowExpectations.WithoutTimes(Output));
                 return (results.Length > 0 ? results + "\n\n" : string.Empty) + HeadlessExitCode.Describe(Code) + "\n진행 기록:\n" + log;
             }
         }
