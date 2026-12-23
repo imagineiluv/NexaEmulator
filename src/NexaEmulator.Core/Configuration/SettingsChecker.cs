@@ -59,7 +59,7 @@ namespace NexaEmulator.Configuration
                 for (var j = i + 1; j < enabled.Count; j++)
                 {
                     if (!SharesEndpoint(enabled[i], enabled[j])) continue;
-                    var text = "포트 " + enabled[i].Port + "를 " + enabled[i].Name + "와 " + enabled[j].Name + "가 같이 쓴다. 두 번째 장치는 받지 못한다.";
+                    var text = "포트 " + KoreanText.Object(enabled[i].Port) + " " + enabled[i].Name + "와 " + enabled[j].Name + "가 같이 쓴다. 두 번째 장치는 받지 못한다.";
                     findings.Add(new SettingsFinding(enabled[i], CheckLevel.Error, text));
                     findings.Add(new SettingsFinding(enabled[j], CheckLevel.Error, text));
                 }
@@ -82,7 +82,7 @@ namespace NexaEmulator.Configuration
             void Add(CheckLevel level, string message) => findings.Add(new SettingsFinding(device, level, message));
 
             if (string.IsNullOrWhiteSpace(device.Name)) Add(CheckLevel.Error, "이름이 비어 있다.");
-            if (device.Port < 0 || device.Port > 65535) Add(CheckLevel.Error, "포트 " + device.Port + "는 1~65535 밖이다.");
+            if (device.Port < 0 || device.Port > 65535) Add(CheckLevel.Error, "포트 " + KoreanText.Topic(device.Port) + " 1~65535 밖이다.");
             else if (device.Port == 0) Add(CheckLevel.Warning, "포트 0이면 빈 포트를 아무거나 받는다. 클라이언트가 붙을 포트를 적는다.");
             if (string.IsNullOrWhiteSpace(device.ListenAddress) || !IPAddress.TryParse(device.ListenAddress.Trim(), out _))
                 Add(CheckLevel.Error, "받을 주소 '" + device.ListenAddress + "'는 IP 주소가 아니다(예: 0.0.0.0, 127.0.0.1).");

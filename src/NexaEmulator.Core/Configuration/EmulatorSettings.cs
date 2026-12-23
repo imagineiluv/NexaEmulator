@@ -226,7 +226,7 @@ namespace NexaEmulator.Configuration
         {
             if (Token != null && (Token.Length < MinTokenLength || Token.Any(c => c <= ' ' || c > '~')))
                 throw new InvalidDataException("remote.token은 빈칸 없는 영문·숫자·기호 " + MinTokenLength + "자 이상이어야 한다. 쓰지 않으려면 줄을 지운다.");
-            if (Port < 0 || Port > 65535) throw new InvalidDataException("remote.port " + Port + "는 0~65535 안이어야 한다(0이면 빈 포트).");
+            if (Port < 0 || Port > 65535) throw new InvalidDataException("remote.port " + KoreanText.Topic(Port) + " 0~65535 안이어야 한다(0이면 빈 포트).");
         }
 
         public RemoteSettings Clone() => (RemoteSettings)MemberwiseClone();
@@ -274,7 +274,7 @@ namespace NexaEmulator.Configuration
         public void Validate()
         {
             if (string.IsNullOrWhiteSpace(Name)) throw new InvalidDataException("장치 이름(name)이 비어 있다.");
-            if (Port < 0 || Port > 65535) throw new InvalidDataException("장치 " + Name + "의 포트 " + Port + "가 0~65535 밖이다.");
+            if (Port < 0 || Port > 65535) throw new InvalidDataException("장치 " + Name + "의 포트 " + KoreanText.Subject(Port) + " 0~65535 밖이다.");
             if (string.IsNullOrWhiteSpace(ListenAddress) || !System.Net.IPAddress.TryParse(ListenAddress.Trim(), out _))
                 throw new InvalidDataException("장치 " + Name + "의 listenAddress '" + ListenAddress + "'는 IP 주소가 아니다(예: 0.0.0.0, 127.0.0.1).");
             if (string.IsNullOrWhiteSpace(MapFile)) throw new InvalidDataException("장치 " + Name + "의 mapFile이 비어 있다.");

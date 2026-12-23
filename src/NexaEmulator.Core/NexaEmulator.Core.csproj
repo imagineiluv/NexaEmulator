@@ -64,6 +64,7 @@
     </Compile>
     <Compile Include="Configuration\AtomicFile.cs" />
     <Compile Include="Configuration\EmulatorSettings.cs" />
+    <Compile Include="Configuration\KoreanText.cs" />
     <Compile Include="Configuration\SettingsChecker.cs" />
     <Compile Include="Mcp\AgentKit.cs" />
     <Compile Include="Mcp\EmulatorTools.cs" />
