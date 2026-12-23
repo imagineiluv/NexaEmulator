@@ -77,7 +77,7 @@ namespace NexaEmulator.Runtime
     {
         public const string Usage =
             "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check [--strict]] [--verbose] [--seconds N] [--remote 포트]\n" +
-            "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>] [--free-ports]\n" +
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
@@ -96,6 +96,8 @@ namespace NexaEmulator.Runtime
             "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다.\n" +
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
             "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML. 쓰지 못하면 종료 코드 9.\n" +
+            "  --free-ports  기대 시험을 설정의 포트 대신 빈 포트에 따로 띄워 한다. 같은 설정이 화면·서비스에서 돌거나 포트를\n" +
+            "                다른 프로그램이 써도 된다. 실제 클라이언트는 붙지 않고(client 단계만 쓴다), 기록 파일은 남기지 않는다.\n" +
             "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
             "  --mcp         MCP 서버(stdio, 한 줄에 JSON 하나)로 돈다. 에이전트가 장치·MAP 찾기·노드 목록·검사·기대 시험과\n" +
             "                띄운 장치의 태그 읽기·쓰기·워크플로우 실행을 도구로 부른다. 파일은 쓰지 않는다. 입력이 닫히면 끝난다.\n" +
@@ -120,7 +122,7 @@ namespace NexaEmulator.Runtime
             "  --uninstall-service  서비스를 멈추고 지운다.\n" +
             "  --service-name N     서비스 이름. 기본 NexaEmulator. 설정 파일마다 다른 이름으로 여럿 둘 수 있다.\n" +
             "  --service            서비스 관리자가 띄울 때 쓰는 모드(직접 쓰지 않는다).\n" +
-            "  같은 설정 파일로는 하나만 돈다(콘솔 창·서비스 합쳐). 상태 끝점은 원격 제어의 GET /api/health(정상 200, 못 띄운 장치가 있으면 503).\n" +
+            "  같은 설정 파일로는 하나만 돈다(콘솔 창·서비스 합쳐, --free-ports 기대 시험은 빼고). 상태 끝점은 원격 제어의 GET /api/health(정상 200, 못 띄운 장치가 있으면 503).\n" +
             "\n" +
             "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
@@ -218,6 +220,13 @@ namespace NexaEmulator.Runtime
 
         /// <summary>키트의 nexacoder.json에 적을 콘솔 exe(콘솔이 제 경로를 넣는다). 비우면 이 프로그램 폴더의 NexaEmulator.Console.exe.</summary>
         public string? ConsolePath { get; set; }
+
+        /// <summary>
+        /// 설정의 포트 대신 빈 포트로 따로 띄운다(<c>--free-ports</c>, MCP). 같은 설정 파일이 화면·서비스에서 돌아도 된다(하나만 도는 표시를 잡지 않는다).
+        /// 설정의 원격 제어는 끄고(<see cref="RemotePort"/>를 주면 그 포트), 기록 파일은 남기지 않는다(그쪽 기록과 섞이지 않게).
+        /// 기대 시험의 client 단계와 MCP의 클라이언트 쓰기는 실제로 연 포트로 가므로 그대로 된다.
+        /// </summary>
+        public bool FreePorts { get; set; }
 
         /// <summary>
         /// 에이전트가 읽을 기록: 받은 클라이언트 쓰기와, 간격 트리거가 아닌 워크플로우의 진행을 모두 적는다(MCP가 띄울 때).
@@ -376,6 +385,9 @@ namespace NexaEmulator.Runtime
                     case "--init-agent":
                         options.InitAgent = true;
                         break;
+                    case "--free-ports":
+                        options.FreePorts = true;
+                        break;
                     case "--report":
                         if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
                         options.ReportPath = args[++i];
@@ -398,7 +410,7 @@ namespace NexaEmulator.Runtime
             {
                 if (options.ReplayPath != null && options.IsBench) throw new ArgumentException("--replay와 --bench는 같이 쓰지 않는다.");
                 if (options.SettingsPath.Length > 0) throw new ArgumentException("--replay·--bench는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 빼거나 따로 띄운다).");
-                foreach (var option in new[] { "--check", "--strict", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name", "--mcp", "--init-agent" })
+                foreach (var option in new[] { "--check", "--strict", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name", "--mcp", "--init-agent", "--free-ports" })
                     if (given.Contains(option)) throw new ArgumentException(option + "는 --replay·--bench와 같이 쓰지 않는다.");
                 if (options.ReplayPath != null && given.Contains("--seconds")) throw new ArgumentException("--seconds는 --replay와 같이 쓰지 않는다(--from·--to로 고른다).");
                 if (options.ReplayPath != null && options.Target is null) throw new ArgumentException("--replay는 --target 호스트:포트와 같이 쓴다.");
@@ -441,6 +453,7 @@ namespace NexaEmulator.Runtime
             if (options.Strict && !options.CheckOnly) throw new ArgumentException("--strict는 --check와 같이 쓴다.");
             if (options.ReportPath != null && options.ExpectPath is null) throw new ArgumentException("--report는 --expect와 같이 쓴다.");
             if (options.ExpectPath != null && options.CheckOnly) throw new ArgumentException("--expect는 --check와 같이 쓰지 않는다(띄워야 본다).");
+            if (options.FreePorts && options.ExpectPath is null) throw new ArgumentException("--free-ports는 --expect와 같이 쓴다(기대 시험을 빈 포트에 따로 띄운다).");
             return options;
         }
     }
@@ -475,9 +488,10 @@ namespace NexaEmulator.Runtime
             if (options.InitAgent)
                 return InitAgent(settings, path, options.ConsolePath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NexaEmulator.Console.exe"), console);
 
-            // 같은 설정 파일로는 하나만 돈다(포트가 겹쳐 반쯤 뜨는 일을 막는다).
-            using var guard = InstanceGuard.TryAcquire(path, out var busy);
-            if (guard is null)
+            // 같은 설정 파일로는 하나만 돈다(포트가 겹쳐 반쯤 뜨는 일을 막는다). 빈 포트로 따로 띄우면 겹칠 것이 없다.
+            string? busy = null;
+            using var guard = options.FreePorts ? null : InstanceGuard.TryAcquire(path, out busy);
+            if (guard is null && !options.FreePorts)
             {
                 console.Write(null, "오류", busy + " 하나만 띄운다(" + path + "). 서비스로 설치했으면 sc.exe stop으로 멈춘 뒤 띄운다.");
                 return HeadlessExitCode.AlreadyRunning;
@@ -505,11 +519,23 @@ namespace NexaEmulator.Runtime
                 settings.Remote.Enabled = true;
                 settings.Remote.Port = remotePort;
             }
+            else if (options.FreePorts)
+            {
+                settings.Remote = null; // 화면·서비스가 같은 원격 제어 포트를 쓰고 있을 수 있다
+            }
+
+            if (options.FreePorts)
+            {
+                foreach (var device in settings.Devices) device.Port = 0;
+            }
 
             console.Write(null, null, BuildInfo.ProductLine + " · 설정 " + path);
+            if (options.FreePorts)
+                console.Write(null, null, "빈 포트로 따로 띄운다: 설정의 포트" + (options.RemotePort is null ? "·원격 제어" : string.Empty) +
+                    "·기록 파일은 쓰지 않는다. 같은 설정이 화면·서비스에서 돌아도 그쪽과 섞이지 않고, 실제 클라이언트는 붙지 않는다.");
             EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
             EmulatorLog.Logged += onLog;
-            var logFiles = EmulatorLogFiles.Open(settings);
+            var logFiles = options.FreePorts ? null : EmulatorLogFiles.Open(settings);
             EmulatorHost? host = null;
             try
             {

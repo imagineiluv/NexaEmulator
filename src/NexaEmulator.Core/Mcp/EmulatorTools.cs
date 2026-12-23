@@ -123,6 +123,12 @@ namespace NexaEmulator.Mcp
             "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 기대와 client 단계에 device를 적는다.\n" +
             "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.";
 
+        private const string FreePortsHelp =
+            "설정의 포트 대신 빈 포트에 따로 띄운다. 기록 파일은 남기지 않고 실제 클라이언트는 붙지 않는다. 포트를 다른 프로그램이 쓰고 있을 때. 기본 false.";
+
+        private const string PortHint =
+            "포트를 다른 프로그램(다른 설정을 연 화면 등)이 쓰고 있으면 freePorts: true로 빈 포트에 따로 띄운다.";
+
         private readonly string _settingsPath;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private volatile Session? _session;
@@ -149,14 +155,17 @@ namespace NexaEmulator.Mcp
                     Schema(P("strict", "boolean", "경고도 실패로 친다. 기본 false.")), true, CheckAsync),
                 new McpTool("emu_expect", "기대 시험",
                     "기대 파일(YAML)로 기대 시험을 돌린다(콘솔 --expect와 같다). 장치를 새로 띄우고, client 단계로 클라이언트 쪽 쓰기·기다림을 하고, 기대(when·then·never)가 정해지면 닫는다. 기대마다 통과·실패와 까닭, 진행 기록을 보인다. " +
-                    "emu_start로 띄워 둔 장치가 있으면 먼저 닫는다. 같은 설정 파일이 서비스·화면에서 돌고 있으면 돌리지 못한다.",
+                    "emu_start로 띄워 둔 장치가 있으면 먼저 닫는다. 같은 설정 파일이 서비스·화면에서 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 그대로 두고 섞이지 않는다).",
                     Schema(P("file", "string", "기대 파일 경로. 상대 경로는 지금 폴더, 없으면 설정 파일 폴더에서 찾는다.", true),
                         P("seconds", "number", "길어도 이만큼만 본다(기대 파일의 timeout보다 짧을 때)."),
-                        P("verbose", "boolean", "받은 클라이언트 쓰기와 워크플로우의 노드 진행까지 적는다. 실패한 까닭을 찾을 때. 기본 false.")), false, ExpectAsync),
+                        P("verbose", "boolean", "받은 클라이언트 쓰기와 워크플로우의 노드 진행까지 적는다. 실패한 까닭을 찾을 때. 기본 false."),
+                        P("freePorts", "boolean", FreePortsHelp)), false, ExpectAsync),
                 new McpTool("emu_start", "장치 띄우기",
                     "설정의 장치를 띄워 둔다(워크플로우가 돈다). 같은 설정 파일이 서비스나 화면에서 이미 돌고 설정의 원격 제어(remote)가 켜져 있으면 띄우지 않고 거기에 붙는다. " +
+                    "freePorts면 빈 포트에 따로 띄운다(화면·서비스의 장치와 값이 섞이지 않는다. 워크플로우를 시험만 할 때). " +
                     "띄운 뒤 emu_write·emu_read·emu_run·emu_log·emu_api를 쓰고, 다 보면 emu_stop.",
-                    Schema(P("url", "string", "띄우지 않고 붙을 원격 제어 주소(예: http://127.0.0.1:8790/api). 토큰은 설정의 remote.token을 쓴다.")), false, StartAsync),
+                    Schema(P("url", "string", "띄우지 않고 붙을 원격 제어 주소(예: http://127.0.0.1:8790/api). 토큰은 설정의 remote.token을 쓴다."),
+                        P("freePorts", "boolean", FreePortsHelp)), false, StartAsync),
                 new McpTool("emu_stop", "장치 닫기",
                     "emu_start로 띄운 장치를 닫는다. 원격 제어로 붙은 것이면 놓기만 한다(그쪽 장치는 그대로 돈다).",
                     Schema(), false, StopAsync),
@@ -300,17 +309,31 @@ namespace NexaEmulator.Mcp
             var file = FindFile(Need(args, "file", "samples/emulator.expect.yaml"));
             var seconds = Seconds(args, "seconds");
             var verbose = Flag(args, "verbose", false);
+            var free = Flag(args, "freePorts", false);
             await _gate.WaitAsync(cancel).ConfigureAwait(false);
             try
             {
                 var closed = await StopOwnedAsync().ConfigureAwait(false) != null;
+                var options = new HeadlessOptions { SettingsPath = _settingsPath, ExpectPath = file, Duration = seconds, AgentLog = verbose, FreePorts = free };
                 var output = new StringWriter();
-                var code = await HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = _settingsPath, ExpectPath = file, Duration = seconds, AgentLog = verbose }, output, cancel).ConfigureAwait(false);
+                var code = await HeadlessRunner.RunAsync(options, output, cancel).ConfigureAwait(false);
+                var moved = false;
+                if (code == HeadlessExitCode.AlreadyRunning)
+                {
+                    // 같은 설정이 화면·서비스에서 돈다. 기대 시험은 어차피 장치를 새로 띄우므로 그쪽은 그대로 두고 빈 포트에 따로 띄운다.
+                    moved = true;
+                    options.FreePorts = true;
+                    output = new StringWriter();
+                    code = await HeadlessRunner.RunAsync(options, output, cancel).ConfigureAwait(false);
+                }
+
                 var text = new StringBuilder();
                 if (closed) text.AppendLine("emu_start로 띄워 둔 장치를 닫고 새로 띄워 봤다(다시 보려면 emu_start).");
+                if (moved) text.AppendLine("같은 설정 파일이 화면이나 서비스에서 돌고 있어 빈 포트에 따로 띄워 시험했다(그쪽 장치·클라이언트는 그대로 두었고 값이 섞이지 않는다).");
                 text.AppendLine(ExitText(code) + " · 기대 파일 " + file);
-                text.Append(output.ToString());
-                if (code == HeadlessExitCode.AlreadyRunning && _session != null) text.AppendLine("원격 제어로 붙은 곳은 서비스·화면에서 돈다. 그쪽을 멈춰야 기대 시험을 돌린다.");
+                var lines = output.ToString();
+                text.Append(lines);
+                if (!options.FreePorts && code == HeadlessExitCode.Device && lines.Contains("를 열지 못했다")) text.AppendLine(PortHint);
                 var failedToRun = code == HeadlessExitCode.Usage || code == HeadlessExitCode.Settings || code == HeadlessExitCode.AlreadyRunning;
                 return new McpToolResult(text.ToString().TrimEnd(), failedToRun);
             }
@@ -323,6 +346,8 @@ namespace NexaEmulator.Mcp
         private async Task<McpToolResult> StartAsync(JsonObject args, CancellationToken cancel)
         {
             var url = Str(args, "url");
+            var free = Flag(args, "freePorts", false);
+            if (free && !string.IsNullOrWhiteSpace(url)) throw new ArgumentException("url(붙기)과 freePorts(따로 띄우기)는 같이 쓰지 않는다.");
             await _gate.WaitAsync(cancel).ConfigureAwait(false);
             try
             {
@@ -337,7 +362,7 @@ namespace NexaEmulator.Mcp
                 var log = new LineLog(LogCapacity);
                 var started = new TaskCompletionSource<EmulatorHost>(TaskCreationOptions.RunContinuationsAsynchronously);
                 // 원격 제어는 빈 포트에 켠다(설정의 토큰은 그대로). 이 서버의 실행 도구가 그리로 부른다.
-                var options = new HeadlessOptions { SettingsPath = _settingsPath, RemotePort = 0, AgentLog = true, Started = h => started.TrySetResult(h) };
+                var options = new HeadlessOptions { SettingsPath = _settingsPath, RemotePort = 0, AgentLog = true, FreePorts = free, Started = h => started.TrySetResult(h) };
                 var stop = new CancellationTokenSource();
                 var run = Task.Run(() => HeadlessRunner.RunAsync(options, log, stop.Token));
                 Task first;
@@ -352,10 +377,12 @@ namespace NexaEmulator.Mcp
                         var settings = LoadSettings();
                         if (settings.Remote is RemoteSettings remote && remote.Enabled)
                             return await AttachAsync("http://127.0.0.1:" + remote.Port.ToString(CultureInfo.InvariantCulture) + "/api", remote.Token, "같은 설정 파일로 이미 돌고 있어(서비스나 화면) ", cancel).ConfigureAwait(false);
-                        return new McpToolResult(log.Since(0) + "\n같은 설정 파일로 이미 돌고 있다. 그쪽 설정에 원격 제어(remote)가 켜져 있으면 거기에 붙는다(url로 주소를 줄 수도 있다).", true);
+                        return new McpToolResult(log.Since(0) + "\n같은 설정 파일로 이미 돌고 있다(화면이나 서비스). 그쪽 값을 보려면 그쪽 설정에 원격 제어(remote)를 켜면 거기에 붙는다(url로 주소를 줄 수도 있다). " +
+                            "워크플로우를 시험만 하려면 freePorts: true로 빈 포트에 따로 띄운다(그쪽과 값이 섞이지 않는다). 기대 시험(emu_expect)은 그대로 된다.", true);
                     }
 
-                    return new McpToolResult(log.Since(0) + "\n" + ExitText(code), true);
+                    var lines = log.Since(0);
+                    return new McpToolResult(lines + "\n" + ExitText(code) + (!free && lines.Contains("를 열지 못했다") ? "\n" + PortHint : string.Empty), true);
                 }
 
                 var host = await started.Task.ConfigureAwait(false);
@@ -367,8 +394,9 @@ namespace NexaEmulator.Mcp
                     return new McpToolResult(log.Since(0) + "\n원격 제어를 켜지 못해 닫았다: " + host.RemoteError, true);
                 }
 
-                _session = new Session(new RemoteApi(host.Remote.BaseUrl, host.Settings.Remote?.Token), log, stop, run);
-                return new McpToolResult(log.Since(0) + "\n띄웠다. emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log·emu_api를 쓰고 다 보면 emu_stop. 원격 제어 " + host.Remote.BaseUrl);
+                _session = new Session(new RemoteApi(host.Remote.BaseUrl, host.Settings.Remote?.Token), log, stop, run) { Free = free };
+                return new McpToolResult(log.Since(0) + "\n" + (free ? "빈 포트에 따로 " : string.Empty) +
+                    "띄웠다. emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log·emu_api를 쓰고 다 보면 emu_stop. 원격 제어 " + host.Remote.BaseUrl);
             }
             finally
             {
@@ -568,6 +596,9 @@ namespace NexaEmulator.Mcp
             public Task<int>? Run { get; }
 
             public bool Owned => Run != null;
+
+            /// <summary>설정의 포트 대신 빈 포트에 따로 띄웠다(화면·서비스와 따로).</summary>
+            public bool Free { get; set; }
         }
 
         private Session Require()
@@ -602,7 +633,9 @@ namespace NexaEmulator.Mcp
             if (!session.Owned) return "실행: 원격 제어 " + session.Api.BaseUrl + "에 붙었다(서비스나 화면에서 돈다).";
             return session.Run!.IsCompleted
                 ? "실행: 띄운 장치가 끝났다(emu_log로 까닭을 본다)."
-                : "실행: 이 서버가 띄웠다(원격 제어 " + session.Api.BaseUrl + ").";
+                : session.Free
+                    ? "실행: 이 서버가 빈 포트에 따로 띄웠다(화면·서비스의 장치와 따로, 원격 제어 " + session.Api.BaseUrl + ")."
+                    : "실행: 이 서버가 띄웠다(원격 제어 " + session.Api.BaseUrl + ").";
         }
 
         // ── 도움 ──

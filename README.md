@@ -183,6 +183,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 .\NexaEmulator.Console.exe samples\emulator.yaml -v --seconds 60
 .\NexaEmulator.Console.exe --version                       # 버전과 커밋을 보이고 끝낸다
 .\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
+.\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --free-ports   # 화면이 같은 설정을 띄워 둬도 빈 포트에 따로
 .\NexaEmulator.Console.exe --replay logs\comm-20261219.log --target 127.0.0.1:5000   # 통신 기록 재생(아래)
 .\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --connections 4 --requests 2000    # 부하 시험(아래)
 .\NexaEmulator.Console.exe samples\emulator.yaml --mcp      # 에이전트가 부르는 MCP 서버(아래)
@@ -196,6 +197,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 - 종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일·통신 기록을 읽지 못했거나 `--check`에서 오류(`--strict`면 경고도), 3 띄우지 못한 장치가 있다(하나도 못 띄웠으면 바로 끝난다), 4 실패한 기대가 있다, 5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다, 6 같은 설정 파일로 이미 돌고 있다, 7 서비스 설치·제거 실패, 8 기대 시험을 끝내기 전에 멈췄다(Ctrl+C), 9 기대는 모두 통과했지만 `--report` 결과 파일을 쓰지 못했다.
 - 설정은 명령줄로만 받는다(화면처럼 마지막으로 연 파일을 찾지 않는다).
 - 같은 설정 파일로는 하나만 돈다(화면이나 다른 콘솔 창, 서비스가 돌고 있으면 종료 코드 6). 화면도 이미 돌고 있는 설정이면 장치를 띄우지 않고 알린다. 그쪽을 멈춘 뒤 다시 시작을 누른다. 설정 파일이 다르면 여럿 띄워도 된다(포트는 달라야 한다). `--check`는 막지 않는다.
+- 기대 시험에 `--free-ports`를 붙이면 설정의 포트 대신 빈 포트에 따로 띄워, 같은 설정이 화면·서비스에서 돌거나 포트를 다른 프로그램이 써도 돌린다. 하나만 도는 표시를 잡지 않고, 설정의 원격 제어와 기록 파일은 쓰지 않는다(그쪽과 섞이지 않게). 실제 클라이언트는 붙지 않으므로 클라이언트 쪽 움직임은 기대 파일의 client 단계로 적는다.
 
 ### Windows 서비스로 두기
 
@@ -342,14 +344,14 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | `emu_tags` | MAP에서 블록·항목 찾기(이름 일부, 밑줄로 나눈 낱말의 앞 글자, 주소). 사양서의 신호를 MAP 이름으로 바꿀 때 쓴다 |
 | `emu_nodes` | 워크플로우(축약형)·기대 파일 쓰는 법, 일하는 순서, 노드 목록(포트·속성·기본값). 쓰기 전에 먼저 부른다 |
 | `emu_check` | `--check`와 같다(`strict`) |
-| `emu_expect` | `--expect`와 같다. 새로 띄워 기대 파일을 돌리고 결과와 진행 기록을 돌려준다. `verbose`면 받은 쓰기와 노드 진행까지 |
-| `emu_start`, `emu_stop` | 띄워 두기, 닫기 |
+| `emu_expect` | `--expect`와 같다. 새로 띄워 기대 파일을 돌리고 결과와 진행 기록을 돌려준다. `verbose`면 받은 쓰기와 노드 진행까지. 같은 설정이 화면·서비스에서 돌면 빈 포트에 따로 띄운다(`freePorts`로 직접 고를 수도 있다) |
+| `emu_start`, `emu_stop` | 띄워 두기(`freePorts`면 빈 포트에 따로), 닫기 |
 | `emu_write` | 쓰기(`태그.항목 = 값; …`). 기본은 클라이언트처럼 MC 일괄 쓰기(`?as=client`와 같다), `as: emulator`면 에뮬레이터 쓰기 |
 | `emu_read`, `emu_run`, `emu_log` | 값 읽기, 워크플로우 실행(끝까지 기다려 결과와 그동안의 진행 기록), 진행 기록(`since`로 이어 읽는다) |
 | `emu_api` | 원격 제어 API를 그대로 부른다(통신 이상, 끊기, 받지 않기, 정지·재개, 스냅숏) |
 
 - 파일은 쓰지 않는다. 워크플로우와 기대 파일은 에이전트가 제 쓰기 도구로 쓴다(diff와 되돌리기가 남게). 작성 도구는 부를 때마다 설정과 워크플로우 폴더를 새로 읽으므로 쓰고 → `emu_check` → 고치고 → `emu_expect`를 되풀이한다.
-- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml`을 두 번째 검사로 둔다. 다만 같은 설정 파일이 화면이나 서비스로 돌고 있으면 `--expect`는 띄우지 못해 실패한다(종료 코드 6).
+- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml --free-ports`를 두 번째 검사로 둔다. `--free-ports`가 없으면 같은 설정 파일이 화면이나 서비스로 돌고 있을 때 띄우지 못해 실패한다(종료 코드 6).
 
   ```jsonc
   "build": {
@@ -358,11 +360,12 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
     ]
   }
   ```
-- 실행 도구는 원격 제어 API를 HTTP로 부른다. `emu_start`는 빈 포트에 원격 제어를 켠다(설정의 토큰은 그대로 쓴다). 같은 설정 파일이 서비스·화면에서 돌고 있으면 띄우지 않고 설정의 `remote` 주소(또는 `url`로 준 주소)에 붙는다. 붙었을 때는 `emu_log`와 `emu_expect`를 쓸 수 없다.
-- `emu_expect`는 `emu_start`로 띄워 둔 장치를 먼저 닫는다(기대는 새로 띄운 장치로 본다).
+- 실행 도구는 원격 제어 API를 HTTP로 부른다. `emu_start`는 빈 포트에 원격 제어를 켠다(설정의 토큰은 그대로 쓴다). 같은 설정 파일이 서비스·화면에서 돌고 있으면 띄우지 않고 설정의 `remote` 주소(또는 `url`로 준 주소)에 붙는다. 붙었을 때는 `emu_log`를 쓸 수 없다. 그쪽 원격 제어가 꺼져 있으면 붙지 못한다고 알린다. 워크플로우를 시험만 할 때는 `freePorts: true`로 빈 포트에 따로 띄운다(그쪽 장치와 값이 섞이지 않는다).
+- `emu_expect`는 `emu_start`로 띄워 둔 장치를 먼저 닫는다(기대는 새로 띄운 장치로 본다). 같은 설정이 화면·서비스에서 돌면 그쪽은 그대로 두고 빈 포트에 따로 띄워 시험한다(`--free-ports`와 같다). 그래서 화면을 닫지 않고 워크플로우를 고치고 시험할 수 있다.
+- 포트를 다른 프로그램(다른 설정을 연 화면 등)이 써서 띄우지 못하면 결과 끝에 `freePorts`를 쓰라고 적는다.
 - 기대 파일의 상대 경로는 서버를 띄운 폴더에서, 없으면 설정 파일 폴더에서 찾는다.
 - 인자나 설정이 틀리면 도구 오류(`isError`)로 까닭을 돌려준다. 실패한 기대는 오류가 아니라 결과다(종료 코드 4를 적는다).
-- stdout에는 MCP 메시지만 쓴다. 사람이 볼 줄과 에뮬레이터 오류는 stderr로 간다. 기록 파일은 콘솔 모드처럼 남는다.
+- stdout에는 MCP 메시지만 쓴다. 사람이 볼 줄과 에뮬레이터 오류는 stderr로 간다. 기록 파일은 콘솔 모드처럼 남는다(빈 포트에 따로 띄운 것은 남기지 않는다).
 
 ### 통신 기록 재생(`--replay`)
 

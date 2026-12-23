@@ -36,6 +36,18 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Free_ports_go_with_expect_only()
+        {
+            Assert.True(HeadlessOptions.Parse(new[] { "a.yaml", "--expect", "b.expect.yaml", "--free-ports" }).FreePorts);
+            Assert.False(HeadlessOptions.Parse(new[] { "a.yaml", "--expect", "b.expect.yaml" }).FreePorts);
+            Assert.Contains("--free-ports는 --expect와 같이 쓴다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--free-ports" })).Message);
+            Assert.Contains("--free-ports는 --mcp와 같이 쓰지 않는다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--mcp", "--free-ports" })).Message);
+            Assert.Contains("--free-ports는 --replay·--bench와 같이 쓰지 않는다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "--bench", "127.0.0.1:5000", "--free-ports" })).Message);
+            Assert.Contains("--free-ports는 --install-service와 같이 쓰지 않는다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--install-service", "--free-ports" })).Message);
+            Assert.Contains("--free-ports", HeadlessOptions.Usage);
+        }
+
+        [Fact]
         public void Build_version_carries_the_commit_from_the_build()
         {
             Assert.Equal(("0.1.0", "abc1234", false), BuildInfo.Split("0.1.0+abc1234"));
