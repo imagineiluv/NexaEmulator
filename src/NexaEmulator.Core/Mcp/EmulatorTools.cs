@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
+using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
 
 namespace NexaEmulator.Mcp
@@ -156,7 +157,7 @@ namespace NexaEmulator.Mcp
                 new McpTool("emu_expect", "기대 시험",
                     "기대 파일(YAML)로 기대 시험을 돌린다(콘솔 --expect와 같다). 장치를 새로 띄우고, client 단계로 클라이언트 쪽 쓰기·기다림을 하고, 기대(when·then·never)가 정해지면 닫는다. 기대마다 통과·실패와 까닭, 진행 기록을 보인다. " +
                     "emu_start로 띄워 둔 장치가 있으면 먼저 닫는다. 같은 설정 파일이 서비스·화면에서 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 그대로 두고 섞이지 않는다).",
-                    Schema(P("file", "string", "기대 파일 경로. 상대 경로는 지금 폴더, 없으면 설정 파일 폴더에서 찾는다.", true),
+                    Schema(P("file", "string", "기대 파일 경로. 상대 경로는 지금 폴더, 없으면 설정 파일 폴더에서 찾는다. *.expect.yaml처럼 파일 이름에 * ?를 쓰면 맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다).", true),
                         P("seconds", "number", "길어도 이만큼만 본다(기대 파일의 timeout보다 짧을 때)."),
                         P("verbose", "boolean", "받은 클라이언트 쓰기와 워크플로우의 노드 진행까지 적는다. 실패한 까닭을 찾을 때. 기본 false."),
                         P("freePorts", "boolean", FreePortsHelp)), false, ExpectAsync),
@@ -681,11 +682,25 @@ namespace NexaEmulator.Mcp
         /// <summary>상대 경로는 지금 폴더(에이전트의 작업 폴더)에서, 없으면 설정 파일 폴더에서 찾는다.</summary>
         private string FindFile(string path)
         {
-            if (Path.IsPathRooted(path)) return Path.GetFullPath(path);
-            var fromCurrent = Path.GetFullPath(path);
-            if (File.Exists(fromCurrent)) return fromCurrent;
-            var fromSettings = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(_settingsPath)!, path));
-            return File.Exists(fromSettings) ? fromSettings : fromCurrent;
+            if (Path.IsPathRooted(path)) return ExpectationFile.FullPath(path);
+            var fromCurrent = ExpectationFile.FullPath(path);
+            if (Found(fromCurrent)) return fromCurrent;
+            var fromSettings = ExpectationFile.FullPath(Path.Combine(Path.GetDirectoryName(_settingsPath)!, path));
+            return Found(fromSettings) ? fromSettings : fromCurrent;
+
+            // *.expect.yaml 같은 꼴이면 맞는 파일이 하나라도 있는 쪽.
+            static bool Found(string full)
+            {
+                if (!ExpectationFile.IsPattern(full)) return File.Exists(full);
+                try
+                {
+                    return ExpectationFile.Resolve(full).Count > 0;
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    return false;
+                }
+            }
         }
 
         private static string TagPath(string device, string tag, string? item) =>

@@ -179,6 +179,13 @@ namespace NexaEmulator.Tests
             Assert.Contains("틀린 응답", failed);
             Assert.Contains("받은 쓰기", failed); // verbose면 받은 클라이언트 쓰기와 노드 진행까지
 
+            // * ?면 설정 파일 폴더에서 맞는 파일을 모두 이름 순으로 돌린다.
+            var (both, bothIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = "*.expect.yaml" });
+            Assert.False(bothIsError, both);
+            Assert.StartsWith("종료 코드 4: 실패한 기대가 있다 · 기대 파일 " + System.IO.Path.Combine(folder.Path, "*.expect.yaml"), both);
+            Assert.Contains("기대 파일 2개를 이름 순으로 하나씩 돌린다(파일마다 장치를 새로 띄운다): emulator.expect.yaml, wrong.expect.yaml", both);
+            Assert.Contains("기대 파일 2개 중 1개 통과", both);
+
             var (missing, missingIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = "nope.yaml" });
             Assert.True(missingIsError);
             Assert.Contains("기대 파일을 읽지 못했다", missing);

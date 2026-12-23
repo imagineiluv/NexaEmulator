@@ -93,16 +93,17 @@ namespace NexaEmulator.Runtime
             "  --verbose, -v 받은 쓰기와 잘 끝난 워크플로우 진행도 모두 보인다.\n" +
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
-            "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다.\n" +
+            "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다. F에 * ?를 쓰면(예: \"*.expect.yaml\")\n" +
+            "                맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다). 맞는 파일이 없으면 경고만 하고 0으로 끝난다.\n" +
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
-            "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML. 쓰지 못하면 종료 코드 9.\n" +
+            "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML(기대 파일이 여럿이면 모두 한 파일에). 쓰지 못하면 종료 코드 9.\n" +
             "  --free-ports  기대 시험을 설정의 포트 대신 빈 포트에 따로 띄워 한다. 같은 설정이 화면·서비스에서 돌거나 포트를\n" +
             "                다른 프로그램이 써도 된다. 실제 클라이언트는 붙지 않고(client 단계만 쓴다), 기록 파일은 남기지 않는다.\n" +
             "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
             "  --mcp         MCP 서버(stdio, 한 줄에 JSON 하나)로 돈다. 에이전트가 장치·MAP 찾기·노드 목록·검사·기대 시험과\n" +
             "                띄운 장치의 태그 읽기·쓰기·워크플로우 실행을 도구로 부른다. 파일은 쓰지 않는다. 입력이 닫히면 끝난다.\n" +
             "  --init-agent  설정 파일 폴더에 NexaCoder용 AGENTS.md(폴더 설명·규칙·워크플로우 레시피)와 nexacoder.json(이 MCP 서버,\n" +
-            "                고친 뒤 저절로 도는 --check --strict, 묻지 않을 읽기 도구)을 쓴다. 있는 파일은 덮어쓰지 않는다.\n" +
+            "                고친 뒤 저절로 도는 --check --strict와 기대 시험, 묻지 않을 읽기 도구)을 쓴다. 있는 파일은 덮어쓰지 않는다.\n" +
             "\n" +
             "  클라이언트로 붙는 일(설정 파일 없이):\n" +
             "  --replay F    통신 기록 F의 클라이언트 쓰기(구분 \"쓰기\")를 --target에 MC 3E 일괄 쓰기로 다시 보낸다. 기록의 시각 간격대로.\n" +
@@ -488,6 +489,43 @@ namespace NexaEmulator.Runtime
             if (options.InitAgent)
                 return InitAgent(settings, path, options.ConsolePath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NexaEmulator.Console.exe"), console);
 
+            // 기대 파일은 띄우기 전에 모두 읽는다(틀린 파일로 장치를 띄웠다 닫지 않게).
+            List<ExpectationFile>? expectations = null;
+            if (options.ExpectPath != null)
+            {
+                IReadOnlyList<string> expectPaths;
+                try
+                {
+                    expectPaths = ExpectationFile.Resolve(options.ExpectPath);
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException)
+                {
+                    console.Write(null, "오류", "기대 파일을 찾지 못했다(" + options.ExpectPath + "): " + ex.Message);
+                    return HeadlessExitCode.Settings;
+                }
+
+                if (expectPaths.Count == 0)
+                {
+                    // 키트의 자동 검사는 기대 파일이 생기기 전부터 *.expect.yaml을 돌린다: 없으면 통과로 끝낸다.
+                    console.Write(null, "경고", "기대 파일이 없다(" + ExpectationFile.FullPath(options.ExpectPath) + "에 맞는 파일): 시험할 것이 없어 띄우지 않고 끝낸다.");
+                    return HeadlessExitCode.Ok;
+                }
+
+                expectations = new List<ExpectationFile>();
+                foreach (var expectPath in expectPaths)
+                {
+                    try
+                    {
+                        expectations.Add(ExpectationFile.Load(expectPath));
+                    }
+                    catch (Exception ex)
+                    {
+                        console.Write(null, "오류", "기대 파일을 읽지 못했다(" + expectPath + "): " + ex.Message);
+                        return HeadlessExitCode.Settings;
+                    }
+                }
+            }
+
             // 같은 설정 파일로는 하나만 돈다(포트가 겹쳐 반쯤 뜨는 일을 막는다). 빈 포트로 따로 띄우면 겹칠 것이 없다.
             string? busy = null;
             using var guard = options.FreePorts ? null : InstanceGuard.TryAcquire(path, out busy);
@@ -495,21 +533,6 @@ namespace NexaEmulator.Runtime
             {
                 console.Write(null, "오류", busy + " 하나만 띄운다(" + path + "). 서비스로 설치했으면 sc.exe stop으로 멈춘 뒤 띄운다.");
                 return HeadlessExitCode.AlreadyRunning;
-            }
-
-            ExpectationFile? expectations = null;
-            if (options.ExpectPath != null)
-            {
-                var expectPath = Path.GetFullPath(options.ExpectPath);
-                try
-                {
-                    expectations = ExpectationFile.Load(expectPath);
-                }
-                catch (Exception ex)
-                {
-                    console.Write(null, "오류", "기대 파일을 읽지 못했다(" + expectPath + "): " + ex.Message);
-                    return HeadlessExitCode.Settings;
-                }
             }
 
             if (options.RemotePort is int remotePort)
@@ -536,6 +559,37 @@ namespace NexaEmulator.Runtime
             EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
             EmulatorLog.Logged += onLog;
             var logFiles = options.FreePorts ? null : EmulatorLogFiles.Open(settings);
+            var started = false;
+            try
+            {
+                int code;
+                if (expectations is { Count: > 1 })
+                {
+                    (code, started) = await RunExpectationSetAsync(expectations, settings, options, logFiles, console, stop).ConfigureAwait(false);
+                    return code;
+                }
+
+                (code, started) = await RunHostAsync(settings, options, logFiles, console, (host, failed) => expectations != null
+                    ? RunExpectationsAsync(expectations[0], options, host, console, failed, stop)
+                    : WaitAsync(options, console, failed, stop)).ConfigureAwait(false);
+                return code;
+            }
+            finally
+            {
+                // 장치를 다 닫은 뒤에 닫는다(닫히며 난 끊김까지 남게).
+                logFiles?.Dispose();
+                EmulatorLog.Logged -= onLog;
+                if (logFiles?.Dropped > 0) console.Write(null, "경고", "기록 파일에 못 남긴 줄 " + logFiles.Dropped + "개(너무 몰렸다).");
+                if (started) console.Write(null, null, "끝.");
+            }
+        }
+
+        /// <summary>
+        /// 장치를 띄우고 <paramref name="body"/>를 부른 뒤 닫는다. 종료 코드와, 띄웠는지(닫을 것이 있었는지).
+        /// 기대 파일이 여럿이면 파일마다 부른다(기록 파일은 같이 쓴다).
+        /// </summary>
+        private static async Task<(int Code, bool Started)> RunHostAsync(EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, Func<EmulatorHost, bool, Task<int>> body)
+        {
             EmulatorHost? host = null;
             try
             {
@@ -550,7 +604,7 @@ namespace NexaEmulator.Runtime
                 catch (Exception ex)
                 {
                     console.Write(null, "오류", "띄우지 못했다: " + ex.Message);
-                    return HeadlessExitCode.Settings;
+                    return (HeadlessExitCode.Settings, false);
                 }
 
                 var failed = Report(host, console);
@@ -566,26 +620,11 @@ namespace NexaEmulator.Runtime
                 if (host.Devices.All(d => d.Device is null))
                 {
                     console.Write(null, "오류", "띄운 장치가 없어 끝낸다.");
-                    return HeadlessExitCode.Device;
+                    return (HeadlessExitCode.Device, true);
                 }
 
                 options.Started?.Invoke(host);
-                if (expectations != null) return await RunExpectationsAsync(expectations, options, host, console, failed, stop).ConfigureAwait(false);
-
-                console.Write(null, null, options.Duration is TimeSpan d
-                    ? d.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 돌고 끝낸다(Ctrl+C로 먼저 끝낼 수 있다)."
-                    : options.Started != null ? "멈추라고 할 때까지 돈다." : "Ctrl+C로 끝낸다.");
-                try
-                {
-                    await Task.Delay(options.Duration ?? Timeout.InfiniteTimeSpan, stop).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // Ctrl+C
-                }
-
-                console.Write(null, null, "닫는 중…");
-                return failed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
+                return (await body(host, failed).ConfigureAwait(false), true);
             }
             finally
             {
@@ -597,23 +636,96 @@ namespace NexaEmulator.Runtime
                 {
                     console.Write(null, "오류", "장치를 닫다가: " + ex.Message);
                 }
-
-                // 장치를 다 닫은 뒤에 닫는다(닫히며 난 끊김까지 남게).
-                logFiles?.Dispose();
-                EmulatorLog.Logged -= onLog;
-                if (logFiles?.Dropped > 0) console.Write(null, "경고", "기록 파일에 못 남긴 줄 " + logFiles.Dropped + "개(너무 몰렸다).");
-                if (host != null) console.Write(null, null, "끝.");
             }
         }
 
+        private static async Task<int> WaitAsync(HeadlessOptions options, Lines console, bool failed, CancellationToken stop)
+        {
+            console.Write(null, null, options.Duration is TimeSpan d
+                ? d.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 돌고 끝낸다(Ctrl+C로 먼저 끝낼 수 있다)."
+                : options.Started != null ? "멈추라고 할 때까지 돈다." : "Ctrl+C로 끝낸다.");
+            try
+            {
+                await Task.Delay(options.Duration ?? Timeout.InfiniteTimeSpan, stop).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ctrl+C
+            }
+
+            console.Write(null, null, "닫는 중…");
+            return failed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
+        }
+
         private static async Task<int> RunExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, bool deviceFailed, CancellationToken stop)
+        {
+            var report = await ExecuteExpectationsAsync(file, options, host, console, stop).ConfigureAwait(false);
+            if (report is null) return HeadlessExitCode.Settings;
+            var reportFailed = options.ReportPath != null && !WriteReport(new[] { report }, options.ReportPath, console);
+            console.Write(null, null, "닫는 중…");
+            return ExitCode(report, reportFailed, deviceFailed);
+        }
+
+        /// <summary>
+        /// 기대 파일 여럿을 이름 순으로 하나씩 돌린다. 파일마다 장치를 새로 띄운다(앞 파일이 남긴 값·실행이 뒤 파일에 섞이지 않게).
+        /// 결과 파일(<c>--report</c>)에는 모두 넣는다. 멈추면(Ctrl+C) 남은 파일은 돌리지 않는다.
+        /// </summary>
+        private static async Task<(int Code, bool Started)> RunExpectationSetAsync(IReadOnlyList<ExpectationFile> files, EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, CancellationToken stop)
+        {
+            console.Write(null, null, "기대 파일 " + files.Count + "개를 이름 순으로 하나씩 돌린다(파일마다 장치를 새로 띄운다): " + string.Join(", ", files.Select(FileName)));
+            var reports = new List<ExpectationReport>();
+            var outcomes = new List<(string File, int Code, ExpectationReport? Report)>();
+            var started = false;
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                console.Write(null, null, "── 기대 파일 " + (i + 1) + "/" + files.Count + ": " + FileName(file));
+                ExpectationReport? report = null;
+                var (code, hostStarted) = await RunHostAsync(settings, options, logFiles, console, async (host, failed) =>
+                {
+                    report = await ExecuteExpectationsAsync(file, options, host, console, stop).ConfigureAwait(false);
+                    console.Write(null, null, "닫는 중…");
+                    return report is null ? HeadlessExitCode.Settings : ExitCode(report, false, failed);
+                }).ConfigureAwait(false);
+                started |= hostStarted;
+                outcomes.Add((FileName(file), code, report));
+
+                // 돌리지 못한 파일도 결과 파일에 오류로 남긴다(보고 도구가 통과로 읽지 않게).
+                var now = DateTimeOffset.Now;
+                reports.Add(report ?? new ExpectationReport(file.DisplayName, now, now, "돌리지 못했다(종료 코드 " + code + ")", Array.Empty<ExpectationResult>(), stopped: true));
+                if (code == HeadlessExitCode.Stopped || stop.IsCancellationRequested) break;
+            }
+
+            var passed = outcomes.Count(o => o.Code == HeadlessExitCode.Ok || o.Code == HeadlessExitCode.Device && o.Report is { Passed: true });
+            var expected = outcomes.Sum(o => o.Report?.Results.Count ?? 0);
+            var expectedPassed = outcomes.Sum(o => o.Report is { } r ? r.Results.Count - r.FailedCount : 0);
+            var allPassed = passed == files.Count;
+            console.Write(null, allPassed ? null : "실패", "기대 파일 " + files.Count + "개 중 " + passed + "개 통과" +
+                (outcomes.Count < files.Count ? ", " + (files.Count - outcomes.Count) + "개는 멈춰서 돌리지 않았다" : string.Empty) +
+                " (기대 " + expected + "개 중 " + expectedPassed + "개 통과)");
+            foreach (var (name, code, report) in outcomes)
+                console.Write(null, code == HeadlessExitCode.Ok ? null : "실패", "  " + name + ": " + (report is { } r ? r.Summary : "돌리지 못했다(종료 코드 " + code + ")"));
+
+            var reportFailed = options.ReportPath != null && !WriteReport(reports, options.ReportPath, console);
+            var codes = outcomes.Select(o => o.Code).ToList();
+            if (outcomes.Count < files.Count || codes.Contains(HeadlessExitCode.Stopped)) return (HeadlessExitCode.Stopped, started);
+            foreach (var worst in new[] { HeadlessExitCode.Settings, HeadlessExitCode.ExpectationFailed })
+                if (codes.Contains(worst)) return (worst, started);
+            if (reportFailed) return (HeadlessExitCode.ReportFailed, started);
+            return (codes.Any(c => c != HeadlessExitCode.Ok) ? codes.First(c => c != HeadlessExitCode.Ok) : HeadlessExitCode.Ok, started);
+        }
+
+        private static string FileName(ExpectationFile file) => file.Path is null ? file.DisplayName : Path.GetFileName(file.Path);
+
+        /// <summary>기대 파일 하나를 띄운 장치에 돌리고 결과 줄을 적는다. 기대 파일이 장치·MAP과 맞지 않으면 null.</summary>
+        private static async Task<ExpectationReport?> ExecuteExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, CancellationToken stop)
         {
             using var runner = new ExpectationRunner(file, host);
             var problems = runner.Check();
             if (problems.Count > 0)
             {
                 foreach (var problem in problems) console.Write(null, "오류", "기대 파일: " + problem);
-                return HeadlessExitCode.Settings;
+                return null;
             }
 
             runner.Message += (device, text) => console.Write(device, null, text);
@@ -628,27 +740,32 @@ namespace NexaEmulator.Runtime
             }
 
             console.Write(null, report.Passed ? null : "실패", report.Summary);
-            var reportFailed = false;
-            if (options.ReportPath != null)
-            {
-                var reportPath = Path.GetFullPath(options.ReportPath);
-                try
-                {
-                    ExpectationReportWriter.Write(report, reportPath);
-                    console.Write(null, null, (ExpectationReportWriter.IsTrx(reportPath) ? "TRX" : "JUnit XML") + " 결과 " + reportPath);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
-                {
-                    reportFailed = true;
-                    console.Write(null, "오류", "결과 파일을 쓰지 못했다(" + reportPath + "): " + ex.Message);
-                }
-            }
+            return report;
+        }
 
-            console.Write(null, null, "닫는 중…");
+        private static int ExitCode(ExpectationReport report, bool reportFailed, bool deviceFailed)
+        {
             if (report.Stopped) return HeadlessExitCode.Stopped;
             if (!report.Passed) return HeadlessExitCode.ExpectationFailed;
             if (reportFailed) return HeadlessExitCode.ReportFailed;
             return deviceFailed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
+        }
+
+        /// <summary>결과 파일을 쓴다. 쓰지 못하면 오류 줄을 적고 false.</summary>
+        private static bool WriteReport(IReadOnlyList<ExpectationReport> reports, string path, Lines console)
+        {
+            var reportPath = Path.GetFullPath(path);
+            try
+            {
+                ExpectationReportWriter.Write(reports, reportPath);
+                console.Write(null, null, (ExpectationReportWriter.IsTrx(reportPath) ? "TRX" : "JUnit XML") + " 결과 " + reportPath);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                console.Write(null, "오류", "결과 파일을 쓰지 못했다(" + reportPath + "): " + ex.Message);
+                return false;
+            }
         }
 
         private static int Check(EmulatorSettings settings, string path, bool strict, Lines console)
@@ -680,9 +797,8 @@ namespace NexaEmulator.Runtime
                 console.Write(null, null, written ? "썼다: " + file : "이미 있어 그대로 두었다: " + file + " (새로 쓰려면 지우고 다시 부른다)");
             console.Write(null, null, "자동 검사가 볼 파일: " + string.Join(", ", AgentKit.CheckedFiles(settings, path)));
             var expects = AgentKit.ExpectFiles(path);
-            console.Write(null, null, expects.Count > 0
-                ? "기대 시험도 자동 검사로 돈다(빈 포트에 따로 띄운다): " + string.Join(", ", expects)
-                : "폴더에 기대 파일(*.expect.yaml)이 없어 기대 시험 검사는 넣지 않았다. 기대 파일을 만든 뒤 nexacoder.json을 지우고 다시 부르면 들어간다.");
+            console.Write(null, null, "기대 시험도 자동 검사로 돈다(폴더의 " + AgentKit.ExpectPattern + " 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): " +
+                (expects.Count > 0 ? "지금 " + expects.Count + "개(" + string.Join(", ", expects) + ")" : "지금은 없다(만들면 들어간다)"));
             foreach (var outside in AgentKit.OutsideFiles(settings, path))
                 console.Write(null, "참고", "설정 파일 폴더 밖이라 자동 검사가 보지 않는다: " + outside);
 
