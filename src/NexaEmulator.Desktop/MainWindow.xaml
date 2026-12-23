@@ -401,6 +401,16 @@
               <TextBlock Text="설정 편집" />
             </StackPanel>
           </Button>
+          <Button x:Name="ExpectButton" AutomationProperties.Name="기대 시험" Click="OnExpectMenu" Margin="8,0,0,0"
+                  ToolTip="기대 파일(설정 폴더의 *.expect.yaml)을 돌린다. 빈 포트에 장치를 따로 띄우므로 화면의 장치·클라이언트는 그대로다">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE9D5;" />
+              <TextBlock x:Name="ExpectButtonText" Text="기대 시험" />
+            </StackPanel>
+            <Button.ContextMenu>
+              <ContextMenu Style="{StaticResource Nx.ContextMenu}" />
+            </Button.ContextMenu>
+          </Button>
           <Button x:Name="RestartButton" AutomationProperties.Name="다시 시작" Click="OnRestart" Margin="8,0,0,0" ToolTip="설정·MAP·워크플로우를 다시 읽고 장치를 다시 띄운다">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE72C;" />

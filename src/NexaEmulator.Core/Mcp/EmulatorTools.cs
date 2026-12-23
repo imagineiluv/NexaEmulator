@@ -404,7 +404,7 @@ namespace NexaEmulator.Mcp
                 if (code == HeadlessExitCode.Ok && !verbose)
                 {
                     // 모두 통과하면 결과만 돌려준다(진행 기록은 실패를 고칠 때 쓴다). 작은 모델의 컨텍스트를 아낀다.
-                    text.AppendLine(ResultLines(lines));
+                    text.AppendLine(WindowExpectations.ResultLines(lines));
                     text.AppendLine("모두 통과해 진행 기록은 뺐다(보려면 verbose: true).");
                 }
                 else
@@ -811,20 +811,7 @@ namespace NexaEmulator.Mcp
             _ => "글",
         };
 
-        private static string ExitText(int code) => "종료 코드 " + code.ToString(CultureInfo.InvariantCulture) + ": " + code switch
-        {
-            HeadlessExitCode.Ok => "정상",
-            HeadlessExitCode.Usage => "인자 오류",
-            HeadlessExitCode.Settings => "설정·워크플로우·기대 파일 오류",
-            HeadlessExitCode.Device => "띄우지 못한 장치가 있다",
-            HeadlessExitCode.ExpectationFailed => "실패한 기대가 있다",
-            HeadlessExitCode.AlreadyRunning => "같은 설정 파일로 이미 돌고 있다",
-            HeadlessExitCode.Stopped => "끝까지 보기 전에 멈췄다",
-            HeadlessExitCode.ReportFailed => "결과 파일을 쓰지 못했다",
-            _ => "끝나지 못했다",
-        };
-
-        private static readonly Regex TimePrefix = new Regex(@"^\d\d:\d\d:\d\d\.\d\d\d ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        private static string ExitText(int code) => HeadlessExitCode.Describe(code);
 
         /// <summary>장치 포트를 열지 못한 줄(EmulatorHost: "포트 5001을 열지 못했다"). 원격 제어 포트(127.0.0.1:…)는 빼고 본다.</summary>
         private static readonly Regex PortTakenLine = new Regex(@"포트 \d+[을를] 열지 못했다", RegexOptions.CultureInvariant);
@@ -832,15 +819,9 @@ namespace NexaEmulator.Mcp
         private static bool PortTaken(string lines) => PortTakenLine.IsMatch(lines);
 
         /// <summary>콘솔 줄 앞의 시각을 뺀다(검사 결과에는 필요 없다).</summary>
-        private static string WithoutTimes(string text) => TimePrefix.Replace(text.Replace("\r\n", "\n"), string.Empty).TrimEnd();
-
-        private static readonly Regex ResultLine = new Regex(@"(통과|실패): |^기대 시험 |^기대 파일 |^── 기대 파일 |기대 \d+개 중 ", RegexOptions.CultureInvariant);
+        private static string WithoutTimes(string text) => WindowExpectations.WithoutTimes(text);
 
         private static readonly Regex NodeStep = new Regex(@" #\d+ (노드 시작|노드 끝|실행 시작:) ", RegexOptions.CultureInvariant);
-
-        /// <summary>기대 시험 출력에서 결과 줄(기대마다 통과·실패, 모은 줄)만 시각 없이 남긴다.</summary>
-        private static string ResultLines(string output) =>
-            string.Join("\n", WithoutTimes(output).Split('\n').Where(line => ResultLine.IsMatch(line)));
 
         /// <summary>띄운 뒤의 진행 기록에서 노드마다의 줄을 빼고 시각 없이 남긴다(실행 끝은 남는다).</summary>
         private static string WithoutNodeSteps(string log) =>
