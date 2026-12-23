@@ -325,6 +325,81 @@ namespace NexaEmulator.Tests
             }
         }
 
+        /// <summary>
+        /// --expect에 * ?를 쓰면 그 폴더 바로 안의 맞는 파일을 이름 순으로 하나씩 돌린다. 파일마다 새로 띄워 앞 파일이 쓴 값이 남지 않고,
+        /// 결과 파일에는 모두 들어간다. 맞는 파일이 없으면 띄우지 않고 경고만 하고 0으로 끝난다.
+        /// </summary>
+        [Fact]
+        public async Task Console_expect_mode_runs_every_file_a_pattern_matches_on_a_fresh_device()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(folder, "old"));
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\nlogs:\n  enabled: false\n");
+                File.WriteAllText(Path.Combine(folder, "b.expect.yaml"), "timeout: 10s\nexpectations:\n  - name: 앞 파일이 쓴 수량이 남지 않는다\n    then: LOT_START_REQ.QTY = 0\n    within: 500ms\n");
+                File.WriteAllText(Path.Combine(folder, "a.expect.yaml"), "name: 첫째\ntimeout: 10s\nclient:\n  - write: LOT_START_REQ.QTY = 7\n  - wait: LOT_START_REQ.QTY = 7\nexpectations:\n  - name: 응답은 0\n    then: LOT_START_REPLY.REPLY = 0\n");
+                File.WriteAllText(Path.Combine(folder, "c.expect.yaml"), "timeout: 10s\nexpectations:\n  - name: 아무도 쓰지 않는 응답\n    then: LOT_START_REPLY.REPLY = 1\n    within: 200ms\n");
+                File.WriteAllText(Path.Combine(folder, "notes.yaml"), "x: 1\n");
+                File.WriteAllText(Path.Combine(folder, "old", "d.expect.yaml"), "expectations: [\n");
+                var pattern = Path.Combine(folder, "*.expect.yaml");
+                var junitPath = Path.Combine(folder, "r.xml");
+
+                var output = new StringWriter();
+                var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", pattern, "--report", junitPath }), TextWriter.Synchronized(output), CancellationToken.None);
+                var text = output.ToString();
+                Assert.True(code == HeadlessExitCode.ExpectationFailed, text);
+                Assert.Contains("기대 파일 3개를 이름 순으로 하나씩 돌린다(파일마다 장치를 새로 띄운다): a.expect.yaml, b.expect.yaml, c.expect.yaml", text);
+                Assert.Contains("── 기대 파일 2/3: b.expect.yaml", text);
+                Assert.Contains("[EQ01_PLC] 통과: 앞 파일이 쓴 수량이 남지 않는다 (1/1)", text);
+                Assert.Contains("실패: 기대 파일 3개 중 2개 통과 (기대 4개 중 3개 통과)", text);
+                Assert.Contains("  a.expect.yaml: 기대 2개 중 2개 통과", text);
+                Assert.Contains("실패:   c.expect.yaml: 기대 1개 중 0개 통과, 1개 실패", text);
+                Assert.Equal(1, Regex.Matches(text, "끝\\.").Count);
+                Assert.EndsWith("끝." + Environment.NewLine, text);
+
+                var junit = XDocument.Load(junitPath).Root!;
+                Assert.Equal("기대 파일 3개", (string)junit.Attribute("name")!);
+                Assert.Equal(("4", "1", "0"), ((string)junit.Attribute("tests")!, (string)junit.Attribute("failures")!, (string)junit.Attribute("errors")!));
+                Assert.Equal(new[] { "첫째", "b.expect.yaml", "c.expect.yaml" }, junit.Elements("testsuite").Select(s => (string)s.Attribute("name")!));
+
+                // TRX는 시험 이름 앞에 기대 파일 이름을 붙여 id가 겹치지 않는다.
+                var trxPath = Path.Combine(folder, "r.trx");
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", pattern, "--report", trxPath }), new StringWriter(), CancellationToken.None));
+                XNamespace t = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+                var trx = XDocument.Load(trxPath).Root!;
+                var results = trx.Element(t + "Results")!.Elements(t + "UnitTestResult").ToList();
+                Assert.Equal(new[] { "첫째: 클라이언트 단계", "첫째: 응답은 0", "b.expect.yaml: 앞 파일이 쓴 수량이 남지 않는다", "c.expect.yaml: 아무도 쓰지 않는 응답" },
+                    results.Select(r => (string)r.Attribute("testName")!));
+                Assert.Equal(4, results.Select(r => (string)r.Attribute("testId")!).Distinct().Count());
+                var counters = trx.Element(t + "ResultSummary")!.Element(t + "Counters")!;
+                Assert.Equal(("4", "3", "1"), ((string)counters.Attribute("total")!, (string)counters.Attribute("passed")!, (string)counters.Attribute("failed")!));
+
+                // 맞는 파일이 없으면 띄우지 않는다.
+                output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", Path.Combine(folder, "*.nothing.yaml") }), output, CancellationToken.None));
+                Assert.Contains("경고: 기대 파일이 없다(" + Path.Combine(folder, "*.nothing.yaml") + "에 맞는 파일): 시험할 것이 없어 띄우지 않고 끝낸다.", output.ToString());
+                Assert.DoesNotContain("끝.", output.ToString());
+
+                output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Settings, await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", Path.Combine(folder, "o*", "*.expect.yaml") }), output, CancellationToken.None));
+                Assert.Contains("* ?는 파일 이름에만 쓴다", output.ToString());
+
+                // 맞는 파일 가운데 하나라도 읽지 못하면 띄우기 전에 끝낸다.
+                File.WriteAllText(Path.Combine(folder, "e.expect.yaml"), "expectations: [\n");
+                output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Settings, await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", pattern }), output, CancellationToken.None));
+                Assert.Contains("e.expect.yaml): e.expect.yaml", output.ToString());
+                Assert.DoesNotContain("기대 시험", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         /// <summary>samples/emulator.expect.yaml은 샘플 설정에서 통과한다(CI도 dist로 같은 것을 돌린다).</summary>
         [Fact]
         public async Task Sample_expectations_pass_against_the_sample_settings()

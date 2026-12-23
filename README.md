@@ -184,6 +184,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 .\NexaEmulator.Console.exe --version                       # 버전과 커밋을 보이고 끝낸다
 .\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
 .\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --free-ports   # 화면이 같은 설정을 띄워 둬도 빈 포트에 따로
+.\NexaEmulator.Console.exe samples\scenario\emulator.yaml --expect "samples\scenario\*.expect.yaml" --report out\expect.trx   # 폴더의 기대 파일을 모두
 .\NexaEmulator.Console.exe --replay logs\comm-20261219.log --target 127.0.0.1:5000   # 통신 기록 재생(아래)
 .\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --connections 4 --requests 2000    # 부하 시험(아래)
 .\NexaEmulator.Console.exe samples\emulator.yaml --mcp      # 에이전트가 부르는 MCP 서버(아래)
@@ -222,6 +223,8 @@ Invoke-RestMethod http://127.0.0.1:8790/api/health     # 상태 끝점
 ### 기대 시험(`--expect`)
 
 클라이언트와 주고받는 순서를 자동으로 확인할 때 쓴다. 기대 파일(YAML)에 "REQ가 1이 되면 3초 안에 REPLY가 1"처럼 적고 `--expect`로 주면, 장치를 띄운 채 조건을 보다가 통과·실패를 적고 끝난다. 실패한 기대가 있으면 종료 코드 4. 다 보기 전에 Ctrl+C로 멈추면 그때까지 실패가 없어도 통과가 아니라 8이다. `--report`를 주면 결과를 JUnit XML로(확장자가 `.trx`면 TRX로) 써서 CI 보고 도구가 읽는다. 결과 파일을 쓰지 못하면 9다. 샘플은 `samples\emulator.expect.yaml`이고, CI(`build.yml`)가 dist로 이것을 돌린다.
+
+기대 파일 이름에 `*` `?`를 쓰면(예: `--expect "*.expect.yaml"`) 그 폴더 바로 안의 맞는 파일을 이름 순으로 하나씩 돌린다(하위 폴더는 보지 않는다). 파일마다 장치를 새로 띄우므로 앞 파일이 쓴 값이나 돌던 워크플로우가 뒤 파일에 섞이지 않는다. 끝에 파일마다 한 줄씩 결과를 모으고, 결과 파일에는 모두 넣는다(JUnit은 파일마다 testsuite 하나, TRX는 시험 이름 앞에 기대 파일 이름). 종료 코드는 가장 나쁜 것(멈춤 8 → 기대 파일 오류 2 → 실패 4 → 결과 파일 9 → 못 띄운 장치 3)이다. 맞는 파일을 모두 읽은 뒤에 띄우므로 하나라도 틀리면 아무것도 돌리지 않고 2로 끝난다. 맞는 파일이 하나도 없으면 띄우지 않고 경고만 하고 0으로 끝난다(키트의 자동 검사가 기대 파일이 생기기 전부터 돌 수 있게). CI에서 기대 파일이 빠졌는지 보려면 이름을 하나씩 적는다.
 
 ```yaml
 name: LOT 시작 핸드셰이크
@@ -320,8 +323,8 @@ C:\NexaEmulator\NexaEmulator.Console.exe emulator.yaml --init-agent
 ```
 
 - `AGENTS.md`: 폴더의 파일(장치마다 포트·MAP·워크플로우 폴더), 규칙(MAP·설정은 시킬 때만 고친다, 이름은 MAP에서 찾는다), 워크플로우를 쓰는 순서. NexaCoder는 이 파일을 요청마다 시스템 프롬프트에 넣고, 요청에 "워크플로우"·"시나리오"·"기대 시험" 같은 말이 있으면 그 순서(`## Recipe: 워크플로우`)를 요청 앞에 붙인다.
-- `nexacoder.json`: 이 exe를 MCP 서버 `plc`로(도구 이름 `plc_emu_tags` 등), 워크플로우·설정·MAP을 고친 요청이 끝나면 `--check --strict`를 돌리는 자동 검사(`build.checks`. 폴더 바로 안에 `*.expect.yaml`이 있으면 하나마다 `--expect 파일 --free-ports` 검사도 두고, 제한 시간은 기대 파일의 timeout + 60초), 읽기만 하는 도구(`emu_devices`, `emu_tags`, `emu_nodes`, `emu_check`, `emu_read`, `emu_log`)는 묻지 않는 규칙. 저장소 설정의 MCP 서버라 처음 시작할 때 NexaCoder가 묻는다.
-- 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, exe 경로는 부른 exe의 전체 경로로 적는다. NexaEmulator를 옮기면 `nexacoder.json`의 exe 경로(MCP 서버와 검사마다)를 모두 고친다. 기대 파일을 나중에 만들었으면 `nexacoder.json`을 지우고 다시 부르면 그 검사가 들어간다.
+- `nexacoder.json`: 이 exe를 MCP 서버 `plc`로(도구 이름 `plc_emu_tags` 등), 워크플로우·설정·MAP을 고친 요청이 끝나면 `--check --strict`를 돌리는 자동 검사(`build.checks`. 폴더 바로 안의 기대 파일을 모두 돌리는 `--expect *.expect.yaml --free-ports` 검사도 둔다. 나중에 만든 기대 파일도 들어가고, 기대 파일이 없으면 띄우지 않고 통과한다. 제한 시간은 지금 기대 파일마다 timeout + 15초에 60초를 더한 것, 적어도 300초), 읽기만 하는 도구(`emu_devices`, `emu_tags`, `emu_nodes`, `emu_check`, `emu_read`, `emu_log`)는 묻지 않는 규칙. 저장소 설정의 MCP 서버라 처음 시작할 때 NexaCoder가 묻는다.
+- 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, exe 경로는 부른 exe의 전체 경로로 적는다. NexaEmulator를 옮기면 `nexacoder.json`의 exe 경로(MCP 서버와 검사마다)를 모두 고친다. 기대 파일이 늘어 모두 돌리는 데 제한 시간이 모자라면 expect 검사의 `timeoutSeconds`를 늘린다.
 - 이미 있는 파일은 덮어쓰지 않는다(새로 쓰려면 지우고 다시 부른다). 지금 `--check --strict`가 실패하는 폴더면 경고로 알린다. 그대로 두면 모델이 처음 고칠 때 그것도 고치라고 받는다.
 - 설정 파일 폴더 밖의 MAP·IOConfig는 자동 검사가 보지 않는다(부를 때 알린다).
 
@@ -344,14 +347,14 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | `emu_tags` | MAP에서 블록·항목 찾기(이름 일부, 밑줄로 나눈 낱말의 앞 글자, 주소). 사양서의 신호를 MAP 이름으로 바꿀 때 쓴다 |
 | `emu_nodes` | 워크플로우(축약형)·기대 파일 쓰는 법, 일하는 순서, 노드 목록(포트·속성·기본값). 쓰기 전에 먼저 부른다 |
 | `emu_check` | `--check`와 같다(`strict`) |
-| `emu_expect` | `--expect`와 같다. 새로 띄워 기대 파일을 돌리고 결과와 진행 기록을 돌려준다. `verbose`면 받은 쓰기와 노드 진행까지. 같은 설정이 화면·서비스에서 돌면 빈 포트에 따로 띄운다(`freePorts`로 직접 고를 수도 있다) |
+| `emu_expect` | `--expect`와 같다. 새로 띄워 기대 파일을 돌리고 결과와 진행 기록을 돌려준다. `*.expect.yaml`처럼 고르면 맞는 파일을 이름 순으로 모두. `verbose`면 받은 쓰기와 노드 진행까지. 같은 설정이 화면·서비스에서 돌면 빈 포트에 따로 띄운다(`freePorts`로 직접 고를 수도 있다) |
 | `emu_start`, `emu_stop` | 띄워 두기(`freePorts`면 빈 포트에 따로), 닫기 |
 | `emu_write` | 쓰기(`태그.항목 = 값; …`). 기본은 클라이언트처럼 MC 일괄 쓰기(`?as=client`와 같다), `as: emulator`면 에뮬레이터 쓰기 |
 | `emu_read`, `emu_run`, `emu_log` | 값 읽기, 워크플로우 실행(끝까지 기다려 결과와 그동안의 진행 기록), 진행 기록(`since`로 이어 읽는다) |
 | `emu_api` | 원격 제어 API를 그대로 부른다(통신 이상, 끊기, 받지 않기, 정지·재개, 스냅숏) |
 
 - 파일은 쓰지 않는다. 워크플로우와 기대 파일은 에이전트가 제 쓰기 도구로 쓴다(diff와 되돌리기가 남게). 작성 도구는 부를 때마다 설정과 워크플로우 폴더를 새로 읽으므로 쓰고 → `emu_check` → 고치고 → `emu_expect`를 되풀이한다.
-- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml --free-ports`를 두 번째 검사로 둔다(`--init-agent`는 폴더에 기대 파일이 있으면 넣는다). `--free-ports`가 없으면 같은 설정 파일이 화면이나 서비스로 돌고 있을 때 띄우지 못해 실패한다(종료 코드 6).
+- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect *.expect.yaml --free-ports`를 두 번째 검사로 둔다(`--init-agent`가 넣는다. 폴더의 기대 파일을 모두 돌리므로 기대 파일을 더 만들어도 고칠 것이 없다). `--free-ports`가 없으면 같은 설정 파일이 화면이나 서비스로 돌고 있을 때 띄우지 못해 실패한다(종료 코드 6).
 
   ```jsonc
   "build": {

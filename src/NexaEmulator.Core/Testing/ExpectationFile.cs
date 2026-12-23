@@ -74,6 +74,45 @@ namespace NexaEmulator.Testing
         [YamlIgnore]
         public TimeSpan TimeoutValue => DurationText.Parse(Timeout, DefaultTimeout, "timeout");
 
+        /// <summary>파일 이름에 * ?가 있는지(여러 기대 파일을 고르는 꼴인지).</summary>
+        public static bool IsPattern(string path) =>
+            !string.IsNullOrEmpty(path) && System.IO.Path.GetFileName(path).IndexOfAny(new[] { '*', '?' }) >= 0;
+
+        /// <summary>
+        /// <see cref="System.IO.Path.GetFullPath(string)"/>와 같되 파일 이름의 * ?는 그대로 둔다(.NET Framework의 GetFullPath는 * ?를 받지 않는다).
+        /// 폴더 이름의 * ?는 <see cref="ArgumentException"/>.
+        /// </summary>
+        public static string FullPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("기대 파일 경로가 비었다.", nameof(path));
+            if (!IsPattern(path)) return System.IO.Path.GetFullPath(path);
+            var name = System.IO.Path.GetFileName(path);
+            var folderPart = path.Substring(0, path.Length - name.Length);
+            if (folderPart.IndexOfAny(new[] { '*', '?' }) >= 0) throw new ArgumentException("* ?는 파일 이름에만 쓴다(폴더는 하나로 적는다): " + path);
+            return System.IO.Path.Combine(System.IO.Path.GetFullPath(folderPart.Length == 0 ? "." : folderPart), name);
+        }
+
+        /// <summary>
+        /// 기대 파일 경로를 파일 목록으로 푼다. 파일 이름에 * ?가 있으면 그 폴더 바로 안에서 맞는 파일을 이름 순으로(하위 폴더는 보지 않는다),
+        /// 없으면 그 파일 하나(없는 파일도 그대로 돌려준다: 읽을 때 오류가 난다). 폴더 이름의 * ?는 <see cref="ArgumentException"/>,
+        /// 폴더가 없으면 <see cref="DirectoryNotFoundException"/>.
+        /// </summary>
+        public static IReadOnlyList<string> Resolve(string path)
+        {
+            var full = FullPath(path);
+            if (!IsPattern(full)) return new[] { full };
+            var name = System.IO.Path.GetFileName(full);
+            var folder = System.IO.Path.GetDirectoryName(full)!;
+            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("폴더가 없다: " + folder);
+
+            // Directory.GetFiles의 패턴은 확장자 세 글자일 때 더 긴 확장자까지 맞추므로 이름은 직접 맞춘다.
+            var match = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*").Replace(@"\?", ".") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return Directory.EnumerateFiles(folder)
+                .Where(file => match.IsMatch(System.IO.Path.GetFileName(file)))
+                .OrderBy(file => System.IO.Path.GetFileName(file), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
         public static ExpectationFile Load(string path)
         {
             var full = System.IO.Path.GetFullPath(path);
