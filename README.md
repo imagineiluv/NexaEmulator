@@ -334,6 +334,15 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | `emu_api` | 원격 제어 API를 그대로 부른다(통신 이상, 끊기, 받지 않기, 정지·재개, 스냅숏) |
 
 - 파일은 쓰지 않는다. 워크플로우와 기대 파일은 에이전트가 제 쓰기 도구로 쓴다(diff와 되돌리기가 남게). 작성 도구는 부를 때마다 설정과 워크플로우 폴더를 새로 읽으므로 쓰고 → `emu_check` → 고치고 → `emu_expect`를 되풀이한다.
+- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면, 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml`을 두 번째 검사로 둔다.
+
+  ```jsonc
+  "build": {
+    "checks": [
+      { "name": "emulator", "files": ["*.workflow", "emulator*.yaml"], "command": "C:\\NexaEmulator\\NexaEmulator.Console.exe emulator.yaml --check --strict" }
+    ]
+  }
+  ```
 - 실행 도구는 원격 제어 API를 HTTP로 부른다. `emu_start`는 빈 포트에 원격 제어를 켠다(설정의 토큰은 그대로 쓴다). 같은 설정 파일이 서비스·화면에서 돌고 있으면 띄우지 않고 설정의 `remote` 주소(또는 `url`로 준 주소)에 붙는다. 붙었을 때는 `emu_log`와 `emu_expect`를 쓸 수 없다.
 - `emu_expect`는 `emu_start`로 띄워 둔 장치를 먼저 닫는다(기대는 새로 띄운 장치로 본다).
 - 기대 파일의 상대 경로는 서버를 띄운 폴더에서, 없으면 설정 파일 폴더에서 찾는다.
