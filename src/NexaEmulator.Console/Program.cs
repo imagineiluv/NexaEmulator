@@ -93,6 +93,7 @@ namespace NexaEmulator.ConsoleHost
             try
             {
                 if (options.Mcp) return RunMcp(options.SettingsPath);
+                if (options.InitAgent) options.ConsolePath = Assembly.GetEntryAssembly()!.Location;
                 return HeadlessRunner.RunAsync(options, Console.Out, Stop.Token).GetAwaiter().GetResult();
             }
             finally

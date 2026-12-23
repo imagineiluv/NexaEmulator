@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
+using NexaEmulator.Mcp;
 using NexaEmulator.Tags;
 using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
@@ -80,6 +81,7 @@ namespace NexaEmulator.Runtime
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --init-agent\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --install-service [--service-name 이름] [--remote 포트] [--verbose]\n" +
             "        NexaEmulator.Console.exe --uninstall-service [--service-name 이름]\n" +
             "        NexaEmulator.Console.exe --version\n" +
@@ -97,6 +99,8 @@ namespace NexaEmulator.Runtime
             "  --remote P    원격 제어(HTTP, JSON)를 127.0.0.1:P에서 켠다(설정의 remote보다 앞선다). GET /api가 목록을 보인다.\n" +
             "  --mcp         MCP 서버(stdio, 한 줄에 JSON 하나)로 돈다. 에이전트가 장치·MAP 찾기·노드 목록·검사·기대 시험과\n" +
             "                띄운 장치의 태그 읽기·쓰기·워크플로우 실행을 도구로 부른다. 파일은 쓰지 않는다. 입력이 닫히면 끝난다.\n" +
+            "  --init-agent  설정 파일 폴더에 NexaCoder용 AGENTS.md(폴더 설명·규칙·워크플로우 레시피)와 nexacoder.json(이 MCP 서버,\n" +
+            "                고친 뒤 저절로 도는 --check --strict, 묻지 않을 읽기 도구)을 쓴다. 있는 파일은 덮어쓰지 않는다.\n" +
             "\n" +
             "  클라이언트로 붙는 일(설정 파일 없이):\n" +
             "  --replay F    통신 기록 F의 클라이언트 쓰기(구분 \"쓰기\")를 --target에 MC 3E 일괄 쓰기로 다시 보낸다. 기록의 시각 간격대로.\n" +
@@ -208,6 +212,12 @@ namespace NexaEmulator.Runtime
 
         /// <summary>MCP 서버(stdio)로 돈다(<c>--mcp</c>). 에이전트가 도구로 부른다.</summary>
         public bool Mcp { get; set; }
+
+        /// <summary>설정 파일 폴더에 에이전트 키트(AGENTS.md, nexacoder.json)를 쓴다(<c>--init-agent</c>).</summary>
+        public bool InitAgent { get; set; }
+
+        /// <summary>키트의 nexacoder.json에 적을 콘솔 exe(콘솔이 제 경로를 넣는다). 비우면 이 프로그램 폴더의 NexaEmulator.Console.exe.</summary>
+        public string? ConsolePath { get; set; }
 
         /// <summary>
         /// 에이전트가 읽을 기록: 받은 클라이언트 쓰기와, 간격 트리거가 아닌 워크플로우의 진행을 모두 적는다(MCP가 띄울 때).
@@ -363,6 +373,9 @@ namespace NexaEmulator.Runtime
                     case "--mcp":
                         options.Mcp = true;
                         break;
+                    case "--init-agent":
+                        options.InitAgent = true;
+                        break;
                     case "--report":
                         if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
                         options.ReportPath = args[++i];
@@ -385,7 +398,7 @@ namespace NexaEmulator.Runtime
             {
                 if (options.ReplayPath != null && options.IsBench) throw new ArgumentException("--replay와 --bench는 같이 쓰지 않는다.");
                 if (options.SettingsPath.Length > 0) throw new ArgumentException("--replay·--bench는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 빼거나 따로 띄운다).");
-                foreach (var option in new[] { "--check", "--strict", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name", "--mcp" })
+                foreach (var option in new[] { "--check", "--strict", "--expect", "--report", "--remote", "--service", "--install-service", "--uninstall-service", "--service-name", "--mcp", "--init-agent" })
                     if (given.Contains(option)) throw new ArgumentException(option + "는 --replay·--bench와 같이 쓰지 않는다.");
                 if (options.ReplayPath != null && given.Contains("--seconds")) throw new ArgumentException("--seconds는 --replay와 같이 쓰지 않는다(--from·--to로 고른다).");
                 if (options.ReplayPath != null && options.Target is null) throw new ArgumentException("--replay는 --target 호스트:포트와 같이 쓴다.");
@@ -404,6 +417,14 @@ namespace NexaEmulator.Runtime
                 if (other != null) throw new ArgumentException(other + "는 " + serviceModes[0] + "와 같이 쓰지 않는다.");
                 if (options.UninstallService && options.SettingsPath.Length > 0) throw new ArgumentException("--uninstall-service는 설정 파일 없이 쓴다(--service-name으로 고른다).");
                 if (!options.UninstallService && options.SettingsPath.Length == 0) throw new ArgumentException(serviceModes[0] + "는 설정 파일과 같이 쓴다.");
+                return options;
+            }
+
+            if (options.InitAgent)
+            {
+                var other = given.FirstOrDefault(o => o != "--init-agent");
+                if (other != null) throw new ArgumentException(other + "는 --init-agent와 같이 쓰지 않는다.");
+                if (options.SettingsPath.Length == 0) throw new ArgumentException("--init-agent는 설정 파일과 같이 쓴다(키트를 그 폴더에 쓴다).");
                 return options;
             }
 
@@ -451,6 +472,8 @@ namespace NexaEmulator.Runtime
             }
 
             if (options.CheckOnly) return Check(settings, path, options.Strict, console);
+            if (options.InitAgent)
+                return InitAgent(settings, path, options.ConsolePath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NexaEmulator.Console.exe"), console);
 
             // 같은 설정 파일로는 하나만 돈다(포트가 겹쳐 반쯤 뜨는 일을 막는다).
             using var guard = InstanceGuard.TryAcquire(path, out var busy);
@@ -612,6 +635,35 @@ namespace NexaEmulator.Runtime
             var warnings = findings.Count(f => f.Level == CheckLevel.Warning);
             console.Write(null, null, errors == 0 && warnings == 0 ? "문제 없음." : "오류 " + errors + "개, 경고 " + warnings + "개.");
             return errors == 0 && !(strict && warnings > 0) ? HeadlessExitCode.Ok : HeadlessExitCode.Settings;
+        }
+
+        private static int InitAgent(EmulatorSettings settings, string path, string consolePath, Lines console)
+        {
+            IReadOnlyList<(string Path, bool Written)> files;
+            try
+            {
+                files = AgentKit.Write(settings, path, Path.GetFullPath(consolePath));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                console.Write(null, "오류", "에이전트 키트를 쓰지 못했다(" + Path.GetDirectoryName(path) + "): " + ex.Message);
+                return HeadlessExitCode.Settings;
+            }
+
+            foreach (var (file, written) in files)
+                console.Write(null, null, written ? "썼다: " + file : "이미 있어 그대로 두었다: " + file + " (새로 쓰려면 지우고 다시 부른다)");
+            console.Write(null, null, "자동 검사가 볼 파일: " + string.Join(", ", AgentKit.CheckedFiles(settings, path)));
+            foreach (var outside in AgentKit.OutsideFiles(settings, path))
+                console.Write(null, "참고", "설정 파일 폴더 밖이라 자동 검사가 보지 않는다: " + outside);
+
+            // 지금 실패하는 검사는 모델이 처음 고칠 때 같이 돌아간다: 미리 알린다.
+            var findings = SettingsChecker.Check(settings).Concat(WorkflowChecker.Check(settings)).ToList();
+            var errors = findings.Count(f => f.Level == CheckLevel.Error);
+            var warnings = findings.Count(f => f.Level == CheckLevel.Warning);
+            if (errors + warnings > 0)
+                console.Write(null, "경고", "지금 --check --strict가 실패한다(오류 " + errors + "개, 경고 " + warnings + "개). 그대로 두면 모델이 처음 고칠 때 이것도 고치라고 받는다. --check로 보고 먼저 고친다.");
+            console.Write(null, null, "이 폴더에서 NexaCoder를 열면 AGENTS.md를 읽고, 도구를 처음 쓸 때 MCP 서버 '" + AgentKit.ServerName + "'를 시작해도 되는지 묻는다. 붙는지는 nexacoder mcp로 본다.");
+            return HeadlessExitCode.Ok;
         }
 
         private static string? LevelText(CheckLevel level) => level switch

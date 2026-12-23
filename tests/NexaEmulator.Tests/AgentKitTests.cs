@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using NexaEmulator.Configuration;
+using NexaEmulator.Mcp;
+using NexaEmulator.Runtime;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    /// <summary>
+    /// <c>--init-agent</c>: 설비 폴더에 NexaCoder가 읽을 AGENTS.md와 nexacoder.json을 쓴다.
+    /// 적은 도구 이름·레시피·설정 모양이 MCP 서버와 NexaCoder가 실제로 읽는 것과 맞는지 본다.
+    /// </summary>
+    public sealed class AgentKitTests
+    {
+        private const string ConsoleExe = @"C:\Program Files\NexaEmulator\NexaEmulator.Console.exe";
+
+        /// <summary>NexaCoder(Agent/Recipes.cs)가 AGENTS.md에서 레시피를 찾는 식과 같다.</summary>
+        private static readonly Regex RecipeSection = new Regex(
+            @"^#{2,6}[ \t]*(?:recipe|레시피)[ \t]*:[ \t]*(?<name>[^(\r\n]+?)[ \t]*(?:\((?<words>[^)\r\n]*)\))?[ \t]*\r?\n(?<text>.*?)(?=^#|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.Singleline);
+
+        [Fact]
+        public void Options_take_init_agent_only_with_a_settings_file()
+        {
+            Assert.True(HeadlessOptions.Parse(new[] { "emulator.yaml", "--init-agent" }).InitAgent);
+            Assert.Contains("설정 파일", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "--init-agent" })).Message);
+            Assert.Contains("--check는 --init-agent", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "emulator.yaml", "--init-agent", "--check" })).Message);
+            Assert.Contains("--mcp는 --init-agent", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "emulator.yaml", "--init-agent", "--mcp" })).Message);
+            Assert.Contains("--init-agent", HeadlessOptions.Usage);
+        }
+
+        [Fact]
+        public async Task Instructions_describe_each_device_and_name_only_tools_the_server_has()
+        {
+            var path = TestSupport.Sample("scenario", "emulator.yaml");
+            var settings = EmulatorSettings.Load(path);
+            var text = AgentKit.Instructions(settings, path);
+
+            Assert.Contains("- LOADER: 포트 5001, MAP `LOADER_MAP.xml`, 워크플로우 `workflows/LOADER/`", text);
+            Assert.Contains("- UNLOADER: 포트 5003, MAP `UNLOADER_MAP.xml`, 워크플로우 `workflows/UNLOADER/`", text);
+            Assert.Contains("`emulator.yaml`", text);
+
+            await using var tools = new EmulatorTools(path);
+            var names = tools.All.Select(t => AgentKit.ToolName(t.Name)).ToList();
+            var named = Regex.Matches(text, AgentKit.ServerName + @"_emu_\w+").Cast<Match>().Select(m => m.Value).Distinct().ToList();
+            Assert.NotEmpty(named);
+            Assert.All(named, n => Assert.Contains(n, names));
+            foreach (var needed in new[] { "emu_devices", "emu_tags", "emu_nodes", "emu_check", "emu_expect" })
+                Assert.Contains(AgentKit.ToolName(needed), named);
+
+            // 묻지 않는 도구는 장치를 바꾸지 않는 것뿐이다.
+            Assert.All(AgentKit.UnaskedTools, name => Assert.True(tools.All.Single(t => t.Name == name).ReadOnly, name));
+        }
+
+        [Fact]
+        public void The_recipe_is_one_NexaCoder_finds()
+        {
+            var path = TestSupport.Sample("scenario", "emulator.yaml");
+            var text = AgentKit.Instructions(EmulatorSettings.Load(path), path).Replace("\n", "\r\n") + "\r\n";
+
+            var recipes = RecipeSection.Matches(text).Cast<Match>().ToList();
+            var recipe = Assert.Single(recipes);
+            Assert.Equal("워크플로우", recipe.Groups["name"].Value.Trim());
+            var words = recipe.Groups["words"].Value.Split(',').Select(w => w.Trim()).ToList();
+            Assert.Contains("워크플로우", words);
+            Assert.Contains("workflow", words);
+            var steps = recipe.Groups["text"].Value.Trim();
+            Assert.True(steps.Length <= 1500, "레시피는 1500자까지 붙는다: " + steps.Length);
+            Assert.StartsWith("1. ", steps);
+            Assert.Contains("5. ", steps);
+        }
+
+        [Fact]
+        public void Config_is_settings_NexaCoder_reads()
+        {
+            var path = TestSupport.Sample("scenario", "emulator.yaml");
+            var settings = EmulatorSettings.Load(path);
+            using var json = JsonDocument.Parse(AgentKit.Config(settings, path, ConsoleExe),
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var root = json.RootElement;
+
+            var server = root.GetProperty("mcpServers").GetProperty(AgentKit.ServerName);
+            Assert.Equal(ConsoleExe, server.GetProperty("command").GetString());
+            Assert.Equal(new[] { "emulator.yaml", "--mcp" }, server.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
+            Assert.True(server.GetProperty("timeoutSeconds").GetInt32() >= 120);
+
+            var check = Assert.Single(root.GetProperty("build").GetProperty("checks").EnumerateArray().ToList());
+            Assert.Equal("\"" + ConsoleExe + "\" emulator.yaml --check --strict", check.GetProperty("command").GetString());
+            Assert.Equal(new[] { "*.workflow", "emulator.yaml", "LOADER_MAP.xml", "MAIN_MAP.xml", "UNLOADER_MAP.xml" },
+                check.GetProperty("files").EnumerateArray().Select(f => f.GetString()).ToArray());
+
+            var rules = root.GetProperty("permissions").EnumerateArray().ToList();
+            Assert.Equal(AgentKit.UnaskedTools.Select(t => AgentKit.ServerName + "/" + t), rules.Select(r => r.GetProperty("path").GetString()));
+            Assert.All(rules, r =>
+            {
+                Assert.Equal("mcp", r.GetProperty("action").GetString());
+                Assert.Equal("allow", r.GetProperty("effect").GetString());
+            });
+        }
+
+        [Fact]
+        public void Files_outside_the_folder_are_shown_whole_and_left_to_the_user()
+        {
+            using var folder = new TempFolder();
+            var shared = Path.Combine(folder.Path, "shared");
+            var equipment = Path.Combine(folder.Path, "설비 A");
+            Directory.CreateDirectory(shared);
+            Directory.CreateDirectory(Path.Combine(equipment, "maps"));
+            var settingsPath = Path.Combine(equipment, "line.yaml");
+            File.WriteAllText(settingsPath,
+                "devices:\n" +
+                "  - name: EQ01\n    port: 5001\n    mapFile: maps/EQ01_MAP.xml\n    workflowFolder: flows/EQ01\n" +
+                "  - name: EQ02\n    port: 5002\n    mapFile: ../shared/EQ02_MAP.xml\n    ioConfigFile: maps/IOConfig.json\n    workflowFolder: flows/EQ02\n");
+            var settings = EmulatorSettings.Load(settingsPath);
+
+            Assert.Equal(new[] { "*.workflow", "line.yaml", "maps/EQ01_MAP.xml", "maps/IOConfig.json" }, AgentKit.CheckedFiles(settings, settingsPath));
+            Assert.Equal(new[] { Path.Combine(shared, "EQ02_MAP.xml") }, AgentKit.OutsideFiles(settings, settingsPath));
+
+            var text = AgentKit.Instructions(settings, settingsPath);
+            Assert.Contains("- EQ01: 포트 5001, MAP `maps/EQ01_MAP.xml`, 워크플로우 `flows/EQ01/`", text);
+            Assert.Contains("- EQ02: 포트 5002, MAP `" + Path.Combine(shared, "EQ02_MAP.xml") + "`, IOConfig `maps/IOConfig.json`, 워크플로우 `flows/EQ02/`", text);
+
+            // 설정 파일 이름에 띄어쓰기가 있으면 검사 명령에서 따옴표로 묶는다.
+            var spaced = Path.Combine(equipment, "line 2.yaml");
+            File.Copy(settingsPath, spaced);
+            Assert.Contains("\"command\": \"C:\\\\Tools\\\\NexaEmulator.Console.exe \\\"line 2.yaml\\\" --check --strict\"",
+                AgentKit.Config(EmulatorSettings.Load(spaced), spaced, @"C:\Tools\NexaEmulator.Console.exe"));
+        }
+
+        [Fact]
+        public void Many_devices_are_listed_up_to_a_limit()
+        {
+            using var folder = new TempFolder();
+            var settingsPath = Path.Combine(folder.Path, "emulator.yaml");
+            var yaml = new StringBuilder("devices:\n");
+            for (var i = 1; i <= AgentKit.ListedDevices + 3; i++)
+                yaml.Append("  - name: EQ").Append(i.ToString("00")).Append("\n    port: ").Append(5000 + i).Append("\n    mapFile: EQ_MAP.xml\n    workflowFolder: workflows/EQ").Append(i.ToString("00")).Append('\n');
+            File.WriteAllText(settingsPath, yaml.ToString());
+
+            var text = AgentKit.Instructions(EmulatorSettings.Load(settingsPath), settingsPath);
+            Assert.Contains("- EQ12: 포트 5012", text);
+            Assert.DoesNotContain("- EQ13:", text);
+            Assert.Contains("외 3대: `" + AgentKit.ToolName("emu_devices") + "`로 본다.", text);
+        }
+
+        [Fact]
+        public async Task Init_agent_writes_the_kit_once_and_warns_when_the_check_fails_now()
+        {
+            using var folder = new TempFolder();
+            var workflows = Path.Combine(folder.Path, "workflows", "EQ01_PLC");
+            Directory.CreateDirectory(workflows);
+            foreach (var file in Directory.GetFiles(TestSupport.Sample("workflows", "EQ01_PLC"), "*.workflow"))
+                File.Copy(file, Path.Combine(workflows, Path.GetFileName(file)));
+            File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder.Path, "EQ01_PLC_MAP.xml"));
+            var settingsPath = Path.Combine(folder.Path, "emulator.yaml");
+            // 포트 0은 경고다: --check --strict가 지금 실패한다.
+            File.WriteAllText(settingsPath, "devices:\n  - name: EQ01_PLC\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows/EQ01_PLC\nlogs:\n  enabled: false\n");
+            var options = HeadlessOptions.Parse(new[] { settingsPath, "--init-agent" });
+            options.ConsolePath = ConsoleExe;
+
+            var output = new StringWriter();
+            Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
+            var instructions = Path.Combine(folder.Path, AgentKit.InstructionsFileName);
+            var config = Path.Combine(folder.Path, AgentKit.ConfigFileName);
+            Assert.Contains("썼다: " + instructions, output.ToString());
+            Assert.Contains("썼다: " + config, output.ToString());
+            Assert.Contains("자동 검사가 볼 파일: *.workflow, emulator.yaml, EQ01_PLC_MAP.xml", output.ToString());
+            Assert.Contains("경고: 지금 --check --strict가 실패한다(오류 0개, 경고 1개)", output.ToString());
+            Assert.Contains("\r\n", File.ReadAllText(instructions));
+            Assert.DoesNotContain("\r\r", File.ReadAllText(config));
+            Assert.Contains(JsonSerializer.Serialize(ConsoleExe), File.ReadAllText(config));
+
+            // 두 번째에는 고친 파일을 그대로 둔다.
+            File.WriteAllText(instructions, "# 내가 고쳤다\n");
+            output = new StringWriter();
+            Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
+            Assert.Contains("이미 있어 그대로 두었다: " + instructions, output.ToString());
+            Assert.Contains("이미 있어 그대로 두었다: " + config, output.ToString());
+            Assert.Equal("# 내가 고쳤다\n", File.ReadAllText(instructions));
+        }
+
+        [Fact]
+        public async Task Init_agent_says_nothing_about_a_check_that_passes()
+        {
+            using var folder = new TempFolder();
+            var workflows = Path.Combine(folder.Path, "workflows", "EQ01_PLC");
+            Directory.CreateDirectory(workflows);
+            foreach (var file in Directory.GetFiles(TestSupport.Sample("workflows", "EQ01_PLC"), "*.workflow"))
+                File.Copy(file, Path.Combine(workflows, Path.GetFileName(file)));
+            File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder.Path, "EQ01_PLC_MAP.xml"));
+            var settingsPath = Path.Combine(folder.Path, "emulator.yaml");
+            File.WriteAllText(settingsPath, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 5099\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows/EQ01_PLC\nlogs:\n  enabled: false\n");
+            var options = HeadlessOptions.Parse(new[] { settingsPath, "--init-agent" });
+            options.ConsolePath = ConsoleExe;
+
+            var output = new StringWriter();
+            Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
+            Assert.DoesNotContain("경고", output.ToString());
+            Assert.DoesNotContain("오류", output.ToString());
+        }
+
+        private sealed class TempFolder : IDisposable
+        {
+            public TempFolder()
+            {
+                Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nexa-kit-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(Path);
+            }
+
+            public string Path { get; }
+
+            public void Dispose()
+            {
+                try
+                {
+                    Directory.Delete(Path, true);
+                }
+                catch (IOException)
+                {
+                    // 남으면 임시 폴더에 둔다.
+                }
+            }
+        }
+    }
+}
