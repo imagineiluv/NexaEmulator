@@ -326,6 +326,44 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>
+        /// 상대 경로의 고르기가 지금 폴더에서 맞는 것이 없으면 설정 파일 폴더에서 찾는다. 저장소 맨 위에서 돌린 CI가
+        /// 아무것도 시험하지 않고 통과하지 않게 한다. 두 곳 다 없으면 두 곳을 적고 경고 뒤 0이다(키트의 자동 검사).
+        /// </summary>
+        [Fact]
+        public async Task Relative_patterns_also_look_in_the_settings_folder()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\nlogs:\n  enabled: false\n");
+                var unique = "zz" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                File.WriteAllText(Path.Combine(folder, unique + "-a.expect.yaml"), "timeout: 10s\nexpectations:\n  - name: 응답은 0\n    then: LOT_START_REPLY.REPLY = 0\n    within: 500ms\n");
+                File.WriteAllText(Path.Combine(folder, unique + "-b.expect.yaml"), "timeout: 10s\nexpectations:\n  - name: 아무도 쓰지 않는 응답\n    then: LOT_START_REPLY.REPLY = 1\n    within: 200ms\n");
+                Assert.Empty(Directory.GetFiles(Environment.CurrentDirectory, unique + "*"));
+
+                var output = new StringWriter();
+                var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", unique + "-*.expect.yaml" }), TextWriter.Synchronized(output), CancellationToken.None);
+                var text = output.ToString();
+                Assert.True(code == HeadlessExitCode.ExpectationFailed, text);
+                Assert.Contains("지금 폴더에 맞는 기대 파일이 없어 설정 파일 폴더에서 찾았다: " + Path.Combine(folder, unique + "-*.expect.yaml"), text);
+                Assert.Contains("실패: 기대 파일 2개 중 1개 통과 (기대 2개 중 1개 통과)", text);
+
+                output = new StringWriter();
+                Assert.Equal(HeadlessExitCode.Ok,
+                    await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", "nothing-" + unique + "-*.expect.yaml" }), TextWriter.Synchronized(output), CancellationToken.None));
+                Assert.Contains("경고: 기대 파일이 없다(" + Path.Combine(Environment.CurrentDirectory, "nothing-" + unique + "-*.expect.yaml") + ", " +
+                                Path.Combine(folder, "nothing-" + unique + "-*.expect.yaml") + "에 맞는 파일)", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
         /// 화면의 기대 시험: 늘 빈 포트에 따로 띄우므로 설정의 포트를 누가 쓰고 있어도 돈다. 요약 한 줄, 결과 줄,
         /// 자세한 내용(통과하지 못했으면 진행 기록까지)을 만든다.
         /// </summary>
