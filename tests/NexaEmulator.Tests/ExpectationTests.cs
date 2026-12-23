@@ -245,7 +245,7 @@ namespace NexaEmulator.Tests
             {
                 File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
                 var yaml = Path.Combine(folder, "emulator.yaml");
-                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\nlogs:\n  enabled: false\n"); // 사용자의 기록 폴더에 쓰지 않는다
                 var expect = Path.Combine(folder, "smoke.expect.yaml");
                 File.WriteAllText(expect,
                     "name: 연기 시험\ntimeout: 10s\nexpectations:\n" +
@@ -296,7 +296,7 @@ namespace NexaEmulator.Tests
             {
                 File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
                 var yaml = Path.Combine(folder, "emulator.yaml");
-                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\nlogs:\n  enabled: false\n"); // 사용자의 기록 폴더에 쓰지 않는다
                 var expect = Path.Combine(folder, "never.expect.yaml");
                 File.WriteAllText(expect, "timeout: 60s\nexpectations:\n  - never: LOT_START_REPLY.REPLY = 1\n");
 
