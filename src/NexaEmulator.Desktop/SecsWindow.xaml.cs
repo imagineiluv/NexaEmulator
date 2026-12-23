@@ -33,10 +33,11 @@ namespace NexaEmulator.Desktop
         /// <param name="layout">연결 설정과 칸 너비를 기억하는 곳(메인 창이 닫힐 때 파일에 쓴다).</param>
         /// <param name="logFolder">주고받은 메시지를 적을 폴더. 비우면 에뮬레이터 기록 폴더.</param>
         /// <param name="formatFolders">로그 형식 파일(*.json)을 찾을 폴더들. 비우면 사용자 폴더와 예제 폴더.</param>
-        public SecsWindow(LayoutStore layout, string? logFolder = null, string[]? formatFolders = null)
+        /// <param name="keepDays">기록 파일을 두는 날수. 비우면 14일.</param>
+        public SecsWindow(LayoutStore layout, string? logFolder = null, string[]? formatFolders = null, int? keepDays = null)
         {
             _layout = layout ?? throw new ArgumentNullException(nameof(layout));
-            _logWriter = new SecsLogWriter(logFolder);
+            _logWriter = new SecsLogWriter(logFolder, keepDays ?? NexaEmulator.Configuration.LogSettings.DefaultKeepDays);
             InitializeComponent();
             SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
             _logWriter.Failed += text => Dispatcher.BeginInvoke(new Action(() => Notify(NoticeLevel.Warning, text)));

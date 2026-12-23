@@ -9,6 +9,19 @@ namespace NexaEmulator.Desktop
 {
     public partial class App : Application
     {
+        /// <summary><c>--secs</c>를 주면 SECS 시뮬레이터 창만, 아니면 메인 창을 띄운다.</summary>
+        private void OnStartup(object sender, StartupEventArgs e)
+        {
+            if (SecsStandalone.IsRequested(e.Args))
+            {
+                ThemeManager.LoadSaved();
+                SecsStandalone.Open(e.Args, LayoutStore.DefaultFile).Show();
+                return;
+            }
+
+            new MainWindow().Show();
+        }
+
         /// <summary>화면 처리 중 예외로 프로그램이 꺼지지 않게 알리고 계속한다(장치는 계속 돈다).</summary>
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {

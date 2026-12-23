@@ -20,6 +20,13 @@ namespace NexaEmulator.Desktop
             }
         }
 
+        /// <summary>적혀 있는 이름들.</summary>
+        public IReadOnlyList<string> Names => _values.Keys.ToArray();
+
+        /// <summary>기억하는 파일(%LOCALAPPDATA%\NexaEmulator\layout.txt).</summary>
+        public static string DefaultFile =>
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexaEmulator", "layout.txt");
+
         public static LayoutStore Parse(string? text)
         {
             var store = new LayoutStore();

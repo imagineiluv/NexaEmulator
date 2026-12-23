@@ -171,6 +171,7 @@
     <Compile Include="RenameWindow.xaml.cs">
       <DependentUpon>RenameWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="SecsStandalone.cs" />
     <Compile Include="SecsWindow.xaml.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>

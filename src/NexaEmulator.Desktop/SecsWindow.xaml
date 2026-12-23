@@ -160,6 +160,11 @@
                       <ComboBoxItem Content="하지 않음" />
                     </ComboBox>
                   </StackPanel>
+                  <StackPanel Style="{StaticResource Field}">
+                    <TextBlock Style="{StaticResource Caption}" Text="응답 지연(ms)" />
+                    <TextBox x:Name="ReplyDelayBox" Width="72" AutomationProperties.Name="응답 지연" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnReplyDelayChanged"
+                             ToolTip="자동 응답을 이만큼 늦춘다(밀리초). 상대의 T3 시간 초과를 볼 때 쓴다. 연결 중에도 바꿀 수 있다. 0이면 바로 답한다" />
+                  </StackPanel>
                   <CheckBox x:Name="S1F13Box" Content="S1F13 먼저 보내기" VerticalAlignment="Bottom" Margin="0,0,10,12"
                             ToolTip="연결되자마자 통신 시작 요청(S1F13)을 먼저 보낸다" />
                 </WrapPanel>
@@ -170,6 +175,8 @@
                       <TextBlock x:Name="StateText" Text="연결 안 함" FontSize="{StaticResource Nx.FontSmall}" FontWeight="SemiBold" />
                     </StackPanel>
                   </Border>
+                  <Button x:Name="DropButton" Style="{StaticResource Nx.GhostButton}" Content="끊기" Margin="8,0,0,0" IsEnabled="False" Click="OnDrop"
+                          ToolTip="지금 연결을 끊는다. 멈추지는 않아서 곧 다시 기다리거나 접속한다. 상대가 끊김을 어떻게 다루는지 볼 때 쓴다" />
                   <TextBlock x:Name="StateDetailText" Style="{StaticResource Nx.Muted}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                              AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
@@ -415,6 +422,10 @@
                 <DockPanel>
                   <DockPanel DockPanel.Dock="Top" Margin="14,6,8,6">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button x:Name="ResendButton" Style="{StaticResource Nx.IconButton}" Content="&#xE72C;" IsEnabled="False" Click="OnResend" AutomationProperties.Name="다시 보내기"
+                              ToolTip="고른 메시지를 그대로 다시 보낸다(받은 메시지도 이쪽에서 보낸다)" />
+                      <Button x:Name="LiveToSmdButton" Style="{StaticResource Nx.IconButton}" Content="&#xE710;" IsEnabled="False" Click="OnLiveToSmd" AutomationProperties.Name="SMD에 넣기"
+                              ToolTip="고른 메시지를 SMD의 새 정의로 넣는다" />
                       <Button x:Name="ToViewerButton" Style="{StaticResource Nx.GhostButton}" Click="OnLiveToViewer" ToolTip="이 목록을 로그 뷰어 탭으로 보낸다(찾기, SMD 만들기)">
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8A7;" />

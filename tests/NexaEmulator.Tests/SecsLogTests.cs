@@ -57,6 +57,27 @@ namespace NexaEmulator.Tests
         });
 
         [Fact]
+        public void The_log_file_writer_deletes_only_its_own_old_files() => WithFolder(folder =>
+        {
+            var entry = new LogEntry("2026-12-24 09:00:00.000", LogDirection.Sent, 1, 1, true, 1, null);
+            string Old(int daysAgo) => Path.Combine(folder, "secs-" + DateTime.Today.AddDays(-daysAgo).ToString("yyyyMMdd") + ".log");
+            var others = new[] { Path.Combine(folder, "comm-20200101.log"), Path.Combine(folder, "secs-notes.log"), Path.Combine(folder, "secs-20200101.txt") };
+            foreach (var path in others.Concat(new[] { Old(30), Old(15), Old(14), Old(1) })) File.WriteAllText(path, "x");
+
+            // 0이면 지우지 않는다.
+            using (var writer = new SecsLogWriter(folder, 0)) writer.Write(entry);
+            Assert.True(File.Exists(Old(30)));
+
+            // 14일보다 오래된 secs- 파일만 지운다.
+            using (var writer = new SecsLogWriter(folder)) writer.Write(entry);
+            Assert.False(File.Exists(Old(30)));
+            Assert.False(File.Exists(Old(15)));
+            Assert.True(File.Exists(Old(14)));
+            Assert.True(File.Exists(Old(1)));
+            Assert.All(others, path => Assert.True(File.Exists(path), path));
+        });
+
+        [Fact]
         public void The_log_file_writer_tells_once_when_it_cannot_write() => WithFolder(folder =>
         {
             // 폴더 자리에 파일이 있으면 만들 수 없다.
