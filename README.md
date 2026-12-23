@@ -186,6 +186,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 .\NexaEmulator.Console.exe --replay logs\comm-20261219.log --target 127.0.0.1:5000   # 통신 기록 재생(아래)
 .\NexaEmulator.Console.exe --bench 127.0.0.1:5000 --connections 4 --requests 2000    # 부하 시험(아래)
 .\NexaEmulator.Console.exe samples\emulator.yaml --mcp      # 에이전트가 부르는 MCP 서버(아래)
+.\NexaEmulator.Console.exe samples\emulator.yaml --init-agent   # 그 폴더에 NexaCoder 키트를 쓴다(아래)
 ```
 
 - 장치마다 받는 주소·포트와 워크플로우 수, 쓴 초기값·메모리 상태를 먼저 적고, 그 뒤로 연결·끊김, 통신 이상, 끝난 실행(간격 트리거는 빼고), 워크플로우 실패·알림, 에뮬레이터 오류를 한 줄씩 적는다(`시각 [장치] 수준: 내용`).
@@ -310,6 +311,20 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
 
 NexaCoder나 Claude Code 같은 에이전트가 사양서를 보고 워크플로우·기대 파일을 쓸 때 부르는 도구를 내놓는다. 장치 목록, MAP 찾기, 노드 목록, 검사, 기대 시험, 띄운 장치의 읽기·쓰기가 있다. 콘솔 모드의 stdio MCP 서버(한 줄에 JSON-RPC 하나, UTF-8)라 따로 설치할 런타임이 없다. 입력이 닫히면 띄운 장치를 닫고 끝난다.
 
+**NexaCoder 키트(`--init-agent`).** 설비 폴더(설정 파일이 있는 폴더)에서 한 번 부르면 NexaCoder가 읽을 두 파일을 쓴다. 이 폴더에서 NexaCoder를 열면 바로 쓸 수 있다.
+
+```powershell
+C:\NexaEmulator\NexaEmulator.Console.exe emulator.yaml --init-agent
+```
+
+- `AGENTS.md`: 폴더의 파일(장치마다 포트·MAP·워크플로우 폴더), 규칙(MAP·설정은 시킬 때만 고친다, 이름은 MAP에서 찾는다), 워크플로우를 쓰는 순서. NexaCoder는 이 파일을 요청마다 시스템 프롬프트에 넣고, 요청에 "워크플로우"·"시나리오"·"기대 시험" 같은 말이 있으면 그 순서(`## Recipe: 워크플로우`)를 요청 앞에 붙인다.
+- `nexacoder.json`: 이 exe를 MCP 서버 `plc`로(도구 이름 `plc_emu_tags` 등), 워크플로우·설정·MAP을 고친 요청이 끝나면 `--check --strict`를 돌리는 자동 검사(`build.checks`), 읽기만 하는 도구(`emu_devices`, `emu_tags`, `emu_nodes`, `emu_check`, `emu_read`, `emu_log`)는 묻지 않는 규칙. 저장소 설정의 MCP 서버라 처음 시작할 때 NexaCoder가 묻는다.
+- 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, exe 경로는 부른 exe의 전체 경로로 적는다. NexaEmulator를 옮기면 `nexacoder.json`의 exe 경로 두 곳을 고친다.
+- 이미 있는 파일은 덮어쓰지 않는다(새로 쓰려면 지우고 다시 부른다). 지금 `--check --strict`가 실패하는 폴더면 경고로 알린다. 그대로 두면 모델이 처음 고칠 때 그것도 고치라고 받는다.
+- 설정 파일 폴더 밖의 MAP·IOConfig는 자동 검사가 보지 않는다(부를 때 알린다).
+
+직접 붙일 때:
+
 ```jsonc
 // NexaCoder: nexacoder.json. 붙는지는 nexacoder mcp로 본다(도구 이름 앞에 서버 이름이 붙는다: plc_emu_tags).
 "mcpServers": {
@@ -334,7 +349,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | `emu_api` | 원격 제어 API를 그대로 부른다(통신 이상, 끊기, 받지 않기, 정지·재개, 스냅숏) |
 
 - 파일은 쓰지 않는다. 워크플로우와 기대 파일은 에이전트가 제 쓰기 도구로 쓴다(diff와 되돌리기가 남게). 작성 도구는 부를 때마다 설정과 워크플로우 폴더를 새로 읽으므로 쓰고 → `emu_check` → 고치고 → `emu_expect`를 되풀이한다.
-- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면, 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml`을 두 번째 검사로 둔다.
+- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml`을 두 번째 검사로 둔다. 다만 같은 설정 파일이 화면이나 서비스로 돌고 있으면 `--expect`는 띄우지 못해 실패한다(종료 코드 6).
 
   ```jsonc
   "build": {
@@ -706,6 +721,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 통신 이상(지연, 오류 응답, 응답 안 함, 끊기)을 MC 프레임으로 확인했다(테스트 `CommFaultTests`, 바이너리·ASCII).
 - 기대 파일의 `client` 단계와 원격 제어 `?as=client`가 MC 일괄 쓰기로 `source: client` 트리거를 거는 것을 확인했다(테스트 `ClientWriterTests`, `ExpectationTests`, `RemoteControlTests`). 기대 시험 샘플이 이것으로 LOT 시작을 끝까지 주고받는다.
 - MCP 서버(`--mcp`)를 NexaCoder의 MCP 클라이언트(`nexacoder mcp`)에 붙여 도구 12개를 읽었다. 도구 호출(띄우기, 클라이언트처럼 쓰기, 읽기, 기대 시험, 닫기)은 콘솔 exe에 JSON 줄을 보내 확인했다(테스트 `McpServerTests`). 모델이 도구를 부르는 실제 세션은 아직 돌려 보지 않았다.
+- `--init-agent`로 시나리오 예제 복사본에 키트를 쓰고, 정해 둔 답을 보내는 가짜 모델 서버로 NexaCoder를 돌렸다. NexaCoder가 키트의 MCP 서버를 띄웠고, `AGENTS.md`와 레시피가 프롬프트에 들어갔다. 모델이 `plc_emu_tags`로 이름을 찾고 틀린 포트로 워크플로우를 쓰자 자동 검사가 실패 출력을 돌려주었고, 고친 뒤에는 검사가 통과했다(테스트 `AgentKitTests`는 키트의 모양을 본다). 실제 모델로는 아직이다.
 
 **남았다:**
 

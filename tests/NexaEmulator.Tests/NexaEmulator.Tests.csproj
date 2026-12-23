@@ -79,6 +79,7 @@
     <Compile Include="ExpectationTests.cs" />
     <Compile Include="HeadlessTests.cs" />
     <Compile Include="InitValueTests.cs" />
+    <Compile Include="AgentKitTests.cs" />
     <Compile Include="McpServerTests.cs" />
     <Compile Include="MemorySnapshotTests.cs" />
     <Compile Include="TagValueListTests.cs" />
