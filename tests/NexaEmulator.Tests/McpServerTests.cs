@@ -97,8 +97,11 @@ namespace NexaEmulator.Tests
             Assert.Contains("실행: 띄우지 않았다", devices);
             Assert.Contains("장치 EQ01_PLC: 127.0.0.1:0", devices);
             Assert.Contains("(블록 5개)", devices);
-            Assert.Contains("워크플로우 폴더 " + Path.Combine(folder.Path, "workflows", "EQ01_PLC") + " (워크플로우 6개)", devices);
-            Assert.Contains("lot-start-reply.workflow: id lot-start-reply · LOT 시작 요청 응답 · 트리거 LOT_START_REQ.REQ = 1 (클라이언트 쓰기)", devices);
+            Assert.Contains("설정 " + folder.Settings + " (아래 경로는 이 폴더 기준)", devices);
+            Assert.Contains("  MAP EQ01_PLC_MAP.xml (블록 5개)", devices);
+            Assert.Contains("워크플로우 폴더 " + Path.Combine("workflows", "EQ01_PLC") + " (워크플로우 6개)", devices);
+            // 파일 이름이 id.workflow면 id만 적는다.
+            Assert.Contains("    lot-start-reply · LOT 시작 요청 응답 · 트리거 LOT_START_REQ.REQ = 1 (클라이언트 쓰기)", devices);
             Assert.DoesNotContain("\r", devices);
 
             var (tags, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "lot start req" });
@@ -112,11 +115,21 @@ namespace NexaEmulator.Tests
             Assert.True(wrong);
             Assert.Contains("있는 장치: EQ01_PLC", wrongDevice);
 
+            // 기본은 일하는 순서·워크플로우 쓰는 법·노드 한 줄씩. 기대 파일과 속성 설명은 따로 본다(작은 모델의 컨텍스트를 아낀다).
             var (guide, _) = await mcp.CallAsync("emu_nodes");
             Assert.Contains("일하는 순서", guide);
-            Assert.Contains("client:", guide);
-            Assert.Contains("plc.wait (값 기다리기) → matched, timeout", guide);
-            Assert.Contains("  - timeoutMs [정수, 필수, 기본 5000] 제한 시간(ms)", guide);
+            Assert.Contains("\"edges\"", guide);
+            Assert.Contains("plc.wait (값 기다리기) → matched, timeout: tag*, item, op, value*, timeoutMs, also, match", guide);
+            Assert.DoesNotContain("client:", guide);
+            Assert.DoesNotContain("  - timeoutMs", guide);
+            var (expectGuide, _) = await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "expect" });
+            Assert.StartsWith("기대 파일(YAML", expectGuide);
+            Assert.Contains("client:", expectGuide);
+            Assert.DoesNotContain("plc.wait", expectGuide);
+            var (all, _) = await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "all" });
+            Assert.Contains("client:", all);
+            Assert.Contains("  - timeoutMs [정수, 필수, 기본 5000] 제한 시간(ms)", all);
+            Assert.True((await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "nope" })).IsError);
             var (wait, _) = await mcp.CallAsync("emu_nodes", new JsonObject { ["type"] = "plc.wait" });
             Assert.StartsWith("plc.wait (값 기다리기)", wait);
             Assert.DoesNotContain("plc.write", wait);
@@ -131,6 +144,24 @@ namespace NexaEmulator.Tests
 
             // 작성 도구는 장치를 띄우지 않는다.
             Assert.Contains("실행: 띄우지 않았다", (await mcp.CallAsync("emu_devices")).Text);
+        }
+
+        /// <summary>워크플로우가 많으면(시나리오 샘플은 51개) 장치마다 id만 보이고, device를 주면 그 장치만 자세히 보인다.</summary>
+        [Fact]
+        public async Task Devices_show_only_ids_when_there_are_many_workflows()
+        {
+            await using var mcp = new Harness(TestSupport.Sample("scenario", "emulator.yaml"));
+            var (brief, _) = await mcp.CallAsync("emu_devices");
+            Assert.Contains("  워크플로우 폴더 " + Path.Combine("workflows", "LOADER") + " (워크플로우 19개): carrier-load, carrier-unload, carrier-validation,", brief);
+            Assert.Contains("워크플로우가 많아 id만 보였다. 파일·이름·트리거는 device를 주고 본다(예: device: LOADER).", brief);
+            Assert.DoesNotContain(" · 트리거 ", brief);
+            Assert.True(brief.Length < 2000, "id만 보이면 짧다: " + brief.Length);
+
+            var (main, _) = await mcp.CallAsync("emu_devices", new JsonObject { ["device"] = "main" });
+            Assert.DoesNotContain("장치 LOADER", main);
+            Assert.Contains("장치 MAIN: 127.0.0.1:5002", main);
+            Assert.Contains("    heartbeat (heartbeat-reply.workflow) · 응답: 연결 확인", main);
+            Assert.True((await mcp.CallAsync("emu_devices", new JsonObject { ["device"] = "NOPE" })).IsError);
         }
 
         /// <summary>에이전트가 쓴 파일을 부를 때마다 새로 읽는다(쓰고 → 검사 → 고치고 → 검사).</summary>
@@ -150,7 +181,9 @@ namespace NexaEmulator.Tests
             Assert.Contains("agent.workflow", bad);
             Assert.Contains("나가는 포트 'yes'가 없다(있는 포트: true, false)", bad);
             Assert.EndsWith("종료 코드 2: 설정·워크플로우·기대 파일 오류", bad);
-            Assert.Contains("agent.workflow: id agent", (await mcp.CallAsync("emu_devices")).Text);
+            var listed = (await mcp.CallAsync("emu_devices")).Text;
+            Assert.Contains("    agent · ", listed);
+            Assert.Contains("(오류 1개", listed);
 
             File.WriteAllText(file, File.ReadAllText(file).Replace("check.yes", "check.true"));
             var (fixedText, _) = await mcp.CallAsync("emu_check");
@@ -168,6 +201,10 @@ namespace NexaEmulator.Tests
             Assert.StartsWith("종료 코드 0: 정상 · 기대 파일 " + folder.Expect, passed);
             Assert.Contains("클라이언트 단계", passed);
             Assert.Contains("개 통과, 0개 실패(모두 정해졌다", passed);
+            // 모두 통과하면 결과만 돌려준다.
+            Assert.Contains("모두 통과해 진행 기록은 뺐다(보려면 verbose: true).", passed);
+            Assert.DoesNotContain("클라이언트 쓰기:", passed);
+            Assert.DoesNotMatch(new Regex(@"^\d\d:\d\d", RegexOptions.Multiline), passed);
 
             // 실패한 기대는 도구 오류가 아니라 결과다. 상대 경로는 설정 파일 폴더에서도 찾는다.
             File.WriteAllText(Path.Combine(folder.Path, "wrong.expect.yaml"),
@@ -214,6 +251,7 @@ namespace NexaEmulator.Tests
             Assert.Contains("받는 중 127.0.0.1:", started);
             Assert.Contains("띄웠다.", started);
             Assert.Contains("멈추라고 할 때까지 돈다.", started);
+            Assert.DoesNotContain(" 노드 시작 ", started); // 노드마다의 줄은 emu_log로 본다
             Assert.Contains("이미", (await mcp.CallAsync("emu_start")).Text);
             Assert.Contains("실행: 이 서버가 띄웠다", (await mcp.CallAsync("emu_devices")).Text);
 
@@ -318,7 +356,7 @@ namespace NexaEmulator.Tests
             Assert.False(expectFailed, expect);
             Assert.StartsWith("같은 설정 파일이 화면이나 서비스에서 돌고 있어 빈 포트에 따로 띄워 시험했다", expect);
             Assert.Contains("종료 코드 0: 정상", expect);
-            Assert.Contains("빈 포트로 따로 띄운다", expect);
+            Assert.Contains("모두 통과해 진행 기록은 뺐다", expect); // 빈 포트로 띄운 줄은 진행 기록이라 통과하면 빠진다
 
             var (started, startFailed) = await mcp.CallAsync("emu_start", new JsonObject { ["freePorts"] = true });
             Assert.False(startFailed, started);
