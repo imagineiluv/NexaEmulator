@@ -37,6 +37,7 @@ namespace NexaEmulator.Runtime
         private long _appliedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         private readonly Random _random = new Random();
         private Timer? _disconnectTimer;
+        private int _timerGeneration;
         private int _disposed;
 
         public McRelay(IPAddress address, int port, Func<IPEndPoint> target)
@@ -99,12 +100,15 @@ namespace NexaEmulator.Runtime
                 Interlocked.Exchange(ref _delayNoticed, 0);
                 _disconnectTimer?.Dispose();
                 _disconnectTimer = null;
+                var generation = ++_timerGeneration;
                 var seconds = plan.Faults.DisconnectEverySeconds;
                 if (seconds > 0)
                 {
                     var period = TimeSpan.FromSeconds(seconds);
                     _disconnectTimer = new Timer(_ =>
                     {
+                        // 타이머를 버려도 이미 줄 선 콜백은 돈다. 고장을 바꾼 뒤 늦게 돈 옛 콜백이 새 연결을 끊지 않게 한다.
+                        if (Volatile.Read(ref _timerGeneration) != generation) return;
                         if (plan.Faults.InWindow(SinceApplied)) CloseAll(seconds + "초마다 끊기: 연결을 끊었다.");
                     }, null, period, period);
                 }
