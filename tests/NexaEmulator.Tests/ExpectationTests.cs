@@ -357,7 +357,7 @@ namespace NexaEmulator.Tests
                 Assert.Contains("실패: 기대 파일 3개 중 2개 통과 (기대 4개 중 3개 통과)", text);
                 Assert.Contains("  a.expect.yaml: 기대 2개 중 2개 통과", text);
                 Assert.Contains("실패:   c.expect.yaml: 기대 1개 중 0개 통과, 1개 실패", text);
-                Assert.Equal(1, Regex.Matches(text, "끝\\.").Count);
+                Assert.Single(Regex.Matches(text, "끝\\.").Cast<Match>());
                 Assert.EndsWith("끝." + Environment.NewLine, text);
 
                 var junit = XDocument.Load(junitPath).Root!;
