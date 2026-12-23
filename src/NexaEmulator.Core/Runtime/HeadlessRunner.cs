@@ -110,7 +110,7 @@ namespace NexaEmulator.Runtime
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
             "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다. F에 * ?를 쓰면(예: \"*.expect.yaml\")\n" +
-            "                맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다). 맞는 파일이 없으면 경고만 하고 0으로 끝난다.\n" +
+            "                맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다). 지금 폴더에 없으면 설정 폴더에서 찾고, 없으면 경고 뒤 0.\n" +
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
             "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML(기대 파일이 여럿이면 모두 한 파일에). 쓰지 못하면 종료 코드 9.\n" +
             "  --free-ports  기대 시험을 설정의 포트 대신 빈 포트에 따로 띄워 한다. 같은 설정이 화면·서비스에서 돌거나 포트를\n" +
@@ -528,10 +528,36 @@ namespace NexaEmulator.Runtime
                     return HeadlessExitCode.Settings;
                 }
 
+                // 다른 폴더에서 불렀으면 설정 파일 폴더에서도 찾는다(MCP emu_expect와 같다). 지금 폴더에 맞는 파일이 없다고
+                // 시험 없이 통과로 끝나면, 저장소 맨 위에서 돌린 CI가 아무것도 보지 않고 통과한다.
+                var nearSettings = Path.Combine(Path.GetDirectoryName(path)!, options.ExpectPath);
+                if (expectPaths.Count == 0 && ExpectationFile.IsPattern(options.ExpectPath) && !Path.IsPathRooted(options.ExpectPath) &&
+                    !string.Equals(ExpectationFile.FullPath(nearSettings), ExpectationFile.FullPath(options.ExpectPath), StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var found = ExpectationFile.Resolve(nearSettings);
+                        if (found.Count > 0)
+                        {
+                            console.Write(null, null, "지금 폴더에 맞는 기대 파일이 없어 설정 파일 폴더에서 찾았다: " + ExpectationFile.FullPath(nearSettings));
+                            expectPaths = found;
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException)
+                    {
+                        // 설정 파일 폴더에는 그 하위 폴더가 없다. 지금 폴더 기준으로 아래에서 알린다.
+                    }
+                }
+
                 if (expectPaths.Count == 0)
                 {
                     // 키트의 자동 검사는 기대 파일이 생기기 전부터 *.expect.yaml을 돌린다: 없으면 통과로 끝낸다.
-                    console.Write(null, "경고", "기대 파일이 없다(" + ExpectationFile.FullPath(options.ExpectPath) + "에 맞는 파일): 시험할 것이 없어 띄우지 않고 끝낸다.");
+                    var searched = ExpectationFile.FullPath(options.ExpectPath) +
+                                   (ExpectationFile.IsPattern(options.ExpectPath) && !Path.IsPathRooted(options.ExpectPath) &&
+                                    !string.Equals(ExpectationFile.FullPath(nearSettings), ExpectationFile.FullPath(options.ExpectPath), StringComparison.OrdinalIgnoreCase)
+                                       ? ", " + ExpectationFile.FullPath(nearSettings)
+                                       : string.Empty);
+                    console.Write(null, "경고", "기대 파일이 없다(" + searched + "에 맞는 파일): 시험할 것이 없어 띄우지 않고 끝낸다.");
                     return HeadlessExitCode.Ok;
                 }
 
