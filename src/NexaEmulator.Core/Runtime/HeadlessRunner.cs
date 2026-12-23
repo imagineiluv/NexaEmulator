@@ -81,7 +81,7 @@ namespace NexaEmulator.Runtime
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
-            "        NexaEmulator.Console.exe <설정 파일.yaml> --init-agent\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --init-agent [--update]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --install-service [--service-name 이름] [--remote 포트] [--verbose]\n" +
             "        NexaEmulator.Console.exe --uninstall-service [--service-name 이름]\n" +
             "        NexaEmulator.Console.exe --version\n" +
@@ -104,6 +104,7 @@ namespace NexaEmulator.Runtime
             "                띄운 장치의 태그 읽기·쓰기·워크플로우 실행을 도구로 부른다. 파일은 쓰지 않는다. 입력이 닫히면 끝난다.\n" +
             "  --init-agent  설정 파일 폴더에 NexaCoder용 AGENTS.md(폴더 설명·규칙·워크플로우 레시피)와 nexacoder.json(이 MCP 서버,\n" +
             "                고친 뒤 저절로 도는 --check --strict와 기대 시험, 묻지 않을 읽기 도구)을 쓴다. 있는 파일은 덮어쓰지 않는다.\n" +
+            "  --update      --init-agent와 같이: 이미 있는 키트 파일을 이 버전의 내용으로 바꾼다. 다른 파일은 옛 것을 이름.날짜-시각.bak으로 남긴다.\n" +
             "\n" +
             "  클라이언트로 붙는 일(설정 파일 없이):\n" +
             "  --replay F    통신 기록 F의 클라이언트 쓰기(구분 \"쓰기\")를 --target에 MC 3E 일괄 쓰기로 다시 보낸다. 기록의 시각 간격대로.\n" +
@@ -218,6 +219,9 @@ namespace NexaEmulator.Runtime
 
         /// <summary>설정 파일 폴더에 에이전트 키트(AGENTS.md, nexacoder.json)를 쓴다(<c>--init-agent</c>).</summary>
         public bool InitAgent { get; set; }
+
+        /// <summary><c>--init-agent --update</c>: 이미 쓴 키트 파일을 새 내용으로 바꾼다(옛 파일은 .bak으로 남긴다).</summary>
+        public bool UpdateKit { get; set; }
 
         /// <summary>키트의 nexacoder.json에 적을 콘솔 exe(콘솔이 제 경로를 넣는다). 비우면 이 프로그램 폴더의 NexaEmulator.Console.exe.</summary>
         public string? ConsolePath { get; set; }
@@ -386,6 +390,9 @@ namespace NexaEmulator.Runtime
                     case "--init-agent":
                         options.InitAgent = true;
                         break;
+                    case "--update":
+                        options.UpdateKit = true;
+                        break;
                     case "--free-ports":
                         options.FreePorts = true;
                         break;
@@ -401,6 +408,7 @@ namespace NexaEmulator.Runtime
                 }
             }
 
+            if (given.Contains("--update") && !options.InitAgent) throw new ArgumentException("--update는 --init-agent와 같이 쓴다(이미 쓴 키트를 새 내용으로 바꾼다).");
             foreach (var option in new[] { "--target", "--device", "--speed", "--from", "--to" })
                 if (given.Contains(option) && options.ReplayPath is null) throw new ArgumentException(option + "는 --replay와 같이 쓴다.");
             foreach (var option in new[] { "--address", "--count", "--write", "--connections", "--requests", "--interval" })
@@ -435,7 +443,7 @@ namespace NexaEmulator.Runtime
 
             if (options.InitAgent)
             {
-                var other = given.FirstOrDefault(o => o != "--init-agent");
+                var other = given.FirstOrDefault(o => o != "--init-agent" && o != "--update");
                 if (other != null) throw new ArgumentException(other + "는 --init-agent와 같이 쓰지 않는다.");
                 if (options.SettingsPath.Length == 0) throw new ArgumentException("--init-agent는 설정 파일과 같이 쓴다(키트를 그 폴더에 쓴다).");
                 return options;
@@ -487,7 +495,7 @@ namespace NexaEmulator.Runtime
 
             if (options.CheckOnly) return Check(settings, path, options.Strict, console);
             if (options.InitAgent)
-                return InitAgent(settings, path, options.ConsolePath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NexaEmulator.Console.exe"), console);
+                return InitAgent(settings, path, options.ConsolePath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "NexaEmulator.Console.exe"), options.UpdateKit, console);
 
             // 기대 파일은 띄우기 전에 모두 읽는다(틀린 파일로 장치를 띄웠다 닫지 않게).
             List<ExpectationFile>? expectations = null;
@@ -780,12 +788,12 @@ namespace NexaEmulator.Runtime
             return errors == 0 && !(strict && warnings > 0) ? HeadlessExitCode.Ok : HeadlessExitCode.Settings;
         }
 
-        private static int InitAgent(EmulatorSettings settings, string path, string consolePath, Lines console)
+        private static int InitAgent(EmulatorSettings settings, string path, string consolePath, bool update, Lines console)
         {
-            IReadOnlyList<(string Path, bool Written)> files;
+            IReadOnlyList<KitFile> files;
             try
             {
-                files = AgentKit.Write(settings, path, Path.GetFullPath(consolePath));
+                files = AgentKit.Write(settings, path, Path.GetFullPath(consolePath), update);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -793,8 +801,16 @@ namespace NexaEmulator.Runtime
                 return HeadlessExitCode.Settings;
             }
 
-            foreach (var (file, written) in files)
-                console.Write(null, null, written ? "썼다: " + file : "이미 있어 그대로 두었다: " + file + " (새로 쓰려면 지우고 다시 부른다)");
+            foreach (var file in files)
+            {
+                console.Write(null, null, file.Status switch
+                {
+                    KitFileStatus.Written => "썼다: " + file.Path,
+                    KitFileStatus.Updated => "새 내용으로 바꿨다: " + file.Path + " (옛 파일은 " + Path.GetFileName(file.BackupPath!) + ". 고쳐 썼던 것이 있으면 거기서 옮긴다)",
+                    KitFileStatus.Unchanged => "이미 새 내용과 같다: " + file.Path,
+                    _ => "이미 있어 그대로 두었다: " + file.Path + " (새 내용으로 바꾸려면 --init-agent --update. 옛 파일은 .bak으로 남긴다)",
+                });
+            }
             console.Write(null, null, "자동 검사가 볼 파일: " + string.Join(", ", AgentKit.CheckedFiles(settings, path)));
             var expects = AgentKit.ExpectFiles(path);
             console.Write(null, null, "기대 시험도 자동 검사로 돈다(폴더의 " + AgentKit.ExpectPattern + " 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): " +

@@ -320,12 +320,13 @@ NexaCoder나 Claude Code 같은 에이전트가 사양서를 보고 워크플로
 
 ```powershell
 C:\NexaEmulator\NexaEmulator.Console.exe emulator.yaml --init-agent
+C:\NexaEmulator\NexaEmulator.Console.exe emulator.yaml --init-agent --update   # 새 버전의 키트로 바꾼다(옛 파일은 .bak)
 ```
 
 - `AGENTS.md`: 폴더의 파일(장치마다 포트·MAP·워크플로우 폴더), 규칙(MAP·설정은 시킬 때만 고친다, 이름은 MAP에서 찾는다), 워크플로우를 쓰는 순서. NexaCoder는 이 파일을 요청마다 시스템 프롬프트에 넣고, 요청에 "워크플로우"·"시나리오"·"기대 시험" 같은 말이 있으면 그 순서(`## Recipe: 워크플로우`)를 요청 앞에 붙인다.
 - `nexacoder.json`: 이 exe를 MCP 서버 `plc`로(도구 이름 `plc_emu_tags` 등), 워크플로우·설정·MAP을 고친 요청이 끝나면 `--check --strict`를 돌리는 자동 검사(`build.checks`. 폴더 바로 안의 기대 파일을 모두 돌리는 `--expect *.expect.yaml --free-ports` 검사도 둔다. 나중에 만든 기대 파일도 들어가고, 기대 파일이 없으면 띄우지 않고 통과한다. 제한 시간은 지금 기대 파일마다 timeout + 15초에 60초를 더한 것, 적어도 300초), 읽기만 하는 도구(`emu_devices`, `emu_tags`, `emu_nodes`, `emu_check`, `emu_read`, `emu_log`)는 묻지 않는 규칙. 저장소 설정의 MCP 서버라 처음 시작할 때 NexaCoder가 묻는다.
 - 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, exe 경로는 부른 exe의 전체 경로로 적는다. NexaEmulator를 옮기면 `nexacoder.json`의 exe 경로(MCP 서버와 검사마다)를 모두 고친다. 기대 파일이 늘어 모두 돌리는 데 제한 시간이 모자라면 expect 검사의 `timeoutSeconds`를 늘린다.
-- 이미 있는 파일은 덮어쓰지 않는다(새로 쓰려면 지우고 다시 부른다). 지금 `--check --strict`가 실패하는 폴더면 경고로 알린다. 그대로 두면 모델이 처음 고칠 때 그것도 고치라고 받는다.
+- 이미 있는 파일은 덮어쓰지 않는다. NexaEmulator를 새 버전으로 바꾼 뒤 키트도 새 내용(규칙, 검사)으로 바꾸려면 `--init-agent --update`로 부른다. 내용이 다른 파일만 옛 것을 `AGENTS.md.20261223-101500.bak`처럼 남기고 새로 쓴다(같은 파일은 건드리지 않는다). 고쳐 썼던 내용은 .bak에서 옮긴다. 지금 `--check --strict`가 실패하는 폴더면 경고로 알린다. 그대로 두면 모델이 처음 고칠 때 그것도 고치라고 받는다.
 - 설정 파일 폴더 밖의 MAP·IOConfig는 자동 검사가 보지 않는다(부를 때 알린다).
 
 직접 붙일 때:
