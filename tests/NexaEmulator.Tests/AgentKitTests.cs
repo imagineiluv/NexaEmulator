@@ -198,7 +198,54 @@ namespace NexaEmulator.Tests
             Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
             Assert.Contains("이미 있어 그대로 두었다: " + instructions, output.ToString());
             Assert.Contains("이미 있어 그대로 두었다: " + config, output.ToString());
+            Assert.Contains("(새 내용으로 바꾸려면 --init-agent --update. 옛 파일은 .bak으로 남긴다)", output.ToString());
             Assert.Equal("# 내가 고쳤다\n", File.ReadAllText(instructions));
+        }
+
+        /// <summary>--update는 새 내용과 다른 키트 파일만 옛 것을 .bak으로 남기고 새로 쓴다. 같은 파일(줄 끝만 다른 것도)은 건드리지 않는다.</summary>
+        [Fact]
+        public async Task Init_agent_update_rewrites_only_files_that_differ_and_keeps_a_backup()
+        {
+            using var folder = new TempFolder();
+            File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder.Path, "EQ01_PLC_MAP.xml"));
+            var settingsPath = Path.Combine(folder.Path, "emulator.yaml");
+            File.WriteAllText(settingsPath, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 5099\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows/EQ01_PLC\nlogs:\n  enabled: false\n");
+            var instructions = Path.Combine(folder.Path, AgentKit.InstructionsFileName);
+            var config = Path.Combine(folder.Path, AgentKit.ConfigFileName);
+            var settings = EmulatorSettings.Load(settingsPath);
+
+            // 옛 버전이 쓴 키트: AGENTS.md는 사용자가 고쳤고, nexacoder.json은 같은 내용을 LF로 저장했다.
+            File.WriteAllText(instructions, "# 옛 키트\n내가 더한 줄\n");
+            File.WriteAllText(config, AgentKit.Config(settings, settingsPath, ConsoleExe));
+            var options = HeadlessOptions.Parse(new[] { settingsPath, "--init-agent", "--update" });
+            Assert.True(options.UpdateKit);
+            options.ConsolePath = ConsoleExe;
+
+            var output = new StringWriter();
+            Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
+            var backup = Assert.Single(Directory.GetFiles(folder.Path, AgentKit.InstructionsFileName + ".*.bak"));
+            Assert.Matches(@"^AGENTS\.md\.\d{8}-\d{6}\.bak$", Path.GetFileName(backup));
+            Assert.Equal("# 옛 키트\n내가 더한 줄\n", File.ReadAllText(backup));
+            Assert.Equal(AgentKit.Instructions(settings, settingsPath).Replace("\n", "\r\n"), File.ReadAllText(instructions));
+            Assert.Contains("새 내용으로 바꿨다: " + instructions + " (옛 파일은 " + Path.GetFileName(backup) + ". 고쳐 썼던 것이 있으면 거기서 옮긴다)", output.ToString());
+            Assert.Contains("이미 새 내용과 같다: " + config, output.ToString());
+            Assert.Empty(Directory.GetFiles(folder.Path, AgentKit.ConfigFileName + ".*.bak"));
+
+            // 한 번 더 부르면 둘 다 같다. 같은 초에 다시 바뀌어도 .bak을 덮어쓰지 않는다.
+            output = new StringWriter();
+            Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
+            Assert.Contains("이미 새 내용과 같다: " + instructions, output.ToString());
+            File.WriteAllText(instructions, "# 또 고쳤다\n");
+            Assert.Equal(KitFileStatus.Updated, AgentKit.Write(settings, settingsPath, ConsoleExe, update: true)[0].Status);
+            File.WriteAllText(instructions, "# 또또 고쳤다\n");
+            Assert.Equal(KitFileStatus.Updated, AgentKit.Write(settings, settingsPath, ConsoleExe, update: true)[0].Status);
+            var backups = Directory.GetFiles(folder.Path, AgentKit.InstructionsFileName + ".*.bak").Select(File.ReadAllText).ToList();
+            Assert.Contains("# 옛 키트\n내가 더한 줄\n", backups);
+            Assert.Contains("# 또 고쳤다\n", backups);
+            Assert.Contains("# 또또 고쳤다\n", backups);
+
+            Assert.Contains("--update는 --init-agent와 같이 쓴다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { settingsPath, "--update" })).Message);
+            Assert.Contains("--expect는 --init-agent와 같이 쓰지 않는다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { settingsPath, "--init-agent", "--update", "--expect", "a.expect.yaml" })).Message);
         }
 
         [Fact]

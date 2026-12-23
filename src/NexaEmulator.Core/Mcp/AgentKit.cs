@@ -14,7 +14,7 @@ namespace NexaEmulator.Mcp
     /// 설비 폴더(설정 파일이 있는 폴더)에 NexaCoder가 읽을 에이전트 키트를 쓴다(<c>--init-agent</c>).
     /// <c>AGENTS.md</c>는 폴더의 파일, 규칙, 워크플로우를 쓰는 순서(레시피)를 모델에게 알리고,
     /// <c>nexacoder.json</c>은 에뮬레이터 MCP 서버, 고친 뒤 저절로 도는 검사(<c>build.checks</c>), 묻지 않을 읽기 도구를 정한다.
-    /// 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, 있는 파일은 덮어쓰지 않는다.
+    /// 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, 있는 파일은 덮어쓰지 않는다(<c>--update</c>면 옛 파일을 .bak으로 남기고 새로 쓴다).
     /// </summary>
     public static class AgentKit
     {
@@ -220,10 +220,11 @@ namespace NexaEmulator.Mcp
         }
 
         /// <summary>
-        /// 두 파일을 설정 파일 폴더에 쓴다. 이미 있는 파일은 그대로 둔다. 파일마다 (전체 경로, 썼는지)를 돌려준다.
+        /// 두 파일을 설정 파일 폴더에 쓴다. 이미 있는 파일은 그대로 둔다. <paramref name="update"/>면 내용이 다른 파일은
+        /// 옛 파일을 <c>이름.날짜-시각.bak</c>으로 옮겨 두고 새로 쓴다(같으면 건드리지 않는다).
         /// 쓰지 못하면 <see cref="IOException"/>이나 <see cref="UnauthorizedAccessException"/>.
         /// </summary>
-        public static IReadOnlyList<(string Path, bool Written)> Write(EmulatorSettings settings, string settingsPath, string consolePath)
+        public static IReadOnlyList<KitFile> Write(EmulatorSettings settings, string settingsPath, string consolePath, bool update = false)
         {
             var folder = FolderOf(settingsPath);
             var files = new[]
@@ -231,33 +232,54 @@ namespace NexaEmulator.Mcp
                 (Path.Combine(folder, InstructionsFileName), Instructions(settings, settingsPath)),
                 (Path.Combine(folder, ConfigFileName), Config(settings, settingsPath, consolePath)),
             };
-            var result = new List<(string, bool)>();
+            var result = new List<KitFile>();
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
             foreach (var (path, text) in files)
             {
+                var bytes = new UTF8Encoding(false).GetBytes(text.Replace("\n", "\r\n"));
                 if (File.Exists(path))
                 {
-                    result.Add((path, false));
+                    if (!update)
+                    {
+                        result.Add(new KitFile(path, KitFileStatus.Kept));
+                        continue;
+                    }
+
+                    // 줄 끝과 BOM은 보지 않는다(편집기가 바꿨을 수 있다).
+                    if (Normalize(File.ReadAllText(path)) == Normalize(text))
+                    {
+                        result.Add(new KitFile(path, KitFileStatus.Unchanged));
+                        continue;
+                    }
+
+                    var backup = path + "." + stamp + ".bak";
+                    for (var n = 2; File.Exists(backup); n++) backup = path + "." + stamp + "-" + n + ".bak";
+                    File.Copy(path, backup);
+                    File.WriteAllBytes(path, bytes);
+                    result.Add(new KitFile(path, KitFileStatus.Updated, backup));
                     continue;
                 }
 
                 try
                 {
                     using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    var bytes = new UTF8Encoding(false).GetBytes(text.Replace("\n", "\r\n"));
                     stream.Write(bytes, 0, bytes.Length);
                 }
                 catch (IOException) when (File.Exists(path))
                 {
                     // 그 사이에 누가 만들었다: 덮어쓰지 않는다.
-                    result.Add((path, false));
+                    result.Add(new KitFile(path, KitFileStatus.Kept));
                     continue;
                 }
 
-                result.Add((path, true));
+                result.Add(new KitFile(path, KitFileStatus.Written));
             }
 
             return result;
         }
+
+        private static string Normalize(string text) => text.TrimStart('\uFEFF').Replace("\r\n", "\n");
+
 
         private static string FolderOf(string settingsPath) =>
             Path.GetDirectoryName(Path.GetFullPath(settingsPath)) ?? Environment.CurrentDirectory;
@@ -280,5 +302,38 @@ namespace NexaEmulator.Mcp
         private static readonly JsonSerializerOptions JsonText = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         private static string J(string text) => JsonSerializer.Serialize(text, JsonText);
+    }
+
+    /// <summary>키트 파일을 어떻게 했는지.</summary>
+    public enum KitFileStatus
+    {
+        /// <summary>없어서 새로 썼다.</summary>
+        Written,
+
+        /// <summary>이미 있어 그대로 두었다(<c>--update</c> 없이).</summary>
+        Kept,
+
+        /// <summary>새로 쓸 내용과 같아 그대로 두었다.</summary>
+        Unchanged,
+
+        /// <summary>옛 파일을 .bak으로 옮겨 두고 새로 썼다.</summary>
+        Updated,
+    }
+
+    /// <summary>키트 파일 하나: 전체 경로, 한 일, 옛 파일을 옮겨 둔 곳(<see cref="KitFileStatus.Updated"/>일 때).</summary>
+    public sealed class KitFile
+    {
+        public KitFile(string path, KitFileStatus status, string? backupPath = null)
+        {
+            Path = path;
+            Status = status;
+            BackupPath = backupPath;
+        }
+
+        public string Path { get; }
+
+        public KitFileStatus Status { get; }
+
+        public string? BackupPath { get; }
     }
 }
