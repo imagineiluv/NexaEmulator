@@ -122,6 +122,9 @@
     <Compile Include="MainWindow.Editor.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Expect.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Inspector.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>

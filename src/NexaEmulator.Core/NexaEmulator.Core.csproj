@@ -102,6 +102,7 @@
     <Compile Include="Testing\CommLogReplay.cs" />
     <Compile Include="Testing\ExpectationFile.cs" />
     <Compile Include="Testing\ExpectationReportWriter.cs" />
+    <Compile Include="Testing\WindowExpectations.cs" />
     <Compile Include="Testing\ExpectationRunner.cs" />
     <Compile Include="Testing\McBench.cs" />
     <Compile Include="Workflows\ArgumentList.cs" />

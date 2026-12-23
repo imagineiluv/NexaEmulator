@@ -46,6 +46,22 @@ namespace NexaEmulator.Runtime
 
         /// <summary>기대는 모두 통과했지만 결과 파일(<c>--report</c>)을 쓰지 못했다.</summary>
         public const int ReportFailed = 9;
+
+        /// <summary>종료 코드와 그 뜻(예: "종료 코드 4: 실패한 기대가 있다").</summary>
+        public static string Describe(int code) => "종료 코드 " + code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ": " + code switch
+        {
+            Ok => "정상",
+            Usage => "인자 오류",
+            Settings => "설정·워크플로우·기대 파일 오류",
+            Device => "띄우지 못한 장치가 있다",
+            ExpectationFailed => "실패한 기대가 있다",
+            ClientFailed => "거절되거나 응답을 못 받은 요청이 있다",
+            AlreadyRunning => "같은 설정 파일로 이미 돌고 있다",
+            Service => "서비스 설치·제거가 실패했다",
+            Stopped => "끝까지 보기 전에 멈췄다",
+            ReportFailed => "결과 파일을 쓰지 못했다",
+            _ => "끝나지 못했다",
+        };
     }
 
     /// <summary>클라이언트로 붙을 곳(호스트:포트).</summary>

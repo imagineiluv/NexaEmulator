@@ -326,6 +326,56 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>
+        /// 화면의 기대 시험: 늘 빈 포트에 따로 띄우므로 설정의 포트를 누가 쓰고 있어도 돈다. 요약 한 줄, 결과 줄,
+        /// 자세한 내용(통과하지 못했으면 진행 기록까지)을 만든다.
+        /// </summary>
+        [Fact]
+        public async Task Window_runs_expectations_on_free_ports_and_summarises_them()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            taken.Start();
+            try
+            {
+                var port = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port;
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: " + port + "\n    mapFile: EQ01_PLC_MAP.xml\n");
+                var a = Path.Combine(folder, "a.expect.yaml");
+                File.WriteAllText(a, "name: 첫째\ntimeout: 10s\nclient:\n  - write: LOT_START_REQ.QTY = 7\n  - wait: LOT_START_REQ.QTY = 7\nexpectations:\n  - name: 응답은 0\n    then: LOT_START_REPLY.REPLY = 0\n");
+                File.WriteAllText(Path.Combine(folder, "c.expect.yaml"), "timeout: 10s\nexpectations:\n  - name: 아무도 쓰지 않는 응답\n    then: LOT_START_REPLY.REPLY = 1\n    within: 200ms\n");
+                Assert.Equal(new[] { a, Path.Combine(folder, "c.expect.yaml") }, WindowExpectations.FilesNear(yaml));
+                Assert.Equal(Path.Combine(folder, "*.expect.yaml"), WindowExpectations.AllNear(yaml));
+
+                var one = await WindowExpectations.RunAsync(yaml, a);
+                Assert.True(one.Passed, one.Output);
+                Assert.Contains("빈 포트로 따로 띄운다", one.Output);
+                Assert.StartsWith("기대 2개 중 2개 통과, 0개 실패(모두 정해졌다", one.Summary);
+                Assert.Contains("[EQ01_PLC] 통과: 응답은 0 (1/1)", one.Detail);
+                Assert.DoesNotContain("진행 기록:", one.Detail);
+                Assert.DoesNotContain("클라이언트 쓰기:", one.Detail);
+                Assert.False(Directory.Exists(Path.Combine(folder, "logs")), "빈 포트로 띄우면 기록 파일을 남기지 않는다");
+
+                var all = await WindowExpectations.RunAsync(yaml, WindowExpectations.AllNear(yaml));
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, all.Code);
+                Assert.Equal("기대 파일 2개 중 1개 통과 (기대 3개 중 2개 통과)", all.Summary);
+                Assert.Contains("종료 코드 4: 실패한 기대가 있다\n진행 기록:\n", all.Detail);
+                Assert.Contains("── 기대 파일 2/2: c.expect.yaml", all.Detail);
+
+                var missing = await WindowExpectations.RunAsync(yaml, Path.Combine(folder, "nope.expect.yaml"));
+                Assert.Equal(HeadlessExitCode.Settings, missing.Code);
+                Assert.Contains("nope.expect.yaml", missing.Summary);
+                Assert.Contains("종료 코드 2: 설정·워크플로우·기대 파일 오류", missing.Detail);
+            }
+            finally
+            {
+                taken.Stop();
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
         /// --expect에 * ?를 쓰면 그 폴더 바로 안의 맞는 파일을 이름 순으로 하나씩 돌린다. 파일마다 새로 띄워 앞 파일이 쓴 값이 남지 않고,
         /// 결과 파일에는 모두 들어간다. 맞는 파일이 없으면 띄우지 않고 경고만 하고 0으로 끝난다.
         /// </summary>

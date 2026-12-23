@@ -437,6 +437,7 @@ namespace NexaEmulator.Desktop
             EmulatorLog.Logged -= OnEmulatorLog;
             try
             {
+                await StopExpectationsAsync();
                 await StopAsync();
             }
             catch (Exception ex)
