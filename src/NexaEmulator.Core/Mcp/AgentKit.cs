@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using NexaEmulator.Configuration;
+using NexaEmulator.Testing;
 
 namespace NexaEmulator.Mcp
 {
@@ -66,7 +67,11 @@ namespace NexaEmulator.Mcp
             text.Append("- 블록·항목 이름은 MAP에 있는 것만 쓴다. 사양서의 신호 이름이 MAP과 다르면 ").Append(T("emu_tags")).Append("로 찾고, 찾지 못하면 지어내지 말고 사용자에게 묻는다.\n");
             text.Append("- 쓰기 전에 ").Append(T("emu_nodes")).Append("로 쓰는 법(축약형)과 노드(포트, 속성)를 본다.\n");
             text.Append("- 고친 뒤 ").Append(T("emu_check")).Append("로 검사한다. 요청이 끝나면 NexaCoder가 같은 검사(`--check --strict`)를 저절로 돌리고, 실패하면 그 출력이 돌아온다. 경고도 실패다.\n");
-            text.Append("- 동작은 기대 파일과 ").Append(T("emu_expect")).Append("로 확인한다. 같은 설정이 화면이나 서비스로 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 닫지 않아도 되고 값이 섞이지 않는다).\n\n");
+            text.Append("- 동작은 기대 파일과 ").Append(T("emu_expect")).Append("로 확인한다. 같은 설정이 화면이나 서비스로 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 닫지 않아도 되고 값이 섞이지 않는다).\n");
+            var expects = ExpectFiles(settingsPath);
+            if (expects.Count > 0)
+                text.Append("- 기대 파일 ").Append(string.Join(", ", expects.Select(e => "`" + e + "`"))).Append("도 요청이 끝나면 NexaCoder가 저절로 돌린다(`--expect … --free-ports`). 실패하면 기대 결과가 돌아온다. 새로 만든 기대 파일은 저절로 돌지 않으니 ").Append(T("emu_expect")).Append("로 돌린다.\n");
+            text.Append('\n');
 
             text.Append("## Recipe: 워크플로우 (워크플로우, workflow, 시나리오, 시퀀스, 트리거, 기대 시험)\n");
             text.Append("1. ").Append(T("emu_devices")).Append("로 장치와 있는 워크플로우를 보고, 비슷한 워크플로우 하나를 읽는다.\n");
@@ -87,11 +92,19 @@ namespace NexaEmulator.Mcp
             if (string.IsNullOrWhiteSpace(consolePath)) throw new ArgumentException("콘솔 exe 경로가 비었다.", nameof(consolePath));
             var settingsName = Path.GetFileName(settingsPath);
             var command = Quote(consolePath) + " " + Quote(settingsName) + " --check --strict";
+            var checkedFiles = CheckedFiles(settings, settingsPath);
+            var checks = new List<string> { Check("emulator", checkedFiles, command, null) };
+            foreach (var expect in ExpectFiles(settingsPath))
+            {
+                // 기대 파일이 바뀌어도, 워크플로우·설정·MAP이 바뀌어도 돈다.
+                var expectCommand = Quote(consolePath) + " " + Quote(settingsName) + " --expect " + Quote(expect) + " --free-ports";
+                checks.Add(Check("expect " + expect, checkedFiles.Concat(new[] { expect }), expectCommand, CheckSeconds(Path.Combine(FolderOf(settingsPath), expect))));
+            }
 
             var text = new StringBuilder();
             text.Append("{\n");
             text.Append("  // NexaEmulator.Console.exe ").Append(settingsName).Append(" --init-agent가 썼다. AGENTS.md와 같이 쓴다. NexaCoder는 이 폴더에서 연다.\n");
-            text.Append("  // NexaEmulator를 옮기면 아래의 exe 경로 두 곳을 고친다.\n");
+            text.Append("  // NexaEmulator를 옮기면 아래의 exe 경로(MCP 서버와 검사마다)를 모두 고친다.\n");
             text.Append("  \"mcpServers\": {\n");
             text.Append("    // 에뮬레이터 도구(").Append(ToolName("emu_tags")).Append(" 등). 저장소 설정의 서버라 처음 시작할 때 묻는다.\n");
             text.Append("    ").Append(J(ServerName)).Append(": {\n");
@@ -103,12 +116,10 @@ namespace NexaEmulator.Mcp
             text.Append("  },\n");
             text.Append("  \"build\": {\n");
             text.Append("    // 이 파일들을 고친 요청이 끝나면 검사를 돌리고, 실패하면 출력을 모델에게 돌려 고치게 한다.\n");
+            text.Append("    // 기대 시험(expect)은 빈 포트에 따로 띄워 돈다(--free-ports): 화면·서비스가 같은 설정을 띄워 둬도 된다.\n");
+            text.Append("    // 기대 파일을 더 만들면 expect 검사를 같은 꼴로 더한다.\n");
             text.Append("    \"checks\": [\n");
-            text.Append("      {\n");
-            text.Append("        \"name\": \"emulator\",\n");
-            text.Append("        \"files\": [").Append(string.Join(", ", CheckedFiles(settings, settingsPath).Select(J))).Append("],\n");
-            text.Append("        \"command\": ").Append(J(command)).Append('\n');
-            text.Append("      }\n");
+            text.Append(string.Join(",\n", checks)).Append('\n');
             text.Append("    ]\n");
             text.Append("  },\n");
             text.Append("  // 읽기만 하는 도구는 묻지 않는다. 띄우기, 쓰기, 실행, 기대 시험, 원격 제어 API는 묻는다.\n");
@@ -139,6 +150,50 @@ namespace NexaEmulator.Mcp
             }
 
             return files;
+        }
+
+        /// <summary>
+        /// 자동 검사로 돌릴 기대 파일: 설정 파일 폴더 바로 안의 <c>*.expect.yaml</c>(이름 순).
+        /// 하나마다 <c>--expect 파일 --free-ports</c> 검사를 둔다.
+        /// </summary>
+        public static IReadOnlyList<string> ExpectFiles(string settingsPath)
+        {
+            var folder = FolderOf(settingsPath);
+            if (!Directory.Exists(folder)) return Array.Empty<string>();
+            return Directory.GetFiles(folder, "*.expect.yaml")
+                .Select(Path.GetFileName)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>build.checks 한 항목(주석 있는 JSON, 들여쓰기 6칸).</summary>
+        private static string Check(string name, IEnumerable<string> files, string command, int? timeoutSeconds)
+        {
+            var text = new StringBuilder();
+            text.Append("      {\n");
+            text.Append("        \"name\": ").Append(J(name)).Append(",\n");
+            text.Append("        \"files\": [").Append(string.Join(", ", files.Select(J))).Append("],\n");
+            text.Append("        \"command\": ").Append(J(command));
+            if (timeoutSeconds is int seconds)
+                text.Append(",\n        // 기대 파일의 timeout에 띄우고 닫는 시간을 더했다.\n        \"timeoutSeconds\": ").Append(seconds);
+            text.Append("\n      }");
+            return text.ToString();
+        }
+
+        /// <summary>기대 시험 검사의 제한 시간: 기대 파일의 timeout + 60초. 읽지 못하면 기본 timeout으로 잡는다(검사가 그 오류를 알린다).</summary>
+        private static int CheckSeconds(string expectPath)
+        {
+            TimeSpan timeout;
+            try
+            {
+                timeout = ExpectationFile.Load(expectPath).TimeoutValue;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is FormatException || ex is ArgumentException)
+            {
+                timeout = ExpectationFile.DefaultTimeout;
+            }
+
+            return (int)Math.Ceiling(timeout.TotalSeconds) + 60;
         }
 
         /// <summary>설정 파일 폴더 밖이라 자동 검사가 보지 못하는 MAP·IOConfig 파일.</summary>

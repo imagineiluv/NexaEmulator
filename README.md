@@ -320,8 +320,8 @@ C:\NexaEmulator\NexaEmulator.Console.exe emulator.yaml --init-agent
 ```
 
 - `AGENTS.md`: 폴더의 파일(장치마다 포트·MAP·워크플로우 폴더), 규칙(MAP·설정은 시킬 때만 고친다, 이름은 MAP에서 찾는다), 워크플로우를 쓰는 순서. NexaCoder는 이 파일을 요청마다 시스템 프롬프트에 넣고, 요청에 "워크플로우"·"시나리오"·"기대 시험" 같은 말이 있으면 그 순서(`## Recipe: 워크플로우`)를 요청 앞에 붙인다.
-- `nexacoder.json`: 이 exe를 MCP 서버 `plc`로(도구 이름 `plc_emu_tags` 등), 워크플로우·설정·MAP을 고친 요청이 끝나면 `--check --strict`를 돌리는 자동 검사(`build.checks`), 읽기만 하는 도구(`emu_devices`, `emu_tags`, `emu_nodes`, `emu_check`, `emu_read`, `emu_log`)는 묻지 않는 규칙. 저장소 설정의 MCP 서버라 처음 시작할 때 NexaCoder가 묻는다.
-- 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, exe 경로는 부른 exe의 전체 경로로 적는다. NexaEmulator를 옮기면 `nexacoder.json`의 exe 경로 두 곳을 고친다.
+- `nexacoder.json`: 이 exe를 MCP 서버 `plc`로(도구 이름 `plc_emu_tags` 등), 워크플로우·설정·MAP을 고친 요청이 끝나면 `--check --strict`를 돌리는 자동 검사(`build.checks`. 폴더 바로 안에 `*.expect.yaml`이 있으면 하나마다 `--expect 파일 --free-ports` 검사도 두고, 제한 시간은 기대 파일의 timeout + 60초), 읽기만 하는 도구(`emu_devices`, `emu_tags`, `emu_nodes`, `emu_check`, `emu_read`, `emu_log`)는 묻지 않는 규칙. 저장소 설정의 MCP 서버라 처음 시작할 때 NexaCoder가 묻는다.
+- 설정에서 장치·MAP·워크플로우 폴더를 읽어 채우고, exe 경로는 부른 exe의 전체 경로로 적는다. NexaEmulator를 옮기면 `nexacoder.json`의 exe 경로(MCP 서버와 검사마다)를 모두 고친다. 기대 파일을 나중에 만들었으면 `nexacoder.json`을 지우고 다시 부르면 그 검사가 들어간다.
 - 이미 있는 파일은 덮어쓰지 않는다(새로 쓰려면 지우고 다시 부른다). 지금 `--check --strict`가 실패하는 폴더면 경고로 알린다. 그대로 두면 모델이 처음 고칠 때 그것도 고치라고 받는다.
 - 설정 파일 폴더 밖의 MAP·IOConfig는 자동 검사가 보지 않는다(부를 때 알린다).
 
@@ -351,7 +351,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | `emu_api` | 원격 제어 API를 그대로 부른다(통신 이상, 끊기, 받지 않기, 정지·재개, 스냅숏) |
 
 - 파일은 쓰지 않는다. 워크플로우와 기대 파일은 에이전트가 제 쓰기 도구로 쓴다(diff와 되돌리기가 남게). 작성 도구는 부를 때마다 설정과 워크플로우 폴더를 새로 읽으므로 쓰고 → `emu_check` → 고치고 → `emu_expect`를 되풀이한다.
-- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml --free-ports`를 두 번째 검사로 둔다. `--free-ports`가 없으면 같은 설정 파일이 화면이나 서비스로 돌고 있을 때 띄우지 못해 실패한다(종료 코드 6).
+- NexaCoder는 모델이 부르지 않아도 검사를 돌릴 수 있다. `build.checks`에 적으면(`--init-agent`가 적는다), 워크플로우·설정 파일을 고친 턴이 끝날 때 콘솔 `--check --strict`가 돌고, 실패하면 출력이 모델에게 돌아가 같은 턴에서 고친다. 기대 시험까지 보려면 `--expect emulator.expect.yaml --free-ports`를 두 번째 검사로 둔다(`--init-agent`는 폴더에 기대 파일이 있으면 넣는다). `--free-ports`가 없으면 같은 설정 파일이 화면이나 서비스로 돌고 있을 때 띄우지 못해 실패한다(종료 코드 6).
 
   ```jsonc
   "build": {
@@ -548,6 +548,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 
 - 장치 세 개(127.0.0.1): LOADER 5001, MAIN 5002, UNLOADER 5003. 클라이언트의 PLC 드라이버 세 개를 각 포트에 붙인다.
 - MAP은 값 하나짜리 블록(`PORT_MOVE_REQUEST_01_BLOCK` 같은)으로 된 가짜다. 워크플로우는 블록 이름만 쓰므로, 실제 MAP으로 바꿔도 블록 이름이 같으면 그대로 붙는다.
+- 기대 시험 `emulator.expect.yaml`: 작업 시작(연결 확인 → 레시피 확인 → 로트 검증 → 투입 준비 → 호스트 명령 START)을 클라이언트처럼 보내고 세 장치의 답을 본다. `--expect samples\scenario\emulator.expect.yaml`로 돌리고, 화면이 이 설정을 띄워 둔 채면 `--free-ports`를 붙인다.
 
 클라이언트가 쓰면 설비가 답하는 것(트리거로 자동):
 
@@ -741,7 +742,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
 | `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·20·24·32·40·48·64·256px)를 다시 만든다 |
 | `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/ports`는 포트가 둘인 장치, `samples/scenario`는 로더·메인·언로더 시나리오 예제 |
+| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/ports`는 포트가 둘인 장치, `samples/scenario`는 로더·메인·언로더 시나리오 예제(기대 시험 포함) |
 | `lib` | NexaLogic·NexaFramework DLL과 출처 |
 | `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플, 서비스 설치 시험. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |

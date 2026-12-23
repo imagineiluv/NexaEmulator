@@ -64,6 +64,28 @@ namespace NexaEmulator.Tests
             }
         }
 
+        /// <summary>포트 번호 뒤 조사는 읽는 소리의 받침에 맞춘다(오천일을, 오천이를, 오천을, 오천십을).</summary>
+        [Theory]
+        [InlineData(5001, "5001을", "5001은", "5001이")]
+        [InlineData(5002, "5002를", "5002는", "5002가")]
+        [InlineData(5003, "5003을", "5003은", "5003이")]
+        [InlineData(5004, "5004를", "5004는", "5004가")]
+        [InlineData(5005, "5005를", "5005는", "5005가")]
+        [InlineData(5006, "5006을", "5006은", "5006이")]
+        [InlineData(5007, "5007을", "5007은", "5007이")]
+        [InlineData(5008, "5008을", "5008은", "5008이")]
+        [InlineData(5009, "5009를", "5009는", "5009가")]
+        [InlineData(5000, "5000을", "5000은", "5000이")]
+        [InlineData(5010, "5010을", "5010은", "5010이")]
+        [InlineData(-1, "-1을", "-1은", "-1이")]
+        [InlineData(70000, "70000을", "70000은", "70000이")]
+        public void Port_numbers_take_the_particle_that_fits_how_they_are_read(long port, string obj, string topic, string subject)
+        {
+            Assert.Equal(obj, KoreanText.Object(port));
+            Assert.Equal(topic, KoreanText.Topic(port));
+            Assert.Equal(subject, KoreanText.Subject(port));
+        }
+
         [Theory]
         [InlineData("devices:\n  - name: A\n    prot: 5000\n    mapFile: m.xml\n", "3행", "모르는 키 'prot'")]
         [InlineData("devices:\n  - name: A\n    port: abc\n    mapFile: m.xml\n", "3행", "abc")]

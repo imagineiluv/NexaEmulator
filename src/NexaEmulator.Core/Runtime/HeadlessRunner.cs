@@ -679,6 +679,10 @@ namespace NexaEmulator.Runtime
             foreach (var (file, written) in files)
                 console.Write(null, null, written ? "썼다: " + file : "이미 있어 그대로 두었다: " + file + " (새로 쓰려면 지우고 다시 부른다)");
             console.Write(null, null, "자동 검사가 볼 파일: " + string.Join(", ", AgentKit.CheckedFiles(settings, path)));
+            var expects = AgentKit.ExpectFiles(path);
+            console.Write(null, null, expects.Count > 0
+                ? "기대 시험도 자동 검사로 돈다(빈 포트에 따로 띄운다): " + string.Join(", ", expects)
+                : "폴더에 기대 파일(*.expect.yaml)이 없어 기대 시험 검사는 넣지 않았다. 기대 파일을 만든 뒤 nexacoder.json을 지우고 다시 부르면 들어간다.");
             foreach (var outside in AgentKit.OutsideFiles(settings, path))
                 console.Write(null, "참고", "설정 파일 폴더 밖이라 자동 검사가 보지 않는다: " + outside);
 

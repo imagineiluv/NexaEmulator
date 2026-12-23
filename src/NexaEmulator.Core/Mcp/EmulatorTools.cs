@@ -216,9 +216,12 @@ namespace NexaEmulator.Mcp
             var text = new StringBuilder();
             text.AppendLine("설정 " + _settingsPath);
             text.AppendLine(StateText());
+            var session = _session;
+            var free = session is { Owned: true, Free: true } && !session.Run!.IsCompleted ? session.Endpoints : null;
             foreach (var device in settings.Devices)
             {
-                text.AppendLine("장치 " + device.Name + ": " + device.ListenAddress + ":" + device.Port.ToString(CultureInfo.InvariantCulture) + (device.Enabled ? string.Empty : " (꺼져 있다: enabled false)"));
+                var where = free != null && free.TryGetValue(device.Name, out var endpoint) ? " (지금은 빈 포트 " + endpoint + "에 따로 띄웠다)" : string.Empty;
+                text.AppendLine("장치 " + device.Name + ": " + device.ListenAddress + ":" + device.Port.ToString(CultureInfo.InvariantCulture) + where + (device.Enabled ? string.Empty : " (꺼져 있다: enabled false)"));
                 var catalog = new EditorCatalog().Get(settings, device);
                 text.AppendLine("  MAP " + (settings.Resolve(device.MapFile) ?? "(없음)") + (catalog is null ? " (읽지 못했다. emu_check가 까닭을 보인다)" : " (블록 " + catalog.Blocks.Count + "개)"));
                 if (!string.IsNullOrWhiteSpace(device.IoConfigFile))
@@ -333,7 +336,7 @@ namespace NexaEmulator.Mcp
                 text.AppendLine(ExitText(code) + " · 기대 파일 " + file);
                 var lines = output.ToString();
                 text.Append(lines);
-                if (!options.FreePorts && code == HeadlessExitCode.Device && lines.Contains("를 열지 못했다")) text.AppendLine(PortHint);
+                if (!options.FreePorts && code == HeadlessExitCode.Device && PortTaken(lines)) text.AppendLine(PortHint);
                 var failedToRun = code == HeadlessExitCode.Usage || code == HeadlessExitCode.Settings || code == HeadlessExitCode.AlreadyRunning;
                 return new McpToolResult(text.ToString().TrimEnd(), failedToRun);
             }
@@ -382,7 +385,7 @@ namespace NexaEmulator.Mcp
                     }
 
                     var lines = log.Since(0);
-                    return new McpToolResult(lines + "\n" + ExitText(code) + (!free && lines.Contains("를 열지 못했다") ? "\n" + PortHint : string.Empty), true);
+                    return new McpToolResult(lines + "\n" + ExitText(code) + (!free && PortTaken(lines) ? "\n" + PortHint : string.Empty), true);
                 }
 
                 var host = await started.Task.ConfigureAwait(false);
@@ -394,7 +397,10 @@ namespace NexaEmulator.Mcp
                     return new McpToolResult(log.Since(0) + "\n원격 제어를 켜지 못해 닫았다: " + host.RemoteError, true);
                 }
 
-                _session = new Session(new RemoteApi(host.Remote.BaseUrl, host.Settings.Remote?.Token), log, stop, run) { Free = free };
+                var endpoints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var device in host.Devices)
+                    if (device.Device?.LocalEndPoint is { } endpoint) endpoints[device.Name] = endpoint.ToString();
+                _session = new Session(new RemoteApi(host.Remote.BaseUrl, host.Settings.Remote?.Token), log, stop, run) { Free = free, Endpoints = endpoints };
                 return new McpToolResult(log.Since(0) + "\n" + (free ? "빈 포트에 따로 " : string.Empty) +
                     "띄웠다. emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log·emu_api를 쓰고 다 보면 emu_stop. 원격 제어 " + host.Remote.BaseUrl);
             }
@@ -599,6 +605,9 @@ namespace NexaEmulator.Mcp
 
             /// <summary>설정의 포트 대신 빈 포트에 따로 띄웠다(화면·서비스와 따로).</summary>
             public bool Free { get; set; }
+
+            /// <summary>이 서버가 띄운 장치가 받는 주소(장치 이름 → 주소). 빈 포트로 띄웠으면 설정의 포트와 다르다.</summary>
+            public IReadOnlyDictionary<string, string> Endpoints { get; set; } = new Dictionary<string, string>();
         }
 
         private Session Require()
@@ -727,6 +736,11 @@ namespace NexaEmulator.Mcp
         };
 
         private static readonly Regex TimePrefix = new Regex(@"^\d\d:\d\d:\d\d\.\d\d\d ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        /// <summary>장치 포트를 열지 못한 줄(EmulatorHost: "포트 5001을 열지 못했다"). 원격 제어 포트(127.0.0.1:…)는 빼고 본다.</summary>
+        private static readonly Regex PortTakenLine = new Regex(@"포트 \d+[을를] 열지 못했다", RegexOptions.CultureInvariant);
+
+        private static bool PortTaken(string lines) => PortTakenLine.IsMatch(lines);
 
         /// <summary>콘솔 줄 앞의 시각을 뺀다(검사 결과에는 필요 없다).</summary>
         private static string WithoutTimes(string text) => TimePrefix.Replace(text.Replace("\r\n", "\n"), string.Empty).TrimEnd();

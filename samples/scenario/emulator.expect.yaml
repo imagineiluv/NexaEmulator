@@ -1,0 +1,63 @@
+# 시나리오 기대 시험 샘플(콘솔 모드 --expect). 클라이언트처럼 작업 시작 순서를 보내고 세 장치의 응답을 본다.
+#   NexaEmulator.Console.exe samples\scenario\emulator.yaml --expect samples\scenario\emulator.expect.yaml
+# 화면이나 서비스가 이 설정을 띄워 둔 채로 시험하려면 --free-ports를 붙인다(빈 포트에 따로 띄워, 그쪽과 섞이지 않는다).
+# 장치가 셋이라 기대·단계마다 device를 적는다. 기대 파일 형식은 samples\emulator.expect.yaml과 README의 "기대 시험"을 본다.
+name: 시나리오 작업 시작
+timeout: 30s
+expectations:
+  - name: 시작하면 로더가 원격 모드
+    device: LOADER
+    then: EES_MODE_BLOCK.EES_MODE = 2
+  - name: 시작하면 메인이 원격 모드
+    device: MAIN
+    then: EES_MODE_BLOCK.EES_MODE = 2
+  - name: 시작하면 언로더가 원격 모드
+    device: UNLOADER
+    then: EES_MODE_BLOCK.EES_MODE = 2
+  - name: 연결 확인 1에 0으로 답한다
+    device: LOADER
+    when: NETWORK_STATE_BLOCK.NETWORK_STATE = 1
+    then: NETWORK_STATE_BLOCK.NETWORK_STATE = 0
+    within: 3s
+  - name: 레시피를 받으면 0으로 내린다
+    device: MAIN
+    when: CHECK_RECIPE_WRITE_BLOCK.CHECK_RECIPE_WRITE = 1
+    then: CHECK_RECIPE_WRITE_BLOCK.CHECK_RECIPE_WRITE = 0
+  - name: 로트 검증 요청(3)에 OK(1)
+    device: MAIN
+    when: RESULT_LOT_VALIDATION_BLOCK.RESULT_LOT_VALIDATION = 3
+    then: RESULT_LOT_VALIDATION_BLOCK.RESULT_LOT_VALIDATION = 1
+  - name: 투입 준비 요청(3)에 완료(1)
+    device: LOADER
+    when: EQUIPMENT_INPUT_READY_COMPLETE_BLOCK.EQUIPMENT_INPUT_READY_COMPLETE = 3
+    then: EQUIPMENT_INPUT_READY_COMPLETE_BLOCK.EQUIPMENT_INPUT_READY_COMPLETE = 1
+  - name: 호스트 명령 START를 받으면 0으로 내리고 가동(1)
+    device: LOADER
+    when: HOST_CMD_REQUEST_BLOCK.HOST_CMD_REQUEST = 1
+    then: HOST_CMD_REQUEST_BLOCK.HOST_CMD_REQUEST = 0; EQUIPMENT_STATE_BLOCK.EQUIPMENT_STATE = 1
+  - name: 이 로트를 NG(2)로 답하지 않는다
+    device: MAIN
+    never: RESULT_LOT_VALIDATION_BLOCK.RESULT_LOT_VALIDATION = 2
+client:
+  - device: LOADER
+    write: NETWORK_STATE_BLOCK.NETWORK_STATE = 1
+    delay: 1s                # 시작 워크플로우가 초기값을 쓴 뒤에 보낸다
+  - device: LOADER
+    wait: NETWORK_STATE_BLOCK.NETWORK_STATE = 0
+    within: 3s
+  - device: MAIN             # 블록마다 적은 차례로 보낸다: 레시피·로트·패널을 먼저, 요청 비트를 마지막에
+    write: RECIPE_ID_BLOCK.RECIPE_ID = RCP-A; LOT_NO_BLOCK.LOT_NO = LOT-0001; PANEL_ID01_BLOCK.PANEL_ID01 = PNL-0001; PANEL_ID02_BLOCK.PANEL_ID02 = PNL-0002; CHECK_RECIPE_WRITE_BLOCK.CHECK_RECIPE_WRITE = 1
+  - device: MAIN
+    wait: CHECK_RECIPE_WRITE_BLOCK.CHECK_RECIPE_WRITE = 0
+  - device: MAIN
+    write: RESULT_LOT_VALIDATION_BLOCK.RESULT_LOT_VALIDATION = 3
+  - device: MAIN
+    wait: RESULT_LOT_VALIDATION_BLOCK.RESULT_LOT_VALIDATION = 1
+  - device: LOADER
+    write: EQUIPMENT_INPUT_READY_COMPLETE_BLOCK.EQUIPMENT_INPUT_READY_COMPLETE = 3
+  - device: LOADER
+    wait: EQUIPMENT_INPUT_READY_COMPLETE_BLOCK.EQUIPMENT_INPUT_READY_COMPLETE = 1
+  - device: LOADER           # START(1)를 먼저 쓰고 요청 비트를 올린다
+    write: HOST_CMD_TYPE_BLOCK.HOST_CMD_TYPE = 1; HOST_CMD_REQUEST_BLOCK.HOST_CMD_REQUEST = 1
+  - device: LOADER
+    wait: HOST_CMD_REQUEST_BLOCK.HOST_CMD_REQUEST = 0

@@ -316,12 +316,18 @@ namespace NexaEmulator.Tests
             var (started, startFailed) = await mcp.CallAsync("emu_start", new JsonObject { ["freePorts"] = true });
             Assert.False(startFailed, started);
             Assert.Contains("빈 포트에 따로 띄웠다.", started);
-            Assert.Contains("실행: 이 서버가 빈 포트에 따로 띄웠다", (await mcp.CallAsync("emu_devices")).Text);
+            var devices = (await mcp.CallAsync("emu_devices")).Text;
+            Assert.Contains("실행: 이 서버가 빈 포트에 따로 띄웠다", devices);
+            // 장치 줄은 설정의 포트와 함께 지금 받는 빈 포트를 보인다.
+            var shown = Regex.Match(devices, @"장치 EQ01_PLC: 127\.0\.0\.1:0 \(지금은 빈 포트 127\.0\.0\.1:(\d+)에 따로 띄웠다\)");
+            Assert.True(shown.Success, devices);
+            Assert.NotEqual(0, int.Parse(shown.Groups[1].Value, CultureInfo.InvariantCulture));
             var (written, _) = await mcp.CallAsync("emu_write", new JsonObject { ["writes"] = "LOT_START_REQ.LOT_ID = LOT-0001; LOT_START_REQ.QTY = 25; LOT_START_REQ.REQ = 1" });
             Assert.StartsWith("클라이언트처럼 썼다", written);
             await TestSupport.EventuallyAsync(async () => (await mcp.CallAsync("emu_read", new JsonObject { ["tags"] = "LOT_START_REPLY.REPLY" })).Text,
                 t => t == "LOT_START_REPLY.REPLY = 1", "응답 워크플로우가 REPLY를 켠다");
             Assert.Contains("닫았다. 종료 코드 0", (await mcp.CallAsync("emu_stop")).Text);
+            Assert.DoesNotContain("지금은 빈 포트", (await mcp.CallAsync("emu_devices")).Text);
 
             var (both, bothIsError) = await mcp.CallAsync("emu_start", new JsonObject { ["freePorts"] = true, ["url"] = "http://127.0.0.1:1/api" });
             Assert.True(bothIsError);
@@ -341,7 +347,7 @@ namespace NexaEmulator.Tests
 
                 var (failed, failedIsError) = await mcp.CallAsync("emu_start");
                 Assert.True(failedIsError);
-                Assert.Contains("를 열지 못했다", failed);
+                Assert.Matches(@"포트 \d+[을를] 열지 못했다", failed);
                 Assert.EndsWith("freePorts: true로 빈 포트에 따로 띄운다.", failed);
 
                 var (notRun, _) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = folder.Expect });
