@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using NexaEmulator.Secs;
+using NexaGEM.Abstractions;
+
+namespace NexaEmulator.Desktop.ViewModels
+{
+    /// <summary>SMD와 비교한 결과.</summary>
+    public enum SecsCheck
+    {
+        /// <summary>비교할 SMD가 없다.</summary>
+        None,
+
+        /// <summary>정의와 맞다.</summary>
+        Same,
+
+        /// <summary>정의와 다르다.</summary>
+        Different,
+
+        /// <summary>SMD에 그 메시지가 없다.</summary>
+        Unknown,
+
+        /// <summary>본문을 읽지 못했다.</summary>
+        Unreadable,
+    }
+
+    /// <summary>주고받은 메시지 목록과 로그 뷰어의 한 줄.</summary>
+    public sealed class SecsLogRow
+    {
+        private string? _body;
+
+        /// <param name="entry">메시지.</param>
+        /// <param name="smd">비교할 SMD. 메시지가 하나도 없으면 비교하지 않는다.</param>
+        /// <param name="writer">로그를 남긴 쪽(보냄·받음을 누가 보냈는지로 바꾼다).</param>
+        public SecsLogRow(LogEntry entry, SmdFile? smd, EquipmentRole writer)
+        {
+            Entry = entry ?? throw new ArgumentNullException(nameof(entry));
+            if (entry.Problem is not null)
+            {
+                Check = SecsCheck.Unreadable;
+                Differences = new[] { entry.Problem };
+            }
+            else if (smd is null || smd.Messages.Count == 0)
+            {
+                Check = SecsCheck.None;
+                Differences = new string[0];
+            }
+            else
+            {
+                var found = SmdCheck.Find(smd, entry.Stream, entry.Function, entry.Body?.Item, SenderOf(entry.Direction, writer));
+                Definition = found.Definition;
+                Differences = found.Differences;
+                Check = found.Definition is null ? SecsCheck.Unknown : found.Differences.Count == 0 ? SecsCheck.Same : SecsCheck.Different;
+            }
+        }
+
+        public LogEntry Entry { get; }
+
+        /// <summary>가장 맞는 정의. 없으면 null.</summary>
+        public SmdMessage? Definition { get; }
+
+        public SecsCheck Check { get; }
+
+        /// <summary>정의와 다른 점(읽지 못했으면 그 까닭).</summary>
+        public IReadOnlyList<string> Differences { get; }
+
+        public string Time => Entry.Time ?? string.Empty;
+
+        /// <summary>날짜를 뺀 시각(HH:mm:ss.fff). 날짜로 시작하지 않으면 그대로다.</summary>
+        public string ShortTime
+        {
+            get
+            {
+                var time = Time;
+                return time.Length > 11 && time[4] == '-' && time[7] == '-' && time[10] == ' ' ? time.Substring(11) : time;
+            }
+        }
+
+        public string DirectionText => Entry.DirectionText;
+
+        /// <summary>보냄이면 참(색을 고를 때 쓴다).</summary>
+        public bool IsSent => Entry.Direction == LogDirection.Sent;
+
+        public string SxFy => Entry.SxFy;
+
+        public string Name => Definition?.Name ?? string.Empty;
+
+        public string SystemBytes => Entry.SystemBytesText;
+
+        /// <summary>비교 칸의 글.</summary>
+        public string CheckText
+        {
+            get
+            {
+                switch (Check)
+                {
+                    case SecsCheck.Same: return "맞음";
+                    case SecsCheck.Different: return "다름 " + Differences.Count;
+                    case SecsCheck.Unknown: return "정의 없음";
+                    case SecsCheck.Unreadable: return "읽지 못함";
+                    default: return string.Empty;
+                }
+            }
+        }
+
+        /// <summary>비교 칸의 풍선 도움말.</summary>
+        public string? CheckTip => Differences.Count == 0 ? null : string.Join("\n", Differences);
+
+        /// <summary>문제가 있는 줄인지(다름, 정의 없음, 읽지 못함).</summary>
+        public bool IsProblem => Check == SecsCheck.Different || Check == SecsCheck.Unknown || Check == SecsCheck.Unreadable;
+
+        /// <summary>본문 미리 보기 한 줄.</summary>
+        public string Preview => Entry.Body is null ? string.Empty : SmlText.WriteLine(Entry.Body.Item);
+
+        /// <summary>고른 줄 아래에 보일 글: 다른 점과 본문(정의가 맞으면 항목 이름을 붙인다).</summary>
+        public string BodyText
+        {
+            get
+            {
+                if (_body is not null) return _body;
+                var lines = new List<string>();
+                if (Differences.Count > 0) lines.AddRange(Differences.Select(d => "! " + d));
+                if (Entry.Body is not null)
+                {
+                    if (lines.Count > 0) lines.Add(string.Empty);
+                    lines.Add(SmlText.Write(Entry.Body.Item, Check == SecsCheck.Same ? Definition?.Body : null));
+                }
+                else if (Entry.Problem is null)
+                {
+                    lines.Add("(본문 없음)");
+                }
+
+                return _body = string.Join("\n", lines);
+            }
+        }
+
+        /// <summary>찾기 글이 든 줄인지. 낱말을 띄어 쓰면 모두 들어 있어야 한다.</summary>
+        public bool Matches(string search)
+        {
+            if (string.IsNullOrWhiteSpace(search)) return true;
+            var text = Time + " " + DirectionText + " " + SxFy.Replace(" ", string.Empty) + " " + SxFy + " " + Name + " " + SystemBytes + " " + CheckText + " " + Preview;
+            return search.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).All(word => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        /// <summary>그 방향의 메시지를 보낸 쪽. 방향을 모르면 null.</summary>
+        public static EquipmentRole? SenderOf(LogDirection direction, EquipmentRole writer)
+        {
+            if (direction == LogDirection.Unknown) return null;
+            if (direction == LogDirection.Sent) return writer;
+            return writer == EquipmentRole.Host ? EquipmentRole.Equipment : EquipmentRole.Host;
+        }
+    }
+
+    /// <summary>본문 항목 목록의 한 줄(들여쓰기로 깊이를 보인다).</summary>
+    public sealed class SecsItemRow
+    {
+        public SecsItemRow(SmdItem item, int depth)
+        {
+            Item = item;
+            Indent = new Thickness(depth * 18, 0, 0, 0);
+        }
+
+        public SmdItem Item { get; }
+
+        public Thickness Indent { get; }
+
+        /// <summary>맨 위 항목부터 차례로 편 목록.</summary>
+        public static List<SecsItemRow> Flatten(SmdItem? root)
+        {
+            var rows = new List<SecsItemRow>();
+            if (root is not null) Add(rows, root, 0);
+            return rows;
+        }
+
+        private static void Add(List<SecsItemRow> rows, SmdItem item, int depth)
+        {
+            rows.Add(new SecsItemRow(item, depth));
+            foreach (var child in item.Children) Add(rows, child, depth + 1);
+        }
+    }
+}

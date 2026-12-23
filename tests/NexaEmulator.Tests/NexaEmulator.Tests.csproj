@@ -44,6 +44,12 @@
     <Reference Include="NexaFramework.Workflow">
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
     </Reference>
+    <Reference Include="NexaGEM.Abstractions">
+      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.Abstractions.dll</HintPath>
+    </Reference>
+    <Reference Include="NexaGEM.SecsCore">
+      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\NexaEmulator.Core\NexaEmulator.Core.csproj">
@@ -95,6 +101,10 @@
     <Compile Include="RemoteControlTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="ScreenTextTests.cs" />
+    <Compile Include="SecsLogTests.cs" />
+    <Compile Include="SecsSessionTests.cs" />
+    <Compile Include="SecsSmdTests.cs" />
+    <Compile Include="SecsWindowTests.cs" />
     <Compile Include="ServiceTests.cs" />
     <Compile Include="WorkflowCanvasTests.cs" />
     <Compile Include="WorkflowFlowTests.cs" />

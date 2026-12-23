@@ -1,0 +1,515 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using NexaEmulator.Desktop;
+using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Secs;
+using NexaGEM.Abstractions;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    /// <summary>SECS 시뮬레이터 창.</summary>
+    [Collection(WpfCollection.Name)]
+    public sealed class SecsWindowTests : IDisposable
+    {
+        private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+
+        private readonly WpfThread _wpf;
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "nexa-secs-window-" + Guid.NewGuid().ToString("N"));
+
+        public SecsWindowTests(WpfThread wpf)
+        {
+            _wpf = wpf;
+            Directory.CreateDirectory(_folder);
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(_folder, true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        [Fact]
+        public void Editing_a_message_changes_the_smd_and_a_wrong_value_is_explained() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.True(window.OpenSmd(SampleSmd()));
+                var messages = Grid(window, "MessageGrid");
+                Assert.Equal(16, messages.Items.Count);
+                Assert.False(window.IsSmdDirty);
+
+                var alarm = window.Smd.Messages.First(m => m.Name == "S5F1_AlarmReport");
+                messages.SelectedItem = alarm;
+                Assert.Equal("S5F1_AlarmReport", Box(window, "NameBox").Text);
+                Assert.Equal("5", Box(window, "StreamBox").Text);
+                var items = Grid(window, "ItemGrid");
+                Assert.Equal(4, items.Items.Count); // 리스트와 그 안의 셋
+
+                Box(window, "NameBox").Text = "S5F1_Alarm";
+                Box(window, "NameBox").RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal("S5F1_Alarm", alarm.Name);
+                Assert.True(window.IsSmdDirty);
+                Assert.EndsWith("*", ((TextBlock)window.FindName("SmdNameText")).Text);
+
+                // 같은 이름은 둘 수 없다.
+                var error = (TextBlock)window.FindName("EditorErrorText");
+                Box(window, "NameBox").Text = "S5F2_AlarmAck";
+                Box(window, "NameBox").RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal("S5F1_Alarm", alarm.Name);
+                Assert.Equal(Visibility.Visible, error.Visibility);
+                Assert.Contains("같은 이름", error.Text);
+                Box(window, "NameBox").Text = "S5F1_Alarm";
+                Box(window, "NameBox").RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal(Visibility.Collapsed, error.Visibility);
+
+                // 항목 값은 적는 대로 SMD와 본문 글에 들어간다.
+                items.SelectedIndex = 2;
+                Assert.Equal("ALID", Box(window, "ItemNameBox").Text);
+                Box(window, "ItemValueBox").Text = "2002";
+                Assert.Equal("2002", alarm.Body!.Children[1].Value);
+                Assert.Contains("2002", Box(window, "BodyTextBox").Text);
+
+                Box(window, "ItemValueBox").Text = "abc";
+                Assert.Equal(Visibility.Visible, error.Visibility);
+                Assert.Contains("ALID", error.Text);
+                Box(window, "ItemValueBox").Text = "7";
+                Assert.Equal(Visibility.Collapsed, error.Visibility);
+
+                // 항목을 넣고, 옮기고, 지운다.
+                ((ComboBox)window.FindName("NewItemFormatBox")).SelectedItem = "U2";
+                Press(window, "AddItemButton"); // 고른 ALID 바로 뒤에 들어간다.
+                Assert.Equal(new[] { "B", "U4", "U2", "A" }, alarm.Body.Children.Select(c => c.Format));
+                Press(window, "MoveItemUpButton");
+                Assert.Equal(new[] { "B", "U2", "U4", "A" }, alarm.Body.Children.Select(c => c.Format));
+                Press(window, "DeleteItemButton");
+                Assert.Equal(new[] { "B", "U4", "A" }, alarm.Body.Children.Select(c => c.Format));
+                Assert.Equal(4, items.Items.Count);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public void Body_text_and_standard_messages_fill_the_smd() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.Empty(window.Smd.Messages);
+                var presets = (ComboBox)window.FindName("PresetBox");
+                presets.SelectedItem = SecsPresets.Find(2, 41);
+                var command = Assert.Single(window.Smd.Messages);
+                Assert.Equal("S2F41 W", command.SxFyW);
+                Assert.Null(presets.SelectedItem); // 다음에 같은 것을 또 고를 수 있게 비운다.
+                Assert.Same(command, Grid(window, "MessageGrid").SelectedItem);
+                Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("EditorPanel")).Visibility);
+
+                // 본문을 글로 바꾼다. 이름도 같이 읽는다.
+                var apply = (Button)window.FindName("ApplyBodyTextButton");
+                Assert.False(apply.IsEnabled);
+                Box(window, "BodyTextBox").Text = "<L RCMD=<A \"STOP\"> <L COUNT=<U2 3>>>";
+                Assert.True(apply.IsEnabled);
+                Press(window, "ApplyBodyTextButton");
+                Assert.Equal(Item.L(Item.A("STOP"), Item.L(Item.U2(3))), command.Body!.ToItem());
+                Assert.Equal("RCMD", command.Body.Children[0].Name);
+                Assert.Equal(4, Grid(window, "ItemGrid").Items.Count);
+
+                // 읽지 못하는 글은 본문을 그대로 두고 까닭을 보인다.
+                var error = (TextBlock)window.FindName("EditorErrorText");
+                Box(window, "BodyTextBox").Text = "<L <A \"STOP\">";
+                Press(window, "ApplyBodyTextButton");
+                Assert.Equal(Visibility.Visible, error.Visibility);
+                Assert.Equal(Item.L(Item.A("STOP"), Item.L(Item.U2(3))), command.Body.ToItem());
+
+                // 비우면 본문이 없다.
+                Box(window, "BodyTextBox").Text = string.Empty;
+                Press(window, "ApplyBodyTextButton");
+                Assert.Null(command.Body);
+                Assert.Equal(Visibility.Collapsed, error.Visibility);
+
+                // 저장하고 다시 읽는다.
+                var path = Path.Combine(_folder, "made.smd");
+                Press(window, "AddMessageButton");
+                Assert.Equal(2, window.Smd.Messages.Count);
+                window.Smd.Save(path);
+                Assert.Equal(2, SmdFile.Load(path).Messages.Count);
+
+                // 지운다(묻는 말에 예).
+                window.AskOverride = _ => MessageBoxResult.Yes;
+                Press(window, "DeleteMessageButton");
+                Assert.Same(command, Assert.Single(window.Smd.Messages));
+                window.AskOverride = _ => MessageBoxResult.No;
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public void Typed_body_text_is_applied_on_leaving_it_and_an_unreadable_one_is_not_dropped_silently() => _wpf.Run(() =>
+        {
+            var layout = new LayoutStore();
+            var smd = Path.Combine(_folder, "typed.smd");
+            File.Copy(SampleSmd(), smd);
+
+            var window = Open(layout);
+            Assert.True(window.OpenSmd(smd));
+            var messages = Grid(window, "MessageGrid");
+            var items = (RadioButton)window.FindName("ItemsViewButton");
+            var text = (RadioButton)window.FindName("TextViewButton");
+            var itemsView = (FrameworkElement)window.FindName("ItemsView");
+            var textView = (FrameworkElement)window.FindName("TextView");
+            var error = (TextBlock)window.FindName("EditorErrorText");
+            var start = window.Smd.Messages.First(m => m.Name == "S2F41_Start");
+            var stop = window.Smd.Messages.First(m => m.Name == "S2F41_Stop");
+
+            // 처음에는 항목 보기다. '글'을 누르면 글 보기로 바뀐다.
+            messages.SelectedItem = start;
+            Assert.True(items.IsChecked);
+            Assert.Equal(Visibility.Visible, itemsView.Visibility);
+            Assert.Equal(Visibility.Collapsed, textView.Visibility);
+            text.IsChecked = true;
+            Assert.Equal(Visibility.Collapsed, itemsView.Visibility);
+            Assert.Equal(Visibility.Visible, textView.Visibility);
+
+            // 글을 적고 '적용'을 누르지 않은 채 항목 보기로 돌아가면 적용한다.
+            Box(window, "BodyTextBox").Text = "<L RCMD=<A \"GO\">>";
+            Assert.False(window.IsSmdDirty);
+            items.IsChecked = true;
+            Assert.Equal(Item.L(Item.A("GO")), start.Body!.ToItem());
+            Assert.True(window.IsSmdDirty);
+            Assert.Equal(Visibility.Visible, itemsView.Visibility);
+
+            // 다른 메시지를 골라도 적용한다.
+            text.IsChecked = true;
+            Box(window, "BodyTextBox").Text = "<L RCMD=<A \"AGAIN\">>";
+            messages.SelectedItem = stop;
+            Assert.Equal(Item.L(Item.A("AGAIN")), start.Body.ToItem());
+
+            // 읽지 못하는 글이면 글 보기에 남아 까닭을 보이고, 본문은 그대로다.
+            var before = stop.Body!.ToItem();
+            Box(window, "BodyTextBox").Text = "<L <A \"x\">";
+            items.IsChecked = true;
+            Assert.True(text.IsChecked);
+            Assert.Equal(Visibility.Visible, textView.Visibility);
+            Assert.Equal(Visibility.Visible, error.Visibility);
+            Assert.Equal(before, stop.Body.ToItem());
+
+            // 그 글을 둔 채로는 저장하지 않는다. 닫을 때도 묻고, 저장하라고 하면 닫지 않는다.
+            Press(window, "SaveSmdButton");
+            Assert.True(window.IsSmdDirty);
+            Assert.NotEqual(Item.L(Item.A("AGAIN")), SmdFile.Load(smd).Messages.First(m => m.Name == "S2F41_Start").Body!.ToItem());
+            window.AskOverride = _ => MessageBoxResult.Yes;
+            window.Close();
+            Assert.True(window.IsVisible);
+
+            // 글을 고치면 저장하고 닫는다. 고른 보기는 다음 창이 기억한다.
+            Box(window, "BodyTextBox").Text = "<L RCMD=<A \"HALT\">>";
+            window.Close();
+            Assert.False(window.IsVisible);
+            var saved = SmdFile.Load(smd);
+            Assert.Equal(Item.L(Item.A("AGAIN")), saved.Messages.First(m => m.Name == "S2F41_Start").Body!.ToItem());
+            Assert.Equal(Item.L(Item.A("HALT")), saved.Messages.First(m => m.Name == "S2F41_Stop").Body!.ToItem());
+            Assert.Equal("text", layout["secs.bodyview"]);
+
+            var again = Open(layout);
+            try
+            {
+                Assert.True(((RadioButton)again.FindName("TextViewButton")).IsChecked);
+                Assert.Equal(Visibility.Visible, ((FrameworkElement)again.FindName("TextView")).Visibility);
+                Assert.Equal(Visibility.Collapsed, ((FrameworkElement)again.FindName("ItemsView")).Visibility);
+            }
+            finally
+            {
+                again.Close();
+            }
+        });
+
+        [Fact]
+        public void Viewer_reads_a_vendor_log_and_makes_an_smd_that_matches_it() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                var tabs = (TabControl)window.FindName("Tabs");
+                tabs.SelectedItem = window.FindName("ViewerTab");
+                WpfThread.Settle();
+                Assert.False(((Button)window.FindName("MakeSmdButton")).IsEnabled);
+
+                Assert.True(window.OpenLog(TestSupport.Sample("secs", "example-vendor.log")));
+                Assert.Equal(4, window.ViewerCount);
+                Assert.Equal("예제 업체", ((LogFormat)((ComboBox)window.FindName("FormatBox")).SelectedItem).Name);
+                var grid = Grid(window, "ViewerGrid");
+                Assert.Equal(new[] { "S6F11 W", "S6F12", "S2F41 W", "S2F42" }, grid.Items.Cast<SecsLogRow>().Select(r => r.SxFy));
+                Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.None, r.Check)); // 비교할 SMD가 없다.
+                Assert.Contains("5000", Box(window, "ViewerBodyBox").Text);
+
+                Box(window, "ViewerSearchBox").Text = "s2f41 lot001";
+                Assert.Equal("S2F41 W", Assert.Single(grid.Items.Cast<SecsLogRow>()).SxFy);
+                Box(window, "ViewerSearchBox").Text = string.Empty;
+                Assert.Equal(4, grid.Items.Count);
+
+                Assert.True(window.MakeSmdFromLog());
+                Assert.Equal(4, window.Smd.Messages.Count);
+                Assert.True(window.IsSmdDirty);
+                Assert.Same(window.FindName("SimulatorTab"), tabs.SelectedItem);
+                Assert.Equal(new[] { "S2F41 H->E", "S2F42 H<-E", "S6F11 H<-E", "S6F12 H->E" }, window.Smd.Messages.Select(m => m.SxFy + " " + m.Direction));
+
+                // 만든 SMD와 비교하면 모두 맞고, 정의를 고치면 다르다고 나온다.
+                tabs.SelectedItem = window.FindName("ViewerTab");
+                WpfThread.Settle();
+                Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.Same, r.Check));
+
+                window.Smd.Messages.First(m => m.Stream == 6 && m.Function == 12).SetBody("U1");
+                window.Smd.Remove(window.Smd.Messages.First(m => m.Stream == 2 && m.Function == 42));
+                ((ComboBox)window.FindName("WriterBox")).SelectedIndex = 1; // 다시 비교하게 한다(호스트가 남긴 로그로 보면 방향이 뒤집힌다).
+                ((ComboBox)window.FindName("WriterBox")).SelectedIndex = 0;
+                var checks = grid.Items.Cast<SecsLogRow>().Select(r => r.Check).ToArray();
+                Assert.Equal(new[] { SecsCheck.Same, SecsCheck.Different, SecsCheck.Same, SecsCheck.Unknown }, checks);
+
+                ((CheckBox)window.FindName("ProblemsOnlyBox")).IsChecked = true;
+                ((CheckBox)window.FindName("ProblemsOnlyBox")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal(new[] { "S6F12", "S2F42" }, grid.Items.Cast<SecsLogRow>().Select(r => r.SxFy));
+                Assert.StartsWith("! ", Box(window, "ViewerBodyBox").Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public async Task Talks_to_a_host_answers_by_itself_and_keeps_a_log_file()
+        {
+            var port = FreePort();
+            SecsWindow window = null!;
+            _wpf.Run(() =>
+            {
+                window = Open();
+                Assert.True(window.OpenSmd(SampleSmd()));
+                Box(window, "PortBox").Text = port.ToString();
+                Box(window, "DeviceIdBox").Text = "3";
+                Box(window, "T3Box").Text = "3";
+                Assert.False(((Button)window.FindName("SendButton")).IsEnabled);
+                Assert.True(window.StartSession());
+                Assert.True(window.IsStarted);
+                Assert.False(Box(window, "PortBox").IsEnabled);
+            });
+
+            var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 3, T5 = 1 })
+            {
+                ReplyPicker = request => Task.FromResult(request.Stream == 6 ? request.CreateReply(Item.B(0)) : null),
+            };
+            try
+            {
+                var up = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                host.StateChanged += (connected, _) =>
+                {
+                    if (connected) up.TrySetResult(true);
+                };
+                host.Start();
+                await Within(up.Task);
+                await TestSupport.EventuallyAsync(() => On(() => window.IsConnected), "창이 연결되지 않았다");
+                _wpf.Run(() => Assert.Equal("연결됨", ((TextBlock)window.FindName("StateText")).Text));
+
+                // 호스트가 물으면 SMD에 적힌 답을 스스로 보낸다.
+                var reply = await Within(host.SendAsync(1, 1, true, null));
+                Assert.Equal(Item.L(Item.A("EXAMPLE"), Item.A("1.0.0")), reply!.Root);
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 2, "주고받은 두 줄이 보이지 않는다");
+
+                // 고른 메시지를 보내고 답을 받는다.
+                Task send = Task.CompletedTask;
+                _wpf.Run(() =>
+                {
+                    Grid(window, "MessageGrid").SelectedItem = window.Smd.Messages.First(m => m.Name == "S6F11_LotStarted");
+                    Assert.True(((Button)window.FindName("SendButton")).IsEnabled);
+                    send = window.SendSelectedAsync();
+                });
+                await Within(send);
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 4, "보낸 메시지와 답이 보이지 않는다");
+                _wpf.Run(() =>
+                {
+                    Assert.Contains("S6F12을 받았다", ((TextBlock)window.FindName("StatusText")).Text);
+                    var rows = Grid(window, "LiveGrid").Items.Cast<SecsLogRow>().ToArray();
+                    Assert.Equal(new[] { "받음", "보냄", "보냄", "받음" }, rows.Select(r => r.DirectionText));
+                    Assert.Equal(new[] { "S1F1_AreYouThere", "S1F2_OnLineData", "S6F11_LotStarted", "S6F12_EventReportAck" }, rows.Select(r => r.Name));
+                    Assert.All(rows, r => Assert.Equal(SecsCheck.Same, r.Check));
+                    Assert.Equal("보냄 2 · 받음 2", ((TextBlock)window.FindName("LiveCountText")).Text);
+
+                    // '기록 안 함'을 켠 메시지는 목록과 파일에 남지 않는다.
+                    window.Smd.Messages.First(m => m.Name == "S1F1_AreYouThere").NoLogging = true;
+                });
+                Assert.NotNull(await Within(host.SendAsync(1, 1, true, null)));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 5, "답 한 줄만 더 보여야 한다");
+
+                // 자동 응답을 끄면 응답 메시지를 골라 손으로 답한다.
+                _wpf.Run(() =>
+                {
+                    ((ComboBox)window.FindName("AutoReplyBox")).SelectedIndex = 2;
+                    Grid(window, "MessageGrid").SelectedItem = window.Smd.Messages.First(m => m.Name == "S2F18_DateTimeData");
+                    Assert.Contains("요청을 보낸 뒤에", ((TextBlock)window.FindName("SendHintText")).Text);
+                });
+                var asked = host.SendAsync(2, 17, true, null);
+                await TestSupport.EventuallyAsync(
+                    () => On(() => ((TextBlock)window.FindName("SendHintText")).Text.Contains("S2F17 요청에 이 메시지로 답한다")), "받은 요청이 보내기 설명에 나오지 않는다");
+                _wpf.Run(() => send = window.SendSelectedAsync());
+                await Within(send);
+                Assert.Equal(Item.A("2026010112000000"), (await Within(asked))!.Root);
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 7, "손으로 보낸 답이 보이지 않는다");
+            }
+            finally
+            {
+                await Within(host.DisposeAsync().AsTask());
+                _wpf.Run(() =>
+                {
+                    window.StopSession();
+                    Assert.False(window.IsStarted);
+                    Assert.True(Box(window, "PortBox").IsEnabled);
+                    window.Close();
+                });
+            }
+
+            // 창을 닫은 뒤의 기록 파일: 뷰어가 그대로 읽는다.
+            var file = Assert.Single(Directory.GetFiles(_folder, "secs-*.log"));
+            var entries = SecsLog.Open(file).Entries;
+            Assert.Equal(new[] { "S1F1 W", "S1F2", "S6F11 W", "S6F12", "S1F2", "S2F17 W", "S2F18" }, entries.Select(e => e.SxFy));
+            Assert.All(entries, e => Assert.Null(e.Problem));
+        }
+
+        [Fact]
+        public void Wrong_connection_settings_are_explained_and_nothing_starts() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Box(window, "PortBox").Text = "70000";
+                Assert.False(window.StartSession());
+                Assert.False(window.IsStarted);
+                Assert.Contains("연결 설정이 틀렸다", ((TextBlock)window.FindName("StatusText")).Text);
+
+                Box(window, "PortBox").Text = "five";
+                Assert.False(window.StartSession());
+                Assert.False(window.IsStarted);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public void Closing_asks_about_an_unsaved_smd_and_the_next_window_remembers_the_settings() => _wpf.Run(() =>
+        {
+            var layout = new LayoutStore();
+            var smd = Path.Combine(_folder, "mine.smd");
+            File.Copy(SampleSmd(), smd);
+
+            var window = Open(layout);
+            Assert.True(window.OpenSmd(smd));
+            Box(window, "PortBox").Text = "5123";
+            ((ComboBox)window.FindName("RoleBox")).SelectedIndex = 1;
+            Press(window, "AddMessageButton");
+            Assert.True(window.IsSmdDirty);
+
+            window.AskOverride = _ => MessageBoxResult.Cancel;
+            window.Close();
+            Assert.True(window.IsVisible);
+            Assert.False(window.ConfirmClose());
+
+            // 예라고 답하면 저장하고 닫는다.
+            window.AskOverride = _ => MessageBoxResult.Yes;
+            window.Close();
+            Assert.False(window.IsVisible);
+            Assert.Equal(17, SmdFile.Load(smd).Messages.Count);
+            Assert.Equal("5123", layout["secs.port"]);
+            Assert.Equal("host", layout["secs.role"]);
+
+            var again = Open(layout);
+            try
+            {
+                Assert.Equal("5123", Box(again, "PortBox").Text);
+                Assert.Equal(1, ((ComboBox)again.FindName("RoleBox")).SelectedIndex);
+                Assert.Equal(17, again.Smd.Messages.Count); // 마지막에 쓴 SMD를 다시 연다.
+                Assert.False(again.IsSmdDirty);
+                Assert.True(again.ConfirmClose());
+            }
+            finally
+            {
+                again.Close();
+            }
+        });
+
+        private SecsWindow Open(LayoutStore? layout = null)
+        {
+            var window = new SecsWindow(layout ?? new LayoutStore(), _folder, new[] { TestSupport.Sample("secs", "log-formats") })
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -5000,
+                Top = -5000,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                AskOverride = _ => MessageBoxResult.No,
+            };
+            window.Show();
+            WpfThread.Settle();
+            return window;
+        }
+
+        private static string SampleSmd() => TestSupport.Sample("secs", "example.smd");
+
+        private static TextBox Box(Window window, string name) => (TextBox)window.FindName(name);
+
+        private static DataGrid Grid(Window window, string name) => (DataGrid)window.FindName(name);
+
+        private static void Press(Window window, string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        /// <summary>화면 스레드에서 값을 읽는다.</summary>
+        private T On<T>(Func<T> read)
+        {
+            T value = default!;
+            _wpf.Run(() => value = read());
+            return value;
+        }
+
+        private static async Task Within(Task task)
+        {
+            if (await Task.WhenAny(task, Task.Delay(Limit)) != task) throw new TimeoutException("제한 시간 안에 끝나지 않았다.");
+            await task;
+        }
+
+        private static async Task<T> Within<T>(Task<T> task)
+        {
+            if (await Task.WhenAny(task, Task.Delay(Limit)) != task) throw new TimeoutException("제한 시간 안에 끝나지 않았다.");
+            return await task;
+        }
+
+        private static int FreePort()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            return port;
+        }
+    }
+}

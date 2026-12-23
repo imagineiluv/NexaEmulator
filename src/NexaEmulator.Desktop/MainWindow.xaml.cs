@@ -423,7 +423,7 @@ namespace NexaEmulator.Desktop
 
             // 끌지를 저장보다 먼저 묻는다. 저장하지 않기로 답한 뒤 끄기를 취소하면, 고친 것이 저장된 것처럼 남는다.
             CommitPendingEdits();
-            if (!ConfirmClose() || !ConfirmDiscard())
+            if (!ConfirmClose() || !ConfirmDiscard() || !CloseSecsWindow())
             {
                 _closeWhenIdle = false;
                 return;

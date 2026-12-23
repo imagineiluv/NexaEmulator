@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SECSMessage>
+  <S1F1_AreYouThere>
+    <Header>
+      <MessageName>S1F1_AreYouThere</MessageName>
+      <Description>살아 있는지 묻기</Description>
+      <Stream>1</Stream>
+      <Function>1</Function>
+      <Direction>H&lt;-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem />
+  </S1F1_AreYouThere>
+  <S1F2_OnLineData>
+    <Header>
+      <MessageName>S1F2_OnLineData</MessageName>
+      <Description>살아 있음(장비의 답)</Description>
+      <Stream>1</Stream>
+      <Function>2</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <A ItemName="MDLN" Count="7" Fixed="False">EXAMPLE</A>
+        <A ItemName="SOFTREV" Count="5" Fixed="False">1.0.0</A>
+      </L>
+    </DataItem>
+  </S1F2_OnLineData>
+  <S1F13_EstablishComm>
+    <Header>
+      <MessageName>S1F13_EstablishComm</MessageName>
+      <Description>통신 시작 요청</Description>
+      <Stream>1</Stream>
+      <Function>13</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <A ItemName="MDLN" Count="7" Fixed="False">EXAMPLE</A>
+        <A ItemName="SOFTREV" Count="5" Fixed="False">1.0.0</A>
+      </L>
+    </DataItem>
+  </S1F13_EstablishComm>
+  <S1F14_EstablishCommAck>
+    <Header>
+      <MessageName>S1F14_EstablishCommAck</MessageName>
+      <Description>통신 시작 답</Description>
+      <Stream>1</Stream>
+      <Function>14</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <B ItemName="COMMACK" Count="1" Fixed="True">0x00</B>
+        <L ItemName="" Count="0" Fixed="True" />
+      </L>
+    </DataItem>
+  </S1F14_EstablishCommAck>
+  <S2F17_DateTimeRequest>
+    <Header>
+      <MessageName>S2F17_DateTimeRequest</MessageName>
+      <Description>시각 묻기</Description>
+      <Stream>2</Stream>
+      <Function>17</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem />
+  </S2F17_DateTimeRequest>
+  <S2F18_DateTimeData>
+    <Header>
+      <MessageName>S2F18_DateTimeData</MessageName>
+      <Description>시각 답</Description>
+      <Stream>2</Stream>
+      <Function>18</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <A ItemName="TIME" Count="16" Fixed="False">2026010112000000</A>
+    </DataItem>
+  </S2F18_DateTimeData>
+  <S2F41_Start>
+    <Header>
+      <MessageName>S2F41_Start</MessageName>
+      <Description>원격 명령: 작업 시작</Description>
+      <Stream>2</Stream>
+      <Function>41</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <A ItemName="RCMD" Count="5" Fixed="False">START</A>
+        <L ItemName="" Count="2" Fixed="True">
+          <L ItemName="" Count="2" Fixed="True">
+            <A ItemName="CPNAME" Count="5" Fixed="False">LOTID</A>
+            <A ItemName="CPVAL" Count="6" Fixed="False">LOT001</A>
+          </L>
+          <L ItemName="" Count="2" Fixed="True">
+            <A ItemName="CPNAME" Count="6" Fixed="False">RECIPE</A>
+            <A ItemName="CPVAL" Count="5" Fixed="False">RCP-A</A>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S2F41_Start>
+  <S2F41_Stop>
+    <Header>
+      <MessageName>S2F41_Stop</MessageName>
+      <Description>원격 명령: 작업 멈춤</Description>
+      <Stream>2</Stream>
+      <Function>41</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <A ItemName="RCMD" Count="4" Fixed="False">STOP</A>
+        <L ItemName="" Count="0" Fixed="True" />
+      </L>
+    </DataItem>
+  </S2F41_Stop>
+  <S2F42_HostCommandAck>
+    <Header>
+      <MessageName>S2F42_HostCommandAck</MessageName>
+      <Description>원격 명령 답</Description>
+      <Stream>2</Stream>
+      <Function>42</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <B ItemName="HCACK" Count="1" Fixed="True">0x00</B>
+        <L ItemName="" Count="0" Fixed="True" />
+      </L>
+    </DataItem>
+  </S2F42_HostCommandAck>
+  <S5F1_AlarmReport>
+    <Header>
+      <MessageName>S5F1_AlarmReport</MessageName>
+      <Description>알람 알림</Description>
+      <Stream>5</Stream>
+      <Function>1</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="3" Fixed="True">
+        <B ItemName="ALCD" Count="1" Fixed="True">0x80</B>
+        <U4 ItemName="ALID" Count="1" Fixed="True">1001</U4>
+        <A ItemName="ALTX" Count="9" Fixed="False">DOOR OPEN</A>
+      </L>
+    </DataItem>
+  </S5F1_AlarmReport>
+  <S5F2_AlarmAck>
+    <Header>
+      <MessageName>S5F2_AlarmAck</MessageName>
+      <Description>알람 알림 답</Description>
+      <Stream>5</Stream>
+      <Function>2</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <B ItemName="ACKC5" Count="1" Fixed="True">0x00</B>
+    </DataItem>
+  </S5F2_AlarmAck>
+  <S6F11_LotStarted>
+    <Header>
+      <MessageName>S6F11_LotStarted</MessageName>
+      <Description>이벤트: 작업 시작됨</Description>
+      <Stream>6</Stream>
+      <Function>11</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="3" Fixed="True">
+        <U4 ItemName="DATAID" Count="1" Fixed="True">1</U4>
+        <U4 ItemName="CEID" Count="1" Fixed="True">5000</U4>
+        <L ItemName="" Count="1" Fixed="True">
+          <L ItemName="" Count="2" Fixed="True">
+            <U4 ItemName="RPTID" Count="1" Fixed="True">100</U4>
+            <L ItemName="" Count="3" Fixed="True">
+              <A ItemName="LOTID" Count="6" Fixed="False">LOT001</A>
+              <U2 ItemName="WAFERCOUNT" Count="1" Fixed="True">25</U2>
+              <F4 ItemName="TEMP" Count="1" Fixed="True">23.5</F4>
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S6F11_LotStarted>
+  <S6F11_LotEnded>
+    <Header>
+      <MessageName>S6F11_LotEnded</MessageName>
+      <Description>이벤트: 작업 끝남</Description>
+      <Stream>6</Stream>
+      <Function>11</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="3" Fixed="True">
+        <U4 ItemName="DATAID" Count="1" Fixed="True">2</U4>
+        <U4 ItemName="CEID" Count="1" Fixed="True">5001</U4>
+        <L ItemName="" Count="1" Fixed="True">
+          <L ItemName="" Count="2" Fixed="True">
+            <U4 ItemName="RPTID" Count="1" Fixed="True">101</U4>
+            <L ItemName="" Count="2" Fixed="True">
+              <A ItemName="LOTID" Count="6" Fixed="False">LOT001</A>
+              <BOOLEAN ItemName="RESULT" Count="1" Fixed="True">True</BOOLEAN>
+            </L>
+          </L>
+        </L>
+      </L>
+    </DataItem>
+  </S6F11_LotEnded>
+  <S6F12_EventReportAck>
+    <Header>
+      <MessageName>S6F12_EventReportAck</MessageName>
+      <Description>이벤트 리포트 답</Description>
+      <Stream>6</Stream>
+      <Function>12</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <B ItemName="ACKC6" Count="1" Fixed="True">0x00</B>
+    </DataItem>
+  </S6F12_EventReportAck>
+  <S10F3_TerminalDisplay>
+    <Header>
+      <MessageName>S10F3_TerminalDisplay</MessageName>
+      <Description>단말에 글 보이기</Description>
+      <Stream>10</Stream>
+      <Function>3</Function>
+      <Direction>H-&gt;E</Direction>
+      <Wait>True</Wait>
+      <AutoReply>True</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <L ItemName="" Count="2" Fixed="True">
+        <B ItemName="TID" Count="1" Fixed="True">0x00</B>
+        <A ItemName="TEXT" Count="5" Fixed="False">HELLO</A>
+      </L>
+    </DataItem>
+  </S10F3_TerminalDisplay>
+  <S10F4_TerminalDisplayAck>
+    <Header>
+      <MessageName>S10F4_TerminalDisplayAck</MessageName>
+      <Description>단말에 글 보이기 답</Description>
+      <Stream>10</Stream>
+      <Function>4</Function>
+      <Direction>H&lt;-E</Direction>
+      <Wait>False</Wait>
+      <AutoReply>False</AutoReply>
+      <NoLogging>False</NoLogging>
+    </Header>
+    <DataItem>
+      <B ItemName="ACKC10" Count="1" Fixed="True">0x00</B>
+    </DataItem>
+  </S10F4_TerminalDisplayAck>
+</SECSMessage>

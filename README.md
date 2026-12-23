@@ -1,17 +1,22 @@
-# NexaEmulator
+# NexaOps.Simulator
 
-설비 PLC 에뮬레이터다. 이전 이름은 NexaLogic.Emulator다. 실제 설비 PLC 대신 이 프로그램을 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E·4E, 바이너리·ASCII).
+제품 테스터 모음이다. 설비나 상위 시스템이 없어도, 그 자리에 이 프로그램을 대신 띄워 놓고 클라이언트를 시험한다. 이전 이름은 NexaEmulator다(그전에는 NexaLogic.Emulator).
 
-이 문서에서 **클라이언트**는 설비 PLC에 MC 프로토콜로 붙어 값을 읽고 쓰는 상위 프로그램(설비 제어·보고 프로그램)이다. 에뮬레이터는 설비 PLC 쪽(서버)만 맡는다.
+이 문서에서 **클라이언트**는 시험할 대상이다: 설비 PLC에 MC 프로토콜로 붙거나, 장비·호스트와 HSMS로 SECS 메시지를 주고받는 상위 프로그램(설비 제어·보고 프로그램).
 
-- **태그**는 클라이언트 PLC 드라이버가 쓰는 MAP XML에서 읽는다. 블록 이름·장치 주소·항목이 모두 여기에 있고, 워크플로우는 블록 이름과 항목 이름으로 값을 읽고 쓴다. 클라이언트의 IOConfig.json은 없어도 된다([IOConfig](#ioconfig선택)).
-- **설비 동작**은 NexaFramework.Workflow 워크플로우로 만든다. 예를 들어 클라이언트가 요청 비트를 올리면 응답을 쓰고, ALIVE 비트를 1초마다 뒤집는다.
-- **장치 목록**(어떤 PLC를 어느 포트에 띄울지)은 사람이 `emulator.yaml`에 적는다. EqInfo.txt는 읽지 않는다.
-- **범위:** 설비 쪽 PLC만 흉내 낸다. MC 서버는 NexaLogic의 `NexaLogic.Plc.Simulator`를 그대로 쓴다(`lib\`). 그 앞에 [통신 이상](#통신-이상-흉내)을 넣는 중계를 둔다.
+| 테스터 | 대신하는 것 | 통신 | 여는 곳 |
+| --- | --- | --- | --- |
+| [PLC 에뮬레이터](#plc-에뮬레이터) | 설비 PLC | MELSEC MC 3E·4E(바이너리·ASCII) | `NexaEmulator.exe`의 메인 창. 창 없이는 `NexaEmulator.Console.exe` |
+| [SECS 시뮬레이터](#secs-시뮬레이터) | 장비 또는 호스트 | HSMS(SECS-II 메시지) | 메인 창 위의 "SECS" 단추 |
+| 시험용 MC 클라이언트 | 클라이언트(PLC에 붙는 쪽) | MC 3E·4E | `tools\MCProtocolTestSet`(받아 온 실행 파일) |
+
+- 테스터는 한 프로그램(`NexaEmulator.exe`)에 들어 있다. 배포물은 `dist` 폴더 하나다.
+- 레포 이름만 바뀌었다. 실행 파일, 솔루션(`NexaEmulator.sln`), 설정 폴더(`%LOCALAPPDATA%\NexaEmulator`), 서비스 이름은 그대로 NexaEmulator다.
+- 테스터를 더하면 이 표에 줄을 더하고, 아래에 그 테스터의 절을 둔다.
 
 ## 빌드(Visual Studio 2019, 폐쇄망)
 
-이 레포만 받아서 빌드한다. 하위 모듈은 없다. NexaLogic·NexaFramework는 빌드한 DLL을 `lib\`에 넣어 두었다. 출처와 해시는 [lib/README.md](lib/README.md)에 있다.
+이 레포만 받아서 빌드한다. 하위 모듈은 없다. NexaLogic·NexaFramework·NexaGEM은 빌드한 DLL을 `lib\`에 넣어 두었다. 출처와 해시는 [lib/README.md](lib/README.md)에 있다.
 
 **필요한 것:**
 
@@ -20,7 +25,7 @@
 
   | 프로젝트 | 패키지 |
   | --- | --- |
-  | Core | YamlDotNet 18.1.2, System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions(버전은 Core 프로젝트 파일) |
+  | Core | YamlDotNet 18.1.2, System.Text.Json, Microsoft.Bcl.AsyncInterfaces, System.Collections.Immutable, System.Diagnostics.DiagnosticSource, System.Runtime.CompilerServices.Unsafe, System.Threading.Channels, System.Threading.Tasks.Dataflow, System.Threading.Tasks.Extensions, Microsoft.Extensions.Options, Microsoft.Extensions.Logging.Abstractions(버전은 Core 프로젝트 파일. 뒤의 둘은 SECS 시뮬레이터가 쓰고, Microsoft.Extensions.DependencyInjection.Abstractions와 Microsoft.Extensions.Primitives가 함께 온다) |
   | Tests | xunit 2.4.2, xunit.runner.visualstudio 2.4.5, Microsoft.NET.Test.Sdk 16.11.0 |
   | `-Vs2019Check`일 때만 | Microsoft.Net.Compilers.Toolset 3.11.0 |
 
@@ -46,7 +51,16 @@
 
 **프로젝트 규칙:** 프로젝트는 classic csproj, .NET Framework 4.8, C# 9이다. SDK 형식으로 바꾸면 VS 2019가 프로젝트를 언로드한다. 새 `.cs` 파일은 `.csproj`에 적어야 컴파일된다. `ProjectFileTests`가 빠진 파일을 잡는다.
 
-## 실행
+## PLC 에뮬레이터
+
+실제 설비 PLC 대신 띄우면 클라이언트의 PLC 드라이버가 여기에 붙는다(MELSEC MC 3E·4E, 바이너리·ASCII). 에뮬레이터는 설비 PLC 쪽(서버)만 맡는다.
+
+- **태그**는 클라이언트 PLC 드라이버가 쓰는 MAP XML에서 읽는다. 블록 이름·장치 주소·항목이 모두 여기에 있고, 워크플로우는 블록 이름과 항목 이름으로 값을 읽고 쓴다. 클라이언트의 IOConfig.json은 없어도 된다([IOConfig](#ioconfig선택)).
+- **설비 동작**은 NexaFramework.Workflow 워크플로우로 만든다. 예를 들어 클라이언트가 요청 비트를 올리면 응답을 쓰고, ALIVE 비트를 1초마다 뒤집는다.
+- **장치 목록**(어떤 PLC를 어느 포트에 띄울지)은 사람이 `emulator.yaml`에 적는다. EqInfo.txt는 읽지 않는다.
+- **범위:** 설비 쪽 PLC만 흉내 낸다. MC 서버는 NexaLogic의 `NexaLogic.Plc.Simulator`를 그대로 쓴다(`lib\`). 그 앞에 [통신 이상](#통신-이상-흉내)을 넣는 중계를 둔다.
+
+### 실행
 
 `dist\NexaEmulator.exe`를 실행한다. 설정 파일(`.yaml`)은 다음 순서로 찾는다.
 
@@ -92,7 +106,7 @@ remote:                             # 생략하면 원격 제어를 켜지 않�
 - 경로는 따옴표 없이 적거나 작은따옴표로 감싼다. 큰따옴표 안에서는 `\`가 이스케이프 문자라 `"C:\Client\bin"`은 틀린다.
 - 예전 `emulator.json`은 읽지 않는다. 위 모양으로 옮겨 적는다.
 
-### IOConfig(선택)
+#### IOConfig(선택)
 
 MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클라이언트의 IOName을 쓰고 싶을 때만 장치에 IOConfig.json을 적는다. 예제는 `samples\emulator-ioconfig.yaml`이다.
 
@@ -173,7 +187,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 - **끄기:** 접속을 받는 장치가 있을 때 창을 닫으면 끌지 묻는다. "다음부터 묻지 않는다"를 켜고 끄면 묻지 않는다. 다시 묻게 하려면 `layout.txt`에서 `askOnClose` 줄을 지운다.
 - **표의 열:** 머리글의 경계를 끌면 너비가, 머리글을 끌면 순서가 바뀐다. 머리글을 오른쪽 단추로 누르면 열을 숨기고 다시 보이거나, 너비와 순서를 처음대로 돌린다. 이것도 `layout.txt`에 남는다(예: `grid.TagGrid.블록=180`).
 
-### 창 없이 띄우기(콘솔 모드)
+#### 창 없이 띄우기(콘솔 모드)
 
 화면이 필요 없는 PC(시험 장비 옆, 원격 접속, 작업 스케줄러)에서는 `dist\NexaEmulator.Console.exe`로 띄운다. 같은 폴더의 DLL을 같이 쓰고, 설정 파일·워크플로우·기록 파일은 화면과 똑같다.
 
@@ -200,7 +214,7 @@ MAP만으로 모두 돌아간다. 워크플로우에서 블록 이름 대신 클
 - 같은 설정 파일로는 하나만 돈다(화면이나 다른 콘솔 창, 서비스가 돌고 있으면 종료 코드 6). 화면도 이미 돌고 있는 설정이면 장치를 띄우지 않고 알린다. 그쪽을 멈춘 뒤 다시 시작을 누른다. 설정 파일이 다르면 여럿 띄워도 된다(포트는 달라야 한다). `--check`는 막지 않는다.
 - 기대 시험에 `--free-ports`를 붙이면 설정의 포트 대신 빈 포트에 따로 띄워, 같은 설정이 화면·서비스에서 돌거나 포트를 다른 프로그램이 써도 돌린다. 하나만 도는 표시를 잡지 않고, 설정의 원격 제어와 기록 파일은 쓰지 않는다(그쪽과 섞이지 않게). 실제 클라이언트는 붙지 않으므로 클라이언트 쪽 움직임은 기대 파일의 client 단계로 적는다.
 
-### Windows 서비스로 두기
+#### Windows 서비스로 두기
 
 PC를 켜면 로그온 없이 에뮬레이터가 뜨게 한다. **관리자 PowerShell**에서 설치한다. 설정 파일은 전체 경로로 적히고, 서비스는 권한이 작은 LocalService 계정으로 돈다(예전 판은 LocalSystem).
 
@@ -220,7 +234,7 @@ Invoke-RestMethod http://127.0.0.1:8790/api/health     # 상태 끝점
 - 관리자 권한이 없으면 sc.exe가 거부하고 종료 코드 7이다.
 - 설치가 되는 PC인지 미리 보려면 관리자 PowerShell에서 `.\tools\Test-Service.ps1`을 돌린다. 시험용 서비스(`NexaEmulatorCheck`)와 폴더(`C:\NexaServiceCheck`)를 만들어 설치·시작·강제 종료 뒤 다시 뜨기·제거를 보고 모두 지운다. CI도 push와 PR마다 돌린다.
 
-### 기대 시험(`--expect`)
+#### 기대 시험(`--expect`)
 
 클라이언트와 주고받는 순서를 자동으로 확인할 때 쓴다. 기대 파일(YAML)에 "REQ가 1이 되면 3초 안에 REPLY가 1"처럼 적고 `--expect`로 주면, 장치를 띄운 채 조건을 보다가 통과·실패를 적고 끝난다. 실패한 기대가 있으면 종료 코드 4. 다 보기 전에 Ctrl+C로 멈추면 그때까지 실패가 없어도 통과가 아니라 8이다. `--report`를 주면 결과를 JUnit XML로(확장자가 `.trx`면 TRX로) 써서 CI 보고 도구가 읽는다. 결과 파일을 쓰지 못하면 9다. 샘플은 `samples\emulator.expect.yaml`이고, CI(`build.yml`)가 dist로 이것을 돌린다.
 
@@ -271,7 +285,7 @@ client:
 - 결과에는 "클라이언트 단계" 하나로 맨 앞에 나온다(끝낸 단계 수/모든 단계 수). 장치가 거절하거나(이상 종료 코드) 응답이 5초 안에 오지 않거나 wait가 제때 참이 되지 않으면 실패한다.
 - `client`가 있으면 단계가 모두 끝나고(실패해도) when·then 기대가 모두 정해질 때 끝난다. never만 있으면 마지막 단계에서 끝나므로, 더 보려면 마지막에 `delay` 단계를 둔다. `expectations` 없이 `client`만 적어도 된다.
 
-### 원격 제어(HTTP, JSON)
+#### 원격 제어(HTTP, JSON)
 
 스크립트·시험 도구가 띄운 장치를 다루게 한다. 설정에 `remote:`를 적거나 콘솔 모드에 `--remote 8790`을 주면 켜진다(화면도 설정의 `remote`를 따른다). **127.0.0.1에서만 받는다. `remote.token`을 정하지 않으면 인증이 없어, 이 PC에 로그인한 모든 사용자의 프로그램이 태그를 쓸 수 있다.** 브라우저가 다른 사이트에서 보낸 요청(Origin 헤더, 127.0.0.1·localhost가 아닌 Host, JSON이 아닌 본문)은 거절한다. http.sys를 쓰지 않아 관리자 권한이나 URL 예약이 필요 없다. 포트를 못 열면 장치는 그대로 돌고 경고만 낸다.
 
@@ -314,7 +328,7 @@ Invoke-RestMethod "$api/faults" -Method Put -ContentType application/json -Body 
   Invoke-RestMethod "$api/tags/LOT_START_REQ?as=client" -Method Put -ContentType application/json -Body '{"values": {"QTY": 25, "REQ": 1}}'
   ```
 
-### 에이전트 도구(MCP, `--mcp`)
+#### 에이전트 도구(MCP, `--mcp`)
 
 NexaCoder나 Claude Code 같은 에이전트가 사양서를 보고 워크플로우·기대 파일을 쓸 때 부르는 도구를 내놓는다. 장치 목록, MAP 찾기, 노드 목록, 검사, 기대 시험, 띄운 장치의 읽기·쓰기가 있다. 콘솔 모드의 stdio MCP 서버(한 줄에 JSON-RPC 하나, UTF-8)라 따로 설치할 런타임이 없다. 입력이 닫히면 띄운 장치를 닫고 끝난다.
 
@@ -374,7 +388,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 인자나 설정이 틀리면 도구 오류(`isError`)로 까닭을 돌려준다. 실패한 기대는 오류가 아니라 결과다(종료 코드 4를 적는다).
 - stdout에는 MCP 메시지만 쓴다. 사람이 볼 줄과 에뮬레이터 오류는 stderr로 간다. 기록 파일은 콘솔 모드처럼 남는다(빈 포트에 따로 띄운 것은 남기지 않는다).
 
-### 통신 기록 재생(`--replay`)
+#### 통신 기록 재생(`--replay`)
 
 통신 기록 파일(`logs\comm-날짜.log`)에 남은 클라이언트 쓰기(구분 "쓰기")를 클라이언트처럼 다시 보낸다. 현장에서 남긴 기록으로 같은 순서를 에뮬레이터(또는 실제 PLC)에 다시 일으켜 워크플로우·클라이언트 반응을 본다. 설정 파일 없이 쓰고, 대상에 MC 3E 일괄 쓰기(워드 1401 0000, 비트 "×N점"은 1401 0001)로 기록의 시각 간격대로 보낸다.
 
@@ -389,7 +403,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 거절(이상 종료 코드)과 실패(시간 초과·끊김)는 줄마다 적는다. 끊기면 다음 쓰기 전에 다시 붙는다. 그런 것이 하나라도 있으면 종료 코드 5. `-v`는 보낸 쓰기도 모두 적는다.
 - 기록에는 값만 있고 클라이언트의 읽기 응답 처리는 없다. 쓰기 사이에 클라이언트가 무엇을 읽고 판단했는지는 다시 일으키지 않는다.
 
-### 부하 시험(`--bench`)
+#### 부하 시험(`--bench`)
 
 연결 여러 개로 같은 주소를 읽거나 써서 응답 시간과 처리량을 잰다. 에뮬레이터든 실제 PLC든 된다.
 
@@ -409,7 +423,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 응답 시간은 요청을 보내기 시작해 응답을 다 받기까지다(같은 PC면 네트워크보다 프로세스 일정이 더 크게 보인다). 통신 이상(지연·오류)을 같이 넣어 클라이언트 설정값을 잡는 데도 쓴다.
 - 거절·실패가 하나라도 있으면 종료 코드 5. 실패한 연결은 0.1초 쉬고 다시 붙는다.
 
-## 워크플로우
+### 워크플로우
 
 워크플로우는 장치의 `workflowFolder`에 있는 `*.workflow` 파일(NexaFramework.Workflow canonical v2 JSON) 하나에 하나씩 들어 있다. 화면에서 만들고 저장하면 된다.
 
@@ -530,7 +544,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
   - 화면에서는 속성 탭(노드)과 트리거 탭의 "함께 볼 조건", "조건 묶기" 칸에 적는다. 잘못 적은 조건과 없는 태그·항목은 워크플로우 경고로 알려 준다.
 - 워크플로우는 장치마다 따로 돈다. 다른 장치의 값을 읽거나 쓸 수 없다.
 
-## 예제
+### 예제
 
 **`samples\emulator.yaml`**: 장치 EQ01_PLC 하나(127.0.0.1:5000). MAP 형식을 두루 쓰는 작은 예제다. 같은 장치에 IOConfig를 더한 것이 `samples\emulator-ioconfig.yaml`이다.
 
@@ -637,7 +651,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - RFID_IP 3(캐리어 ID 수동 입력 창)과 0(설비가 내릴 때의 창)을 설비가 언제 쓰는지, CARRIER_CONFIRM_CHECK를 누가 1로 쓰는지는 찾지 못했다.
 - 특정 설비에만 있는 것은 넣지 않았다: 매거진 배출(M_UNLOAD_REQUEST), 트레이 완료(UD_TRAY_COMP_EVENT), 챔버 스텝(REPORT_STEP_START·END), 지그 사용 확인(REPORT_MATERIAL_EVENT), 투입 모드 바꾸기(INPUT_MODE_CHG_REQUEST), 하위 설비 레시피 확인, 자재 잔량(MATERIAL_LEVEL). 필요하면 위와 같은 모양으로 만든다.
 
-## MAP 형식
+### MAP 형식
 
 ```xml
 <PLCDriver>
@@ -683,7 +697,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 같은 모양(표현·점수·배율) 항목끼리 `plc.copy`로 옮기면 워드를 그대로 옮긴다. `4464.10`처럼 글자로 다시 쓰면 바뀌는 값도 그대로 간다.
 - EXP는 `가수E지수`로 쓴다. 에뮬레이터 화면에서는 `25.5`처럼 보통 수도 받아 `255E-1`로 쓴다.
 
-## MAP을 쓸 때의 주의점
+### MAP을 쓸 때의 주의점
 
 - **워드 비트 항목은 `Points="1:1"`(여러 비트면 `"n:n"`)로 적는다.** `Points="0:1"`이면 클라이언트에서 빈 값으로 읽히고 쓰기는 오류가 난다.
   - 에뮬레이터는 `0:1`을 1비트로 다루고 태그 탭에 경고를 낸다.
@@ -693,7 +707,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 비트 항목은 화면에서 MELSEC 표기(`W1000.1`)로 보인다.
 - 에뮬레이터가 워드 비트 항목을 쓸 때는 그 비트만 바꾼다(시뮬레이터의 마스크 쓰기). 같은 워드의 다른 비트를 클라이언트가 동시에 써도 그 값을 덮지 않는다. 비트 장치 블록에서 항목 사이의 빈 점도 그대로 둔다.
 
-## 통신 이상 흉내
+### 통신 이상 흉내
 
 클라이언트가 PLC 응답이 늦거나, 오류로 답하거나, 아예 답이 없거나, 깨지거나 끊긴 응답이 오거나, 연결이 끊길 때 어떻게 하는지(시간 초과, 재시도, 재연결, 알람) 본다.
 
@@ -720,6 +734,169 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 설정 파일에는 남지 않는다. 다시 시작하거나 프로그램을 다시 열면 꺼진다.
 - 장치 카드의 "연결 끊기"(받지 않기)와 다르다. 그것은 새 접속도 막고, 이것은 다시 붙는 것을 보려고 끊는다.
 
+## SECS 시뮬레이터
+
+장비나 호스트 대신 띄워 클라이언트와 SECS 메시지를 주고받는 창이다. 메인 창 위의 "SECS" 단추로 연다. PLC 에뮬레이터의 설정(`emulator.yaml`)과는 따로 돌고, 메인 창을 닫으면 같이 닫힌다.
+
+- **맡는 쪽:** 장비 또는 호스트. HSMS(TCP)의 Passive(포트를 열고 기다림)와 Active(접속함).
+- **하는 일:** 메시지 정의(SMD)를 만들고 고친다. 메시지를 골라 보내고, 받은 요청에 답한다. 오간 메시지를 SMD와 비교한다. 로그 파일을 열어 보고, 로그에서 SMD를 만든다.
+- **범위:** 메시지 수준의 시뮬레이터다. GEM 절차(통신·제어 상태 모델, 리포트 정의, 알람 관리 등)는 스스로 하지 않는다. 받은 요청에는 SMD에 적어 둔 응답 메시지를 그대로 보낸다. SECS-I(RS-232)는 없다. 창 하나가 연결 하나다.
+- **통신:** HSMS 연결과 SECS-II 본문 읽기·쓰기는 NexaGEM의 `NexaGEM.SecsCore`가 한다(`lib\`).
+
+### 연결
+
+창 위쪽에 연결 설정을 적고 "연결 시작"을 누른다.
+
+| 칸 | 내용 |
+| --- | --- |
+| 역할 | 시뮬레이터가 맡을 쪽. 클라이언트가 호스트면 장비를 고른다. |
+| 방식 | Passive 또는 Active. 클라이언트와 반대로 고른다. |
+| 주소, 포트 | Passive면 받을 주소와 포트(모든 주소는 `0.0.0.0`), Active면 상대 주소와 포트. 같은 PC면 `127.0.0.1`. |
+| Device ID | 0~65535. 클라이언트와 같아야 한다. |
+| T3, T5, T6, T7, T8 | 초. T3은 응답 제한, T5는 다시 접속하는 간격이다. |
+| 링크 테스트 | 링크 테스트를 보내는 간격(초). 0이면 보내지 않는다. |
+| 받은 요청에 자동 응답 | 아래 [자동 응답](#자동-응답). |
+| S1F13 먼저 보내기 | 연결되자마자 통신 시작 요청(S1F13)을 보낸다. |
+
+- 끊기면 "연결 중지"를 누를 때까지 스스로 다시 붙는다(Passive는 다시 기다리고, Active는 T5 뒤에 다시 접속한다).
+- Passive에서 그 포트를 다른 프로그램이 쓰고 있으면 알리고, 비면 연다.
+- 연결 설정, 마지막에 연 SMD, 칸 너비, 표의 열(너비·순서·숨김), 본문 보기(항목·글)는 `%LOCALAPPDATA%\NexaEmulator\layout.txt`에 기억한다.
+
+### SMD(메시지 정의)
+
+SMD는 메시지 정의를 모은 XML 파일(`.smd`)이다. 메시지마다 이름, Stream, Function, 방향, W 비트, 본문 구조와 값을 적는다.
+
+- **파일:** 새로 만들기, 열기, 저장(Ctrl+S), 다른 이름으로 저장. 이 프로그램이 모르는 헤더 항목·속성·주석은 저장해도 남는다.
+- **메시지:** + 단추로 빈 메시지를, "표준 메시지 넣기"로 자주 쓰는 표준 메시지를 넣는다(S1F1·F3·F13·F15·F17, S2F13·F15·F17·F31·F33·F35·F37·F41, S5F1·F3, S6F11, S10F1·F3과 그 응답. 36개). 본문 값은 예시이므로 고쳐 쓴다.
+- **머리:** 이름, Stream(0~127), Function(0~255), 방향, 설명, W, 자동 응답, 기록 안 함.
+
+  | 방향 | 뜻 |
+  | --- | --- |
+  | `H->E` | 호스트가 보낸다. |
+  | `H<-E` | 장비가 보낸다. |
+  | `H<->E` | 양쪽이 보낸다. |
+
+- **본문(항목):** 항목을 넣고, 복제하고, 위아래로 옮기고, 지운다. 고른 항목의 형식, 이름, 개수, 고정, 값을 고친다.
+  - 형식: `L A B BOOLEAN U1 U2 U4 U8 I1 I2 I4 I8 F4 F8 J X`. `X`는 형식이 정해지지 않은 항목이고, 보낼 때는 글자(`A`)로 보낸다.
+  - 값: 글자는 그대로, 숫자·`BOOLEAN`은 빈칸으로 나눠 적는다(`1 2 3`, `True False`). 바이트는 `0x00 0xFF`나 `0 255`.
+  - 개수와 고정: 받은 메시지를 정의와 비교할 때 쓴다. 고정이면 개수가 꼭 같아야 하고, 아니면 그 개수까지다. 고정을 끈 리스트에 항목을 하나만 두면 그 항목이 되풀이되는 가변 리스트다.
+  - 값이 형식에 맞지 않으면 편집 칸 아래에 까닭이 나온다.
+- **본문(글):** "글"을 누르면 본문을 글로 보고 고친다. 로그의 본문을 붙여 넣을 때 쓴다. "글을 본문에 적용"(Ctrl+Enter)을 누르거나, 다른 메시지를 고르거나, 보낼 때 적용한다.
+
+  ```
+  <L [3]
+    DATAID=<U4 [1] 1>
+    CEID=<U4 [1] 5000>
+    <L [0]>
+  >
+  ```
+
+  읽을 때는 이름(`이름=`)과 개수(`[3]`)를 빼도 되고, `<L,2`, 작은따옴표, `/* 주석 */`도 받는다.
+
+### 보내기와 답하기
+
+메시지를 고르고 "보내기"를 누른다(목록의 줄을 두 번 눌러도 된다). 단추 옆에 지금 보내면 어떻게 되는지가 적혀 있다.
+
+- **요청(홀수 Function):** 새 SystemBytes로 보낸다. W가 켜져 있으면 T3 동안 답을 기다리고, 받은 답(또는 시간 초과)을 알린다.
+- **응답(짝수 Function):** 클라이언트가 보냈고 아직 답을 받지 못한 요청 가운데, 같은 Stream의 Function-1인 가장 최근 것에 답한다. 그런 요청이 없으면 보내지 않고 알린다.
+- **Function 0(SxF0, 중단):** 같은 Stream의 요청에 중단으로 답한다. 본문 없이 보낸다.
+- 방향이 지금 역할과 맞지 않는 메시지도 보낼 수는 있다. 맞지 않는다고 단추 옆에 적는다.
+
+#### 자동 응답
+
+| 고르는 것 | 받은 요청(W)에 |
+| --- | --- |
+| 정의가 있으면 모두 | SMD에서 같은 Stream, Function+1, 이 역할이 보내는 방향인 정의를 찾아 그 값으로 답한다. 정의가 없어도 S1F1과 S1F13에는 기본 답을 한다. |
+| 자동 응답을 켠 메시지만 | 그 요청의 정의에 "자동 응답"이 켜져 있을 때만 위와 같이 답한다. |
+| 하지 않음 | 답하지 않는다. 응답 메시지를 골라 손으로 보낸다. |
+
+자동으로 답하지 않은 요청에는 응답 메시지를 골라 손으로 답한다. 답하지 않으면 클라이언트 쪽에서 T3 시간 초과가 된다(일부러 시간 초과를 볼 때 쓴다).
+
+### 주고받은 메시지
+
+창 아래에 오간 메시지가 쌓인다: 시각, 방향(보냄·받음), SxFy, 이름, SystemBytes, SMD와 비교한 결과, 본문. 줄을 고르면 오른쪽에 본문이 항목 이름과 함께 나온다.
+
+| SMD와 비교 | 뜻 |
+| --- | --- |
+| 맞음 | 그 방향의 같은 SxFy 정의와 구조(형식, 길이, 항목 수)가 맞다. 값은 보지 않는다. |
+| 다름 N | 정의와 다른 곳이 N군데다. 줄을 고르면 본문 위에 다른 점이 나온다. |
+| 정의 없음 | SMD에 그 메시지가 없다. |
+| 읽지 못함 | 본문을 풀지 못했다. |
+
+- 같은 내용을 기록 파일 `secs-yyyyMMdd.log`에도 남긴다. 폴더는 `%LOCALAPPDATA%\NexaEmulator\logs`다(설정 파일의 `logs.folder`를 따르지 않는다). 파일 경로는 목록 위에 나온다. 이 파일은 로그 뷰어가 그대로 읽는다.
+- SECS 기록 파일은 오래되어도 스스로 지우지 않는다(`logs.keepDays`는 PLC 에뮬레이터의 기록 파일에만 든다).
+- "기록 안 함"을 켠 메시지는 목록과 파일에 남기지 않는다(자주 오가는 확인 메시지).
+- 목록에는 5,000줄까지만 둔다. 파일에는 모두 남는다.
+- "로그 뷰어로"를 누르면 이 목록을 로그 뷰어 탭으로 보낸다(찾기, SMD 만들기).
+
+### 로그 뷰어
+
+로그 파일을 열어 메시지 단위로 본다. "로그 열기"를 누르거나 파일을 창에 끌어다 놓는다.
+
+- **형식:** 파일을 열면 쓸 수 있는 형식마다 읽어 보고 가장 많이 알아낸 형식을 고른다. 고른 형식이 "로그 형식"에 나오고, 바꾸면 그 형식으로 다시 읽는다.
+- **로그를 남긴 쪽:** 로그의 보냄·받음이 장비 기준인지 호스트 기준인지 고른다. SMD의 방향과 맞출 때 쓴다.
+- **찾기:** SxFy, 이름, 본문의 글. 낱말을 띄어 쓰면 모두 맞는 줄만 보인다. "SMD와 다른 것만"은 다름·정의 없음·읽지 못함만 남긴다.
+- **비교:** 시뮬레이터 탭에 열어 둔 SMD와 비교한다. SMD를 고치면 다시 비교한다.
+- **파일 인코딩:** UTF-8이 아니면 코드 페이지 949로 읽는다. 다른 프로그램이 쓰고 있는 파일도 연다.
+
+#### 업체마다 다른 로그
+
+읽은 로그는 모두 같은 모양(시각, 방향, SxFy, W, SystemBytes, 본문)으로 바꿔서 쓴다. 뷰어, 비교, SMD 만들기는 그 모양만 본다. 다른 것은 읽는 부분뿐이다.
+
+- **자동 형식:** 설정 없이 읽는다. 줄에 `S6F11` 같은 표기가 있으면 메시지의 시작으로 보고, 같은 줄이나 다음 줄부터 이어지는 `<…>`를 본문으로 읽는다. 방향(`SEND`/`RECV`, `송신`/`수신`, `→`/`←` 등), 시각, SystemBytes는 그 줄에서 찾는다.
+- **형식 파일:** 첫 줄이 다르게 생긴 로그는 JSON 파일 하나로 더한다. 코드를 고치지 않는다. `%LOCALAPPDATA%\NexaEmulator\secs\log-formats` 폴더에 `*.json`으로 두면 다음에 창을 열 때 "로그 형식"에 나온다. 예제는 `samples\secs\log-formats\example-vendor.json`이다.
+
+  ```json
+  {
+    "name": "예제 업체",
+    "header": "^\\[(?<time>\\d+)\\] (?<dir>\\S+) Stream=(?<s>\\d+) Function=(?<f>\\d+) Wbit=(?:(?<w>1)|0) TxID=(?<sb>\\d+)",
+    "sent": "^EQ",
+    "received": "^HOST",
+    "bodyPrefix": "^\\[\\d+\\]",
+    "systemBytesHex": false
+  }
+  ```
+
+  | 항목 | 내용 |
+  | --- | --- |
+  | `name` | 화면에 보일 이름. |
+  | `header` | 메시지가 시작하는 줄의 정규식. 이름 붙은 그룹 `s`(Stream)와 `f`(Function)는 꼭 있어야 한다. `w`(W 비트), `time`, `dir`(방향 글자), `sb`(SystemBytes)는 선택이다. |
+  | `sent`, `received` | 보냄·받음을 뜻하는 글의 정규식. `dir` 그룹이 있으면 그 글에서, 없으면 줄 전체에서 찾는다. |
+  | `bodyPrefix` | 본문 줄마다 앞에 붙는 글(시각 등)의 정규식. 읽기 전에 지운다. |
+  | `systemBytesHex` | SystemBytes가 10진수면 `false`. 기본은 16진수다. |
+
+- **읽지 못하는 것:** 본문이 `<…>` 표기가 아닌 로그(바이트 덤프만 있는 로그, 본문이 XML인 로그). 본문이 잘리거나 가려진 메시지는 "읽지 못함"으로 표시한다.
+
+### 로그로 SMD 만들기
+
+로그 뷰어의 "SMD 만들기"는 읽어 둔 메시지에서 SMD를 만들어 시뮬레이터 탭에 새 SMD로 연다(저장은 직접 한다).
+
+- 같은 방향의 같은 SxFy는 구조가 맞으면 정의 하나로 합친다.
+- 개수가 달랐던 리스트는 항목 하나를 되풀이하는 가변 리스트로, 길이가 달랐던 값은 가장 긴 길이의 가변 항목으로 적는다.
+- 구조가 달라 합칠 수 없으면 이름에 `_2`, `_3`을 붙여 따로 적고, 그렇게 한 메시지를 알린다.
+- 방향은 "로그를 남긴 쪽"으로 정한다. 로그에 방향이 없으면 `H<->E`다.
+- 메시지 이름과 항목 이름은 보통 로그에 없다. 열어 둔 SMD에 구조가 맞는 정의가 있으면 거기서 이름을 가져온다. 없으면 메시지 이름은 `S6F11`처럼 적고 항목 이름은 비워 둔다.
+- 값은 로그에서 처음 본 것을 적는다.
+- 읽지 못한 메시지는 빼고 알린다.
+
+### SECS 예제
+
+`samples\secs`에 있다. 모두 지어낸 예제다.
+
+| 파일 | 내용 |
+| --- | --- |
+| `example.smd` | 메시지 16개: S1F1·F2, S1F13·F14, S2F17·F18, S2F41(시작·멈춤)·F42, S5F1·F2, S6F11(작업 시작·끝)·F12, S10F3·F4. |
+| `example-vendor.log` | 첫 줄이 `[시각] EQ>>HOST Stream=6 Function=11 Wbit=1 TxID=…` 꼴인 로그. 자동 형식으로는 읽지 못한다. |
+| `log-formats\example-vendor.json` | 위 로그를 읽는 형식 파일. |
+
+클라이언트가 호스트일 때 해 보기:
+
+1. `example.smd`를 연다. 역할은 장비, 방식은 클라이언트와 반대로(클라이언트가 Active면 Passive), 포트와 Device ID는 클라이언트와 같게 적는다.
+2. "연결 시작"을 누르고 클라이언트를 띄운다. 붙으면 상태가 "연결됨"이 된다.
+3. 클라이언트가 보낸 요청(S1F13, S2F41 등)이 아래 목록에 "받음"으로, SMD에 적힌 응답이 "보냄"으로 쌓인다.
+4. `S6F11_LotStarted`를 골라 "보내기"를 누른다. 클라이언트의 답(S6F12)이 "받음"으로 쌓인다.
+5. 로그 뷰어 탭에 `example-vendor.log`를 끌어다 놓고 "SMD 만들기"를 누른다. 시뮬레이터 탭에 메시지 4개짜리 새 SMD가 열린다.
+
 ## 확인한 것과 남은 것
 
 **확인했다:**
@@ -733,6 +910,9 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 기대 파일의 `client` 단계와 원격 제어 `?as=client`가 MC 일괄 쓰기로 `source: client` 트리거를 거는 것을 확인했다(테스트 `ClientWriterTests`, `ExpectationTests`, `RemoteControlTests`). 기대 시험 샘플이 이것으로 LOT 시작을 끝까지 주고받는다.
 - MCP 서버(`--mcp`)를 NexaCoder의 MCP 클라이언트(`nexacoder mcp`)에 붙여 도구 12개를 읽었다. 도구 호출(띄우기, 클라이언트처럼 쓰기, 읽기, 기대 시험, 닫기)은 콘솔 exe에 JSON 줄을 보내 확인했다(테스트 `McpServerTests`). 모델이 도구를 부르는 실제 세션은 아직 돌려 보지 않았다.
 - `--init-agent`로 시나리오 예제 복사본에 키트를 쓰고, 정해 둔 답을 보내는 가짜 모델 서버로 NexaCoder를 돌렸다. NexaCoder가 키트의 MCP 서버를 띄웠고, `AGENTS.md`와 레시피가 프롬프트에 들어갔다. 모델이 `plc_emu_tags`로 이름을 찾고 틀린 포트로 워크플로우를 쓰자 자동 검사가 실패 출력을 돌려주었고, 고친 뒤에는 검사가 통과했다(테스트 `AgentKitTests`는 키트의 모양을 본다). 실제 모델로는 아직이다.
+- SECS 시뮬레이터의 창을 시험에서 만들어, 호스트 노릇을 하는 세션과 HSMS(TCP)로 붙였다. 받은 요청에 SMD의 응답으로 답하기, 골라 보내기, 손으로 답하기, "기록 안 함", 기록 파일을 확인했다(테스트 `SecsWindowTests`). 세션끼리 주고받기, 끊긴 뒤 다시 붙기, 자동 응답 세 가지, 쓰이고 있는 포트 알리기, 접속을 기다리다 바로 멈추기는 `SecsSessionTests`가 본다.
+- SMD를 열어 그대로 저장하면 정의가 모두 같고, 모르는 헤더 항목이 남는다. 표준 메시지 36개가 모두 파일로 갔다가 돌아온다(테스트 `SecsSmdTests`).
+- 로그 뷰어가 이 프로그램의 기록 파일, NexaGEM 트레이스 파일과 로거 출력, 여러 줄 본문, 형식 파일로 더한 예제 로그를 읽는다. 로그로 만든 SMD로 그 로그를 비교하면 모두 맞는다(테스트 `SecsLogTests`, `SecsWindowTests`).
 
 **남았다:**
 
@@ -740,19 +920,23 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 클라이언트 프로그램 전체를 붙여 보지는 않았다. 드라이버만 붙였다. 시나리오 예제도 클라이언트 프로그램으로는 돌려 보지 않았다.
 - 시나리오에서 코드로 정하지 못한 것: 글자 블록의 워드 수, 알람 항목 이름 형식, REQUEST_PORT_STATE(클라이언트 3)에 대한 설비의 답.
 - 다중 블록 명령(0406/1406)은 에뮬레이터가 받지만, 시험에서 드라이버는 단일 블록 명령(0401/1401)만 보냈다. 태그로 고른 통신 이상이 다중 블록·랜덤 명령에 걸리는 것은 시험 프레임으로 확인했다(`CommFaultTests`).
+- SECS 시뮬레이터를 실제 클라이언트나 업체 드라이버와 붙여 보지 않았다. 시험에서 상대는 이 프로그램의 세션이다.
+- 실제 업체 로그와 현장의 SMD 파일로 확인하지 않았다(레포에는 지어낸 예제만 둔다). 실제 로그를 받아 형식 파일을 맞춰야 한다.
+- SECS 창은 시험과 화면 그림(밝게·어둡게)으로 확인했다. 프로그램을 띄워 손으로 눌러 보지는 않았다.
 
 ## 레포 구조
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험·통신 기록 재생·부하 시험(`Testing`), 원격 제어, MC 클라이언트, 에이전트용 MCP 서버(`Mcp`) |
+| `src/NexaEmulator.Core` | 설정, MAP·IOConfig 읽기, 장치(MC 서버), 워크플로우 노드·트리거·실행, 기대 시험·통신 기록 재생·부하 시험(`Testing`), 원격 제어, MC 클라이언트, 에이전트용 MCP 서버(`Mcp`), SECS 시뮬레이터의 로직(`Secs`: SMD, 본문 글, 로그 읽기, 로그로 SMD 만들기, SMD와 비교, HSMS 세션) |
 | `src/NexaEmulator.Console` | 창 없는 콘솔 모드(`NexaEmulator.Console.exe`). 인자와 Ctrl+C만 받고, 일은 Core의 `HeadlessRunner`가 한다 |
-| `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·20·24·32·40·48·64·256px)를 다시 만든다 |
-| `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함 |
-| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/ports`는 포트가 둘인 장치, `samples/scenario`는 로더·메인·언로더 시나리오 예제(기대 시험 포함) |
-| `lib` | NexaLogic·NexaFramework DLL과 출처 |
+| `src/NexaEmulator.Desktop` | WPF 화면(`NexaEmulator.exe`). SECS 시뮬레이터 창은 `SecsWindow`다. 앱 아이콘 원본은 `Assets`의 SVG이고, `tools\Make-AppIcon.ps1`이 Edge로 그려 `NexaEmulator.ico`(16·20·24·32·40·48·64·256px)를 다시 만든다 |
+| `tests/NexaEmulator.Tests` | xUnit 테스트. 샘플 핸드셰이크를 MC 프레임으로 끝까지 돌리는 테스트 포함. SECS 시뮬레이터는 `Secs*Tests` |
+| `samples` | 가짜 예제: emulator.yaml, emulator-ioconfig.yaml(IOConfig도 쓰는 것), 기대 시험(emulator.expect.yaml), MAP, IOConfig, 워크플로우(참고 워크플로우 포함). `samples/ports`는 포트가 둘인 장치, `samples/scenario`는 로더·메인·언로더 시나리오 예제(기대 시험 포함), `samples/secs`는 SECS 예제(SMD, 로그, 로그 형식 파일) |
+| `lib` | NexaLogic·NexaFramework·NexaGEM DLL과 출처 |
+| `docs` | `secs-simulator-design.md`: SECS 시뮬레이터의 설계와 남은 일 |
 | `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 기대 시험 샘플, 서비스 설치 시험. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
 | `tools/Test-Service.ps1` | Windows 서비스 설치 시험(관리자). `dist`를 시험용 서비스로 설치해 보고 지운다 |
 
-실제 클라이언트 설정 파일과 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.
+실제 클라이언트 설정 파일, 실제 SMD와 통신 로그, 클라이언트 PLC 드라이버·로그 DLL은 이 레포에 넣지 않는다.
