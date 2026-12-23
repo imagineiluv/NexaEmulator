@@ -17,7 +17,8 @@ namespace NexaEmulator.Runtime
     /// 클라이언트와 시뮬레이터 사이에서 MC 3E 요청·응답 프레임을 하나씩 넘겨 주는 중계.
     /// 시뮬레이터에는 통신 이상을 넣을 곳이 없어 여기서 넣는다: 응답 지연, 이상 종료 코드 응답, 응답 안 함, 주기 끊기.
     /// 시뮬레이터는 127.0.0.1의 빈 포트에서 받고, 클라이언트는 설정한 주소·포트의 이 중계에 붙는다.
-    /// 3E 바이너리(50 00)와 ASCII("5000")가 아닌 프레임이 오면 그 연결은 바이트를 그대로 넘긴다.
+    /// 4E(54 00 / "5400")는 시리얼 번호를 떼어 3E로 시뮬레이터에 넘기고, 응답에 같은 시리얼 번호를 붙여 4E로 돌려준다.
+    /// 3E·4E 바이너리(50 00·54 00)와 ASCII("5000"·"5400")가 아닌 프레임이 오면 그 연결은 바이트를 그대로 넘긴다.
     /// 시뮬레이터 연결과 응답 읽기는 <see cref="UpstreamTimeout"/> 안에 끝나야 한다. 넘으면 그 클라이언트 연결을 닫고 기록에 남긴다.
     /// </summary>
     internal sealed class McRelay : IAsyncDisposable
@@ -302,12 +303,13 @@ namespace NexaEmulator.Runtime
                         }
                         else
                         {
-                            await upstream.WriteAsync(request.Raw, 0, request.Raw.Length).ConfigureAwait(false);
+                            // 시뮬레이터는 3E만 알아듣는다: 4E는 3E로 바꿔 보내고 응답을 다시 4E로 바꾼다.
+                            await upstream.WriteAsync(request.Forward, 0, request.Forward.Length).ConfigureAwait(false);
                             var reading = McRequest.ReadResponseAsync(upstream, request.IsAscii);
                             await WithinAsync(reading, "시뮬레이터 응답이 오지 않았다: " + request.Describe()).ConfigureAwait(false);
                             var read = await reading.ConfigureAwait(false);
                             if (read is null) break;
-                            response = read;
+                            response = request.ToClient(read);
                         }
 
                         if (fault != null && fault.DelayMs > 0)
@@ -321,7 +323,7 @@ namespace NexaEmulator.Runtime
                             _relay.Notify(this, "오류 " + fault.EndCode.ToString("X4", CultureInfo.InvariantCulture) + " 응답: " + request.Describe());
                         if (fault?.Response == FaultResponse.Corrupt)
                         {
-                            response = McRequest.Corrupt(response, request.IsAscii);
+                            response = request.Corrupt(response);
                             _relay.Notify(this, "깨진 응답: " + request.Describe());
                         }
 
@@ -430,23 +432,40 @@ namespace NexaEmulator.Runtime
             DeviceAddress.Format(Device, Head) + "×" + Count.ToString(CultureInfo.InvariantCulture) + (McDeviceInfo.IsBitDevice(Device) ? "점" : string.Empty);
     }
 
-    /// <summary>MC 3E 요청 프레임 하나(바이너리 또는 ASCII). 이상 응답을 만들고 주소로 고를 만큼만 읽는다.</summary>
+    /// <summary>
+    /// MC 3E·4E 요청 프레임 하나(바이너리 또는 ASCII). 이상 응답을 만들고 주소로 고를 만큼만 읽는다.
+    /// 4E는 서브헤더(54 00 / "5400") 뒤에 시리얼 번호와 고정값(0000)이 더 붙은 것뿐이라, 그것을 떼어 3E로 다루고
+    /// 응답(D4 00 / "D400")에 같은 시리얼 번호를 붙여 돌려준다.
+    /// </summary>
     internal sealed class McRequest
     {
         private const int BinaryHeaderLength = 9;
         private const int AsciiHeaderLength = 18;
 
+        /// <summary>4E가 3E보다 더 가진 바이트: 시리얼 번호(2)와 고정값(2). ASCII는 그 두 배의 글자.</summary>
+        private const int Serial4ELength = 4;
+
         private McRequest(byte[] raw)
         {
             Raw = raw;
+            Forward = raw;
         }
 
-        /// <summary>회선에서 읽은 바이트 그대로.</summary>
+        /// <summary>회선에서 읽은 바이트 그대로(프레임으로 읽지 못하면 거기까지).</summary>
         public byte[] Raw { get; }
+
+        /// <summary>시뮬레이터에 보낼 3E 프레임. 3E면 <see cref="Raw"/>와 같고, 4E면 시리얼 번호를 뗀 것이다.</summary>
+        public byte[] Forward { get; private set; }
+
+        /// <summary>4E 프레임이다.</summary>
+        public bool Is4E => Serial != null;
+
+        /// <summary>4E의 시리얼 번호(바이너리 2바이트, ASCII 4글자). 3E면 null.</summary>
+        private byte[]? Serial { get; set; }
 
         public bool IsAscii { get; private set; }
 
-        /// <summary>3E 프레임이 아니다(그대로 넘긴다).</summary>
+        /// <summary>3E·4E 프레임이 아니다(그대로 넘긴다).</summary>
         public bool IsUnknown { get; private set; }
 
         public ushort Command { get; private set; }
@@ -486,7 +505,7 @@ namespace NexaEmulator.Runtime
             var text = Command.ToString("X4", CultureInfo.InvariantCulture) + " " + Subcommand.ToString("X4", CultureInfo.InvariantCulture);
             if (Device != null) text += " " + DeviceAddress.Format(Device.Value, Head) + "×" + Points.ToString(CultureInfo.InvariantCulture) + (WordUnit ? string.Empty : "점");
             else if (Ranges.Count > 0) text += " " + Ranges[0] + (Ranges.Count > 1 ? " 외 " + (Ranges.Count - 1).ToString(CultureInfo.InvariantCulture) + "곳" : string.Empty);
-            return (IsAscii ? "ASCII " : string.Empty) + text;
+            return (Is4E ? "4E " : string.Empty) + (IsAscii ? "ASCII " : string.Empty) + text;
         }
 
         /// <summary>요청 하나를 읽는다. 끊겼으면 null.</summary>
@@ -504,10 +523,15 @@ namespace NexaEmulator.Runtime
         /// 응답을 깨뜨린 복사본: 종료 코드 뒤 데이터를 뒤집는다(바이너리는 비트 반전, ASCII는 16진 글자 x를 F-x로).
         /// 데이터가 없으면(쓰기 응답) 서브헤더를 뒤집는다(D000 → 2FFF).
         /// </summary>
-        public static byte[] Corrupt(byte[] response, bool ascii)
+        public static byte[] Corrupt(byte[] response, bool ascii) => Corrupt(response, ascii, false);
+
+        /// <summary>클라이언트에 보낼 응답(<see cref="ToClient"/>를 거친 것)을 깨뜨린 복사본.</summary>
+        public byte[] Corrupt(byte[] response) => Corrupt(response, IsAscii, Is4E);
+
+        private static byte[] Corrupt(byte[] response, bool ascii, bool frame4E)
         {
             var copy = (byte[])response.Clone();
-            var dataStart = ascii ? AsciiHeaderLength + 4 : BinaryHeaderLength + 2;
+            var dataStart = (ascii ? AsciiHeaderLength + 4 : BinaryHeaderLength + 2) + (frame4E ? (ascii ? 2 : 1) * Serial4ELength : 0);
             var from = copy.Length > dataStart ? dataStart : 0;
             var to = copy.Length > dataStart ? copy.Length : Math.Min(copy.Length, ascii ? 4 : 2);
             for (var i = from; i < to; i++) copy[i] = ascii ? FlipHex(copy[i]) : (byte)~copy[i];
@@ -546,12 +570,32 @@ namespace NexaEmulator.Runtime
             return frame;
         }
 
-        /// <summary>이 요청에 대한 이상 종료 응답(오류 정보 포함).</summary>
-        public byte[] BuildErrorResponse(ushort endCode)
+        /// <summary>
+        /// 시뮬레이터의 3E 응답을 클라이언트가 보낸 프레임에 맞춘다. 3E면 그대로, 4E면 서브헤더를 D4 00("D400")으로 바꾸고
+        /// 요청의 시리얼 번호와 고정값 0000을 그 뒤에 넣는다.
+        /// </summary>
+        public byte[] ToClient(byte[] response)
+        {
+            var serial = Serial;
+            if (serial is null || response.Length < (IsAscii ? 4 : 2)) return response;
+            var head = IsAscii ? Encoding.ASCII.GetBytes("D400") : new byte[] { 0xD4, 0x00 };
+            var fixedZero = IsAscii ? Encoding.ASCII.GetBytes("0000") : new byte[2];
+            var frame = new byte[response.Length + serial.Length + fixedZero.Length];
+            Buffer.BlockCopy(head, 0, frame, 0, head.Length);
+            Buffer.BlockCopy(serial, 0, frame, head.Length, serial.Length);
+            Buffer.BlockCopy(fixedZero, 0, frame, head.Length + serial.Length, fixedZero.Length);
+            Buffer.BlockCopy(response, head.Length, frame, head.Length + serial.Length + fixedZero.Length, response.Length - head.Length);
+            return frame;
+        }
+
+        /// <summary>이 요청에 대한 이상 종료 응답(오류 정보 포함). 클라이언트가 보낸 프레임(3E·4E)에 맞춘다.</summary>
+        public byte[] BuildErrorResponse(ushort endCode) => ToClient(BuildErrorResponse3E(endCode));
+
+        private byte[] BuildErrorResponse3E(ushort endCode)
         {
             if (IsAscii)
             {
-                var route = Encoding.ASCII.GetString(Raw, 4, 10); // 네트워크(2) PC(2) I/O(4) 국번(2)
+                var route = Encoding.ASCII.GetString(Forward, 4, 10); // 네트워크(2) PC(2) I/O(4) 국번(2)
                 var payload = endCode.ToString("X4", CultureInfo.InvariantCulture) + route +
                               Command.ToString("X4", CultureInfo.InvariantCulture) + Subcommand.ToString("X4", CultureInfo.InvariantCulture);
                 return Encoding.ASCII.GetBytes("D000" + route + payload.Length.ToString("X4", CultureInfo.InvariantCulture) + payload);
@@ -586,14 +630,34 @@ namespace NexaEmulator.Runtime
             var header = new byte[BinaryHeaderLength];
             header[0] = first;
             await ReadExactAsync(stream, header, 1, header.Length - 1, false).ConfigureAwait(false);
-            if (header[0] != 0x50 || header[1] != 0x00) return new McRequest(header) { IsUnknown = true };
+            byte[]? serial = null;
+            byte[]? fixedPart = null;
+            if (header[0] == 0x54 && header[1] == 0x00)
+            {
+                // 4E: 54 00, 시리얼 번호(2), 고정값(2), 그 뒤는 3E와 같다. 3E 머리로 바꿔 읽는다.
+                var rest = new byte[Serial4ELength];
+                await ReadExactAsync(stream, rest, 0, rest.Length, false).ConfigureAwait(false);
+                serial = new[] { header[2], header[3] };
+                fixedPart = new[] { header[4], header[5] };
+                var header3E = new byte[BinaryHeaderLength];
+                header3E[0] = 0x50;
+                Buffer.BlockCopy(header, 2 + Serial4ELength, header3E, 2, header.Length - 2 - Serial4ELength);
+                Buffer.BlockCopy(rest, 0, header3E, header.Length - Serial4ELength, rest.Length);
+                header = header3E;
+            }
+            else if (header[0] != 0x50 || header[1] != 0x00)
+            {
+                return new McRequest(header) { IsUnknown = true };
+            }
 
             var length = header[7] | (header[8] << 8);
             var raw = new byte[header.Length + length];
             Buffer.BlockCopy(header, 0, raw, 0, header.Length);
             await ReadExactAsync(stream, raw, header.Length, length, false).ConfigureAwait(false);
-            var request = new McRequest(raw)
+            var request = new McRequest(serial is null ? raw : With4E(raw, 2, new byte[] { 0x54, 0x00 }, serial, fixedPart!))
             {
+                Forward = raw,
+                Serial = serial,
                 Network = header[2],
                 Pc = header[3],
                 Io = (ushort)(header[4] | (header[5] << 8)),
@@ -632,16 +696,35 @@ namespace NexaEmulator.Runtime
             header[0] = first;
             await ReadExactAsync(stream, header, 1, header.Length - 1, false).ConfigureAwait(false);
             var text = Encoding.ASCII.GetString(header);
+            byte[]? serial = null;
+            byte[]? fixedPart = null;
+            if (text.StartsWith("5400", StringComparison.Ordinal))
+            {
+                // 4E: "5400", 시리얼 번호(4글자), 고정값(4글자), 그 뒤는 3E와 같다. 3E 머리로 바꿔 읽는다.
+                var rest = new byte[2 * Serial4ELength];
+                await ReadExactAsync(stream, rest, 0, rest.Length, false).ConfigureAwait(false);
+                serial = Encoding.ASCII.GetBytes(text.Substring(4, 4));
+                fixedPart = Encoding.ASCII.GetBytes(text.Substring(8, 4));
+                text = "5000" + text.Substring(4 + 2 * Serial4ELength) + Encoding.ASCII.GetString(rest);
+                header = Encoding.ASCII.GetBytes(text);
+            }
+
             if (!text.StartsWith("5000", StringComparison.Ordinal) ||
                 !int.TryParse(text.Substring(14, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var length))
             {
-                return new McRequest(header) { IsUnknown = true };
+                // 4E로 읽기 시작했으면 읽은 바이트를 회선 그대로 되돌려 넘긴다.
+                return new McRequest(serial is null ? header : With4E(header, 4, Encoding.ASCII.GetBytes("5400"), serial, fixedPart!)) { IsUnknown = true };
             }
 
             var raw = new byte[header.Length + length];
             Buffer.BlockCopy(header, 0, raw, 0, header.Length);
             await ReadExactAsync(stream, raw, header.Length, length, false).ConfigureAwait(false);
-            var request = new McRequest(raw) { IsAscii = true };
+            var request = new McRequest(serial is null ? raw : With4E(raw, 4, Encoding.ASCII.GetBytes("5400"), serial, fixedPart!))
+            {
+                IsAscii = true,
+                Forward = raw,
+                Serial = serial,
+            };
 
             // 요청 데이터: 감시 타이머(4), 명령(4), 하위 명령(4), 장치 데이터.
             var payload = Encoding.ASCII.GetString(raw, header.Length, length);
@@ -674,6 +757,17 @@ namespace NexaEmulator.Runtime
             }
 
             return request;
+        }
+
+        /// <summary>3E 프레임의 서브헤더(앞 <paramref name="subheaderLength"/>바이트)를 4E 서브헤더·시리얼 번호·고정값으로 바꾼 것(회선의 바이트 그대로).</summary>
+        private static byte[] With4E(byte[] frame3E, int subheaderLength, byte[] subheader, byte[] serial, byte[] fixedPart)
+        {
+            var frame = new byte[frame3E.Length + serial.Length + fixedPart.Length];
+            Buffer.BlockCopy(subheader, 0, frame, 0, subheader.Length);
+            Buffer.BlockCopy(serial, 0, frame, subheader.Length, serial.Length);
+            Buffer.BlockCopy(fixedPart, 0, frame, subheader.Length + serial.Length, fixedPart.Length);
+            Buffer.BlockCopy(frame3E, subheaderLength, frame, subheader.Length + serial.Length + fixedPart.Length, frame3E.Length - subheaderLength);
+            return frame;
         }
 
         /// <summary>일괄 읽기·쓰기의 구간. 워드 단위로 비트 장치를 읽으면 한 점이 16비트다.</summary>

@@ -415,6 +415,89 @@ namespace NexaEmulator.Tests
             Assert.Equal(2, (await again.ReadWordsAsync(McTestClient.D, 2000, 2)).Length);
         }
 
+        /// <summary>4E 프레임: 시리얼 번호를 떼어 3E로 시뮬레이터에 넘기고, 응답(정상·오류·깨진 것)에 같은 시리얼 번호를 붙여 4E로 돌려준다.</summary>
+        [Fact]
+        public async Task Four_e_frames_get_four_e_responses_with_the_same_serial_number()
+        {
+            await using var device = await StartAsync();
+            device.WriteItem("EQ01_LOT_START_REQ", "REQ", "1");
+            var notices = new List<string>();
+            device.FaultInjected += (s, e) => { lock (notices) notices.Add(e.Message); };
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, device.LocalEndPoint!.Port);
+            var stream = tcp.GetStream();
+
+            async Task<byte[]> ReadAsync(int count)
+            {
+                var buffer = new byte[count];
+                var done = 0;
+                while (done < count)
+                {
+                    var read = await stream.ReadAsync(buffer, done, count - done);
+                    if (read == 0) throw new EndOfStreamException();
+                    done += read;
+                }
+
+                return buffer;
+            }
+
+            async Task<byte[]> BinaryAsync(params byte[] request)
+            {
+                await stream.WriteAsync(request, 0, request.Length);
+                var header = await ReadAsync(13); // D4 00, 시리얼(2), 고정(2), 경로(5), 길이(2)
+                return header.Concat(await ReadAsync(header[11] | (header[12] << 8))).ToArray();
+            }
+
+            async Task<string> AsciiAsync(string request)
+            {
+                var bytes = Encoding.ASCII.GetBytes(request);
+                await stream.WriteAsync(bytes, 0, bytes.Length);
+                var header = Encoding.ASCII.GetString(await ReadAsync(26)); // "D400", 시리얼(4), 고정(4), 경로(10), 길이(4)
+                return header + Encoding.ASCII.GetString(await ReadAsync(Convert.ToInt32(header.Substring(22, 4), 16)));
+            }
+
+            // 바이너리 D2000 1점 읽기(시리얼 0x1234): 54 00 | 34 12 | 00 00 | 경로 | 길이 12 | 감시 타이머 | 0401 0000 | D2000 | 1점
+            var read = new byte[] { 0x54, 0x00, 0x34, 0x12, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x0C, 0x00, 0x10, 0x00, 0x01, 0x04, 0x00, 0x00, 0xD0, 0x07, 0x00, 0xA8, 0x01, 0x00 };
+            Assert.Equal(new byte[] { 0xD4, 0x00, 0x34, 0x12, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00 }, await BinaryAsync(read));
+
+            // 쓰기(시리얼 0x1235, D2001 = 7)는 메모리에 들어간다.
+            var write = new byte[] { 0x54, 0x00, 0x35, 0x12, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x0E, 0x00, 0x10, 0x00, 0x01, 0x14, 0x00, 0x00, 0xD1, 0x07, 0x00, 0xA8, 0x01, 0x00, 0x07, 0x00 };
+            Assert.Equal(new byte[] { 0xD4, 0x00, 0x35, 0x12, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x02, 0x00, 0x00, 0x00 }, await BinaryAsync(write));
+            Assert.Equal(7, device.Memory.ReadWords(McDevice.D, 2001, 1)[0]);
+
+            // 이상 종료 응답도 4E다(오류 정보는 3E와 같다).
+            device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Response = FaultResponse.ErrorEndCode, EndCode = 0xC05B });
+            Assert.Equal(new byte[] { 0xD4, 0x00, 0x34, 0x12, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x0B, 0x00, 0x5B, 0xC0, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x01, 0x04, 0x00, 0x00 },
+                await BinaryAsync(read));
+
+            // 깨진 응답은 4E의 데이터를 뒤집는다(시리얼 번호는 그대로). 데이터가 없는 쓰기 응답은 서브헤더를 뒤집는다(D4 00 → 2B FF).
+            device.SetFaults(new CommFaults { Response = FaultResponse.Corrupt });
+            Assert.Equal(new byte[] { 0xD4, 0x00, 0x34, 0x12, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0xFE, 0xFF }, await BinaryAsync(read));
+            await stream.WriteAsync(write, 0, write.Length);
+            Assert.Equal(new byte[] { 0x2B, 0xFF, 0x35, 0x12 }, (await ReadAsync(15)).Take(4).ToArray());
+
+            // ASCII 4E(시리얼 "00A1"): 정상 응답과 오류 응답.
+            device.SetFaults(new CommFaults());
+            const string asciiRead = "5400" + "00A1" + "0000" + "00FF03FF00" + "0018" + "0010" + "0401" + "0000" + "D*" + "002000" + "0001";
+            Assert.Equal("D400" + "00A1" + "0000" + "00FF03FF00" + "0008" + "0000" + "0001", await AsciiAsync(asciiRead));
+            device.SetFaults(new CommFaults { Scope = FaultScope.Reads, Response = FaultResponse.ErrorEndCode, EndCode = 0xC056 });
+            Assert.Equal("D400" + "00A1" + "0000" + "00FF03FF00" + "0016" + "C056" + "00FF03FF00" + "0401" + "0000", await AsciiAsync(asciiRead));
+
+            // 3E와 섞어 보내도 된다(같은 연결).
+            device.SetFaults(new CommFaults());
+            const string asciiRead3E = "500000FF03FF00" + "0018" + "0010" + "0401" + "0000" + "D*" + "002000" + "0001";
+            var bytes3E = Encoding.ASCII.GetBytes(asciiRead3E);
+            await stream.WriteAsync(bytes3E, 0, bytes3E.Length);
+            Assert.Equal("D00000FF03FF00" + "0008" + "0000" + "0001", Encoding.ASCII.GetString(await ReadAsync(26)));
+
+            lock (notices)
+            {
+                Assert.Equal("오류 C05B 응답: 4E 0401 0000 D2000×1", notices[0]);
+                Assert.Equal("깨진 응답: 4E 0401 0000 D2000×1", notices[1]);
+                Assert.Equal("오류 C056 응답: 4E ASCII 0401 0000 D2000×1", notices.Last());
+            }
+        }
+
         [Fact]
         public void New_fault_settings_are_validated()
         {
