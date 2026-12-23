@@ -99,12 +99,40 @@ namespace NexaEmulator.Secs
         private readonly List<SecsMessage> _waiting = new List<SecsMessage>();
         private Task _work = Task.CompletedTask;
         private volatile SecsConnection? _open;
+        private volatile CancellationTokenSource? _link;
+        private volatile bool _dropped;
+        private int _replyDelayMs;
 
         public SecsSession(SecsSessionSettings settings)
         {
             Settings = (settings ?? throw new ArgumentNullException(nameof(settings))).Copy();
             var problem = Settings.Problem();
             if (problem is not null) throw new ArgumentException(problem, nameof(settings));
+        }
+
+        /// <summary>자동 응답을 이만큼 늦춘다(통신 이상 흉내). 도는 중에 바꿔도 된다. 0이면 바로 답한다.</summary>
+        public TimeSpan ReplyDelay
+        {
+            get => TimeSpan.FromMilliseconds(Volatile.Read(ref _replyDelayMs));
+            set => Volatile.Write(ref _replyDelayMs, (int)Math.Max(0, Math.Min(int.MaxValue, value.TotalMilliseconds)));
+        }
+
+        /// <summary>지금 연결을 끊는다(통신 이상 흉내). 멈추지는 않아서 곧 다시 기다리거나 접속한다. 연결이 없으면 거짓.</summary>
+        public bool Drop()
+        {
+            var link = _link;
+            if (_open is null || link is null) return false;
+            _dropped = true;
+            try
+            {
+                link.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>연결 설정.</summary>
@@ -230,6 +258,8 @@ namespace NexaEmulator.Secs
                     }
 
                     if (stop.IsCancellationRequested) return;
+                    if (_dropped) reason = "연결을 끊었다.";
+                    _dropped = false;
                     StateChanged?.Invoke(false, passive
                         ? reason + " 다시 기다린다."
                         : reason + " " + wait.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + "초 뒤 다시 접속한다.");
@@ -265,7 +295,11 @@ namespace NexaEmulator.Secs
             await using var connection = new SecsConnection(
                 tap, new SecsIICodec(), SystemTimeProvider.Instance,
                 new SecsConnectionOptions { SessionId = Settings.DeviceId, T3 = TimeSpan.FromSeconds(Settings.T3), ReplyS9OnDecodeError = true });
+            // 끊기(Drop)는 이 연결만 그만두게 한다.
+            using var link = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            stop = link.Token;
             await connection.ConnectAsync(stop).ConfigureAwait(false);
+            _link = link;
             _open = connection;
             try
             {
@@ -286,6 +320,7 @@ namespace NexaEmulator.Secs
             finally
             {
                 _open = null;
+                _link = null;
                 lock (_gate) _waiting.Clear();
             }
         }
@@ -310,6 +345,8 @@ namespace NexaEmulator.Secs
                 var pick = ReplyPicker;
                 if (pick is null) return;
                 var reply = await pick(request).ConfigureAwait(false);
+                var delay = ReplyDelay;
+                if (reply is not null && delay > TimeSpan.Zero) await Task.Delay(delay, _stop.Token).ConfigureAwait(false);
                 // 그사이 사람이 먼저 답했으면 보내지 않는다.
                 if (reply is null || !TakeWaiting(request)) return;
                 await connection.SendAsync(reply).ConfigureAwait(false);

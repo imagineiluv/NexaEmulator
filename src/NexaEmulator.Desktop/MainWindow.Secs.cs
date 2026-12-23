@@ -20,7 +20,8 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
-            var window = new SecsWindow(_layout);
+            // 기록은 지금 띄운 설정의 기록 폴더와 보관 날수를 따른다. 띄운 설정이 없으면 기본 폴더다.
+            var window = new SecsWindow(_layout, _logFiles?.Folder, null, _logFiles?.KeepDays);
             window.Closed += (s, a) => _secsWindow = null;
             _secsWindow = window;
             window.Show();

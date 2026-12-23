@@ -23,13 +23,18 @@ namespace NexaEmulator.Secs
         private bool _disposed;
 
         /// <param name="folder">기록 폴더. 없으면 만든다. 비우면 에뮬레이터 기록 폴더와 같은 곳.</param>
-        public SecsLogWriter(string? folder = null)
+        /// <param name="keepDays">이 날수보다 오래된 secs- 파일을 지운다. 0이면 지우지 않는다.</param>
+        public SecsLogWriter(string? folder = null, int keepDays = LogSettings.DefaultKeepDays)
         {
+            KeepDays = Math.Max(0, keepDays);
             Folder = Path.GetFullPath(string.IsNullOrWhiteSpace(folder) ? LogSettings.DefaultFolder : folder!);
         }
 
         /// <summary>기록 폴더.</summary>
         public string Folder { get; }
+
+        /// <summary>기록 파일을 두는 날수. 0이면 지우지 않는다.</summary>
+        public int KeepDays { get; }
 
         /// <summary>쓰지 못했을 때 한 번 알린다(까닭).</summary>
         public event Action<string>? Failed;
@@ -56,6 +61,7 @@ namespace NexaEmulator.Secs
                         _writer = new StreamWriter(
                             new FileStream(PathFor(today), FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete), Utf8WithBom);
                         _day = today;
+                        DeleteOld(today);
                     }
 
                     _writer.Write(entry.ToText(names));
@@ -70,6 +76,33 @@ namespace NexaEmulator.Secs
             }
 
             if (problem is not null) Failed?.Invoke(problem);
+        }
+
+        /// <summary>오래된 날짜의 secs- 파일을 지운다. 다른 파일은 건드리지 않는다. 지우지 못하면 그대로 둔다.</summary>
+        private void DeleteOld(DateTime today)
+        {
+            if (KeepDays == 0) return;
+            var oldest = today.AddDays(-KeepDays);
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(Folder, Prefix + "-????????.log"))
+                {
+                    var stamp = Path.GetFileNameWithoutExtension(path).Substring(Prefix.Length + 1);
+                    if (!DateTime.TryParseExact(stamp, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day >= oldest) continue;
+                    try
+                    {
+                        File.Delete(path);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        // 다른 프로그램이 열어 둔 파일은 다음 날 다시 본다.
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // 폴더를 훑지 못하면 지우기를 건너뛴다. 쓰기는 계속한다.
+            }
         }
 
         public void Dispose()

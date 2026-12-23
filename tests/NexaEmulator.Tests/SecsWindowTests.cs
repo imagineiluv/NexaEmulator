@@ -11,6 +11,7 @@ using NexaEmulator.Desktop;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Secs;
 using NexaGEM.Abstractions;
+using NexaGEM.Abstractions.Exceptions;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -395,6 +396,149 @@ namespace NexaEmulator.Tests
             Assert.Equal(new[] { "S1F1 W", "S1F2", "S6F11 W", "S6F12", "S1F2", "S2F17 W", "S2F18" }, entries.Select(e => e.SxFy));
             Assert.All(entries, e => Assert.Null(e.Problem));
         }
+
+        [Fact]
+        public async Task Delays_replies_drops_the_link_resends_and_takes_a_message_into_the_smd()
+        {
+            var port = FreePort();
+            SecsWindow window = null!;
+            _wpf.Run(() =>
+            {
+                window = Open();
+                Box(window, "PortBox").Text = port.ToString();
+                Box(window, "DeviceIdBox").Text = "3";
+                Box(window, "T3Box").Text = "3";
+                Assert.False(((Button)window.FindName("DropButton")).IsEnabled);
+                Assert.False(window.DropConnection()); // 연결이 없으면 끊을 것도 없다.
+                Assert.True(window.StartSession());
+            });
+
+            var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 1, T5 = 1 })
+            {
+                ReplyPicker = request => Task.FromResult<SecsMessage?>(request.CreateReply(Item.L())),
+            };
+            try
+            {
+                var up = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var down = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var upAgain = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                host.StateChanged += (connected, _) =>
+                {
+                    if (connected && !up.TrySetResult(true) && down.Task.IsCompleted) upAgain.TrySetResult(true);
+                    if (!connected && up.Task.IsCompleted) down.TrySetResult(true);
+                };
+                host.Start();
+                await Within(up.Task);
+                await TestSupport.EventuallyAsync(() => On(() => window.IsConnected), "창이 연결되지 않았다");
+
+                // 응답 지연: 연결 중에 바꿔도 다음 답부터 늦는다.
+                _wpf.Run(() =>
+                {
+                    Assert.True(((Button)window.FindName("DropButton")).IsEnabled);
+                    Box(window, "ReplyDelayBox").Text = "300";
+                    Assert.Contains("300ms 늦춘다", ((TextBlock)window.FindName("StatusText")).Text);
+                });
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Assert.NotNull(await Within(host.SendAsync(1, 1, true, null)));
+                Assert.True(clock.ElapsedMilliseconds >= 250, "답이 늦지 않았다: " + clock.ElapsedMilliseconds + "ms");
+
+                // 상대의 T3(1초)보다 늦추면 상대는 시간 초과를 본다. 늦은 답은 그래도 나간다.
+                _wpf.Run(() => Box(window, "ReplyDelayBox").Text = "1500");
+                await Assert.ThrowsAsync<SecsTimeoutException>(() => host.SendAsync(1, 1, true, null));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 4, "늦은 답이 보이지 않는다");
+
+                // 틀린 값은 알리고 앞의 값을 쓴다. 0이면 다시 바로 답한다.
+                _wpf.Run(() =>
+                {
+                    Box(window, "ReplyDelayBox").Text = "abc";
+                    Assert.Contains("0~600000", ((TextBlock)window.FindName("StatusText")).Text);
+                    Box(window, "ReplyDelayBox").Text = "0";
+                });
+
+                // 받은 메시지를 골라 그대로 다시 보낸다(이번에는 이쪽이 묻는다).
+                Task send = Task.CompletedTask;
+                _wpf.Run(() =>
+                {
+                    var live = Grid(window, "LiveGrid");
+                    live.SelectedIndex = 0;
+                    Assert.Equal("받음", ((SecsLogRow)live.SelectedItem).DirectionText);
+                    Assert.True(((Button)window.FindName("ResendButton")).IsEnabled);
+                    send = window.ResendSelectedAsync();
+                });
+                await Within(send);
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 6, "다시 보낸 메시지와 답이 보이지 않는다");
+                _wpf.Run(() =>
+                {
+                    Assert.Contains("S1F2을 받았다", ((TextBlock)window.FindName("StatusText")).Text);
+                    var rows = Grid(window, "LiveGrid").Items.Cast<SecsLogRow>().ToArray();
+                    Assert.Equal(new[] { "보냄", "받음" }, rows.Skip(4).Select(r => r.DirectionText));
+                    Assert.Equal("S1F1 W", rows[4].SxFy);
+
+                    // 고른 메시지를 SMD의 정의로 넣는다. 받은 것이므로 호스트가 보내는 방향이다.
+                    Assert.Empty(window.Smd.Messages);
+                    Assert.True(window.AddSelectedLiveToSmd());
+                    var made = Assert.Single(window.Smd.Messages);
+                    Assert.Equal("S1F1 W", made.SxFyW);
+                    Assert.Equal("H->E", made.Direction);
+                    Assert.True(window.IsSmdDirty);
+                    Assert.Same(made, Grid(window, "MessageGrid").SelectedItem);
+                });
+
+                // 끊기: 멈추지 않았으므로 상대가 다시 붙는다.
+                _wpf.Run(() => Assert.True(window.DropConnection()));
+                await Within(down.Task);
+                await Within(upAgain.Task);
+                await TestSupport.EventuallyAsync(() => On(() => window.IsConnected), "끊은 뒤 다시 연결되지 않았다");
+                _wpf.Run(() => Assert.True(window.IsStarted));
+                Assert.NotNull(await Within(host.SendAsync(1, 1, true, null)));
+            }
+            finally
+            {
+                await Within(host.DisposeAsync().AsTask());
+                _wpf.Run(() =>
+                {
+                    window.StopSession();
+                    Assert.False(((Button)window.FindName("DropButton")).IsEnabled);
+                    window.Close();
+                });
+            }
+        }
+
+        [Fact]
+        public void Standalone_start_opens_the_smd_and_writes_only_its_own_layout_lines() => _wpf.Run(() =>
+        {
+            Assert.True(SecsStandalone.IsRequested(new[] { "x.smd", "--SECS" }));
+            Assert.False(SecsStandalone.IsRequested(new[] { "emulator.yaml" }));
+            Assert.False(SecsStandalone.IsRequested(new string[0]));
+            Assert.Equal("x.smd", SecsStandalone.SmdPath(new[] { "--secs", "x.smd" }));
+            Assert.Null(SecsStandalone.SmdPath(new[] { "--secs" }));
+
+            var layoutFile = Path.Combine(_folder, "layout.txt");
+            File.WriteAllText(layoutFile, "side=300\nsecs.port=7001\nsecs.gone=1\ngrid.SecsLive.@hidden=본문\ngrid.TagGrid.@hidden=Name\n");
+            var window = SecsStandalone.Open(new[] { "--secs", SampleSmd() }, layoutFile);
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = -5000;
+            window.Top = -5000;
+            window.ShowActivated = false;
+            window.ShowInTaskbar = false;
+            window.AskOverride = _ => MessageBoxResult.No;
+            window.Show();
+            WpfThread.Settle();
+            Assert.Equal("7001", Box(window, "PortBox").Text);
+            Assert.Equal(16, window.Smd.Messages.Count);
+
+            // 그사이 메인 창이 자기 줄을 바꿔 적었다. SECS 창은 닫을 때 자기 줄만 바꾼다.
+            File.WriteAllText(layoutFile, "side=999\nsecs.port=7001\nsecs.gone=1\ngrid.TagGrid.@hidden=Name\n");
+            Box(window, "PortBox").Text = "7002";
+            window.Close();
+
+            var saved = LayoutStore.Parse(File.ReadAllText(layoutFile));
+            Assert.Equal("999", saved["side"]);
+            Assert.Equal("Name", saved["grid.TagGrid.@hidden"]);
+            Assert.Equal("7002", saved["secs.port"]);
+            Assert.Equal("본문", saved["grid.SecsLive.@hidden"]);
+            Assert.EndsWith("example.smd", saved["secs.smd"]);
+        });
 
         [Fact]
         public void Wrong_connection_settings_are_explained_and_nothing_starts() => _wpf.Run(() =>

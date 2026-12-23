@@ -18,8 +18,7 @@ namespace NexaEmulator.Desktop
         private const double DefaultSideWidth = 264;
         private const double DefaultInspectorWidth = 320;
 
-        private static string LayoutFile =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexaEmulator", "layout.txt");
+        private static string LayoutFile => LayoutStore.DefaultFile;
 
         private LayoutStore _layout = new LayoutStore();
         private readonly Dictionary<DataGrid, GridLayout> _gridLayouts = new Dictionary<DataGrid, GridLayout>();

@@ -20,6 +20,9 @@ namespace NexaEmulator.Desktop
         /// <summary>주고받은 메시지 목록에 이만큼만 둔다(기록 파일에는 모두 남는다).</summary>
         private const int MaxLiveRows = 5000;
 
+        /// <summary>응답 지연으로 적을 수 있는 가장 큰 값(10분).</summary>
+        private const int MaxReplyDelayMs = 600000;
+
         private readonly ObservableCollection<SecsLogRow> _live = new ObservableCollection<SecsLogRow>();
         private SecsSession? _session;
         private bool _connected;
@@ -52,6 +55,7 @@ namespace NexaEmulator.Desktop
             LinkTestBox.Text = _layout["secs.linktest"] ?? Text(defaults.LinkTest);
             AutoReplyBox.SelectedIndex = _layout["secs.autoreply"] == "marked" ? 1 : _layout["secs.autoreply"] == "off" ? 2 : 0;
             S1F13Box.IsChecked = _layout["secs.s1f13"] == "1";
+            ReplyDelayBox.Text = _layout["secs.replydelay"] ?? "0";
             if (double.TryParse(_layout["secs.live"], NumberStyles.Float, CultureInfo.InvariantCulture, out var height) && height >= LiveRow.MinHeight)
                 LiveRow.Height = new GridLength(Math.Min(height, 600));
             if (double.TryParse(_layout["secs.livebody"], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) && width >= LiveBodyColumn.MinWidth)
@@ -77,6 +81,7 @@ namespace NexaEmulator.Desktop
             _layout["secs.linktest"] = LinkTestBox.Text.Trim();
             _layout["secs.autoreply"] = AutoReplyBox.SelectedIndex == 1 ? "marked" : AutoReplyBox.SelectedIndex == 2 ? "off" : "all";
             _layout["secs.s1f13"] = S1F13Box.IsChecked == true ? "1" : "0";
+            _layout["secs.replydelay"] = ReplyDelay() is TimeSpan delay ? Text((int)delay.TotalMilliseconds) : null;
             _layout["secs.live"] = Math.Round(LiveRow.ActualHeight).ToString(CultureInfo.InvariantCulture);
             _layout["secs.livebody"] = Math.Round(LiveBodyColumn.ActualWidth).ToString(CultureInfo.InvariantCulture);
         }
@@ -155,6 +160,7 @@ namespace NexaEmulator.Desktop
             session.ReplyPicker = request => Dispatcher.InvokeAsync(() =>
                 ReferenceEquals(_session, session) ? ReplyFinder.Find(_smd, request, settings.Role, SelectedAutoReply()) : null).Task;
 
+            session.ReplyDelay = ReplyDelay() ?? TimeSpan.Zero;
             _session = session;
             _connected = false;
             _stateText = string.Empty;
@@ -207,6 +213,8 @@ namespace NexaEmulator.Desktop
             System.Windows.Automation.AutomationProperties.SetName(ConnectButton, ConnectText.Text);
             StateText.Text = !started ? "연결 안 함" : _connected ? "연결됨" : "연결 중";
             StateDot.SetResourceReference(Shape.FillProperty, !started ? "Nx.TextSubtle" : _connected ? "Nx.Success" : "Nx.Warning");
+            DropButton.IsEnabled = started && _connected;
+            ShowLiveTools();
             StateDetailText.Text = started ? _stateText : "역할과 주소를 정하고 '연결 시작'을 누른다. 같은 PC의 다른 프로그램과는 127.0.0.1로 붙는다.";
             ShowSendHint();
         }
@@ -257,10 +265,16 @@ namespace NexaEmulator.Desktop
                 return;
             }
 
-            var what = message.SxFy + " " + message.Name;
+            await SendAndTellAsync(session, message.SxFy + " " + message.Name, message.Stream, message.Function, message.Wait, body, message.Name);
+            ShowSendHint();
+        }
+
+        /// <summary>보내고 결과를 알린다. 보내지 못한 까닭도 알림으로 보인다.</summary>
+        private async Task SendAndTellAsync(SecsSession session, string what, byte stream, byte function, bool wait, Item? body, string? name)
+        {
             try
             {
-                var reply = await session.SendAsync(message.Stream, message.Function, message.Wait, body, message.Name);
+                var reply = await session.SendAsync(stream, function, wait, body, name);
                 if (reply is null) Notify(NoticeLevel.Info, what + "을 보냈다.");
                 else if (reply.Function == 0) Notify(NoticeLevel.Warning, what + "을 보냈고, 상대가 S" + reply.Stream + "F0(중단)으로 답했다.");
                 else Notify(NoticeLevel.Info, what + "을 보냈고 S" + reply.Stream + "F" + reply.Function + "을 받았다.");
@@ -277,8 +291,86 @@ namespace NexaEmulator.Desktop
             {
                 Notify(NoticeLevel.Error, what + "을 보내지 못했다.", SecsSession.Explain(ex));
             }
+        }
 
-            ShowSendHint();
+        // ───── 통신 이상 흉내 ─────
+
+        /// <summary>칸에 적힌 응답 지연. 비었으면 0이고, 수가 아니거나 범위를 벗어나면 null.</summary>
+        private TimeSpan? ReplyDelay()
+        {
+            var text = ReplyDelayBox.Text.Trim();
+            if (text.Length == 0) return TimeSpan.Zero;
+            return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var ms) && ms <= MaxReplyDelayMs ? TimeSpan.FromMilliseconds(ms) : (TimeSpan?)null;
+        }
+
+        private void OnReplyDelayChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_loading) return;
+            var delay = ReplyDelay();
+            if (delay is null)
+            {
+                Notify(NoticeLevel.Info, "응답 지연은 0~" + Text(MaxReplyDelayMs) + " 사이의 수(밀리초)다. 고칠 때까지 앞의 값을 쓴다.");
+                return;
+            }
+
+            if (_session is not null) _session.ReplyDelay = delay.Value;
+            Notify(NoticeLevel.Info, delay.Value == TimeSpan.Zero ? "자동 응답을 바로 보낸다." : "자동 응답을 " + Text((int)delay.Value.TotalMilliseconds) + "ms 늦춘다.");
+        }
+
+        private void OnDrop(object sender, RoutedEventArgs e) => DropConnection();
+
+        /// <summary>지금 연결을 끊는다. 멈추지는 않아서 곧 다시 붙는다. 연결이 없으면 거짓.</summary>
+        public bool DropConnection()
+        {
+            if (_session?.Drop() != true) return false;
+            Notify(NoticeLevel.Info, "연결을 끊었다. 멈추지 않았으므로 곧 다시 붙는다.");
+            return true;
+        }
+
+        // ───── 주고받은 메시지를 다시 쓰기 ─────
+
+        private void ShowLiveTools()
+        {
+            var row = LiveGrid.SelectedItem as SecsLogRow;
+            var readable = row is not null && row.Entry.Problem is null;
+            ResendButton.IsEnabled = readable && _session is not null && _connected;
+            LiveToSmdButton.IsEnabled = readable;
+        }
+
+        private async void OnResend(object sender, RoutedEventArgs e) => await ResendSelectedAsync();
+
+        /// <summary>주고받은 목록에서 고른 메시지를 그대로 다시 보낸다(받은 메시지도 이쪽에서 보낸다).</summary>
+        public async Task ResendSelectedAsync()
+        {
+            var session = _session;
+            if (!(LiveGrid.SelectedItem is SecsLogRow row) || row.Entry.Problem is not null) return;
+            if (session is null || !_connected)
+            {
+                Notify(NoticeLevel.Warning, "연결되어 있지 않다.", "먼저 '연결 시작'을 누르고 상대가 붙기를 기다린다.");
+                return;
+            }
+
+            var entry = row.Entry;
+            var what = ("S" + entry.Stream + "F" + entry.Function + " " + row.Name).Trim();
+            await SendAndTellAsync(session, what, entry.Stream, entry.Function, entry.Wait, entry.Body?.Item, row.Name.Length == 0 ? null : row.Name);
+        }
+
+        private void OnLiveToSmd(object sender, RoutedEventArgs e) => AddSelectedLiveToSmd();
+
+        /// <summary>주고받은 목록에서 고른 메시지를 SMD의 새 정의로 넣는다. 넣었으면 참.</summary>
+        public bool AddSelectedLiveToSmd()
+        {
+            if (!(LiveGrid.SelectedItem is SecsLogRow row) || row.Entry.Problem is not null) return false;
+            var made = SmdFromLog.Build(new[] { row.Entry }, SelectedRole(), _smd).File.Messages.FirstOrDefault();
+            if (made is null)
+            {
+                Notify(NoticeLevel.Warning, "이 메시지로는 정의를 만들지 못했다.");
+                return false;
+            }
+
+            var added = _smd.AddCopy(made, _smd.UniqueName(made.Name));
+            AfterMessageAdded(added, added.SxFy + " " + added.Name + "을 SMD에 넣었다. 이름과 값을 확인한다.");
+            return true;
         }
 
         /// <summary>보내기 단추 옆의 설명. 고른 메시지를 지금 보낼 수 있는지와 보내면 어떻게 되는지.</summary>
@@ -337,8 +429,11 @@ namespace NexaEmulator.Desktop
             LiveFileText.Text = "기록 파일: " + _logWriter.PathFor(DateTime.Now);
         }
 
-        private void OnLiveSelected(object sender, SelectionChangedEventArgs e) =>
+        private void OnLiveSelected(object sender, SelectionChangedEventArgs e)
+        {
             LiveBodyBox.Text = (LiveGrid.SelectedItem as SecsLogRow)?.BodyText ?? string.Empty;
+            ShowLiveTools();
+        }
 
         private void OnClearLive(object sender, RoutedEventArgs e)
         {
