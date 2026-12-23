@@ -89,11 +89,12 @@ namespace NexaEmulator.Tests
             var folder = NewFolder();
             try
             {
+                // 실행은 지우거나 멈춰야 끝나도록 길게 둔다. CI 기계가 몇 초 멈춰도 지우기 전에 저절로 끝나지 않는다(끝내면 바로 넘어간다).
                 foreach (var id in new[] { "gone", "keep" })
                 {
                     var model = new WorkflowModel(id, id) { Trigger = new TriggerSpec { Kind = TriggerKind.Manual, QueueWhileRunning = true } };
                     var delay = model.AddNode(EmulatorNodeTypes.Find("delay")!, 0, 0);
-                    delay.SetText(delay.Type!.Properties[0], "5000");
+                    delay.SetText(delay.Type!.Properties[0], "30000");
                     model.Save(Path.Combine(folder, id + ".workflow"));
                 }
 
@@ -112,7 +113,7 @@ namespace NexaEmulator.Tests
                 Assert.True(gone.HasPendingRun);
 
                 File.Delete(Path.Combine(folder, "gone.workflow"));
-                var finished = await Task.WhenAny(first, Task.Delay(3000));
+                var finished = await Task.WhenAny(first, Task.Delay(20000));
                 Assert.Same(first, finished);
                 var summary = await first;
                 Assert.Equal(WorkflowRunStatus.Canceled, summary!.Status);

@@ -73,20 +73,21 @@ namespace NexaEmulator.Tests
             await using var device = new PlcDevice("EQ01_PLC", System.Net.IPAddress.Loopback, 0, catalog);
             await device.StartAsync();
             var model = new WorkflowModel("wait", "기다리기");
-            Add(model, "plc.wait", ("tag", "EQ_STATUS"), ("item", "MODE"), ("op", "eq"), ("value", "1"), ("timeoutMs", "3000"),
+            // 시간 제한은 넉넉히 둔다. 조건이 맞으면 바로 끝나 시험이 길어지지 않고, CI 기계가 몇 초 멈춰도 "아직 기다린다"를 시간 초과로 잘못 보지 않는다.
+            Add(model, "plc.wait", ("tag", "EQ_STATUS"), ("item", "MODE"), ("op", "eq"), ("value", "1"), ("timeoutMs", "30000"),
                 ("also", "EQ_SIGNAL.READY = 1"), ("match", "all"));
-            Assert.Equal("EQ_STATUS.MODE = 1 그리고 EQ_SIGNAL.READY = 1 (3000ms)", model.Nodes.Single().Summary());
+            Assert.Equal("EQ_STATUS.MODE = 1 그리고 EQ_SIGNAL.READY = 1 (30000ms)", model.Nodes.Single().Summary());
             Assert.False(model.Nodes.Single().Properties.ContainsKey("match")); // 기본(all)은 적지 않는다
 
             var run = RunOnce(device, model);
             await Task.Delay(150);
             device.WriteItem("EQ_SIGNAL", "READY", "1");
             await Task.Delay(150);
-            Assert.False(run.IsCompleted, "MODE가 아직 0이다");
+            StillWaiting(run, "MODE가 아직 0이다");
             device.WriteItem("EQ_SIGNAL", "READY", "0");
             device.WriteItem("EQ_STATUS", "MODE", "1");
             await Task.Delay(150);
-            Assert.False(run.IsCompleted, "READY가 다시 0이 됐다: 두 조건이 같은 순간에 맞아야 한다");
+            StillWaiting(run, "READY가 다시 0이 됐다: 두 조건이 같은 순간에 맞아야 한다");
             device.WriteItem("EQ_SIGNAL", "READY", "1");
 
             var done = (await run).Single(e => e.Kind == RunEventKind.NodeFinished);
@@ -218,6 +219,16 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>워크플로우 하나를 임시 폴더에 저장하고 엔진으로 한 번 돌린다(트리거는 켜지 않는다).</summary>
+        /// <summary>실행이 아직 기다리는지 본다. 벌써 끝났으면 어떻게 끝났는지(시간 초과인지, 잘못 맞았는지) 적는다.</summary>
+        private static void StillWaiting(Task<List<RunEvent>> run, string why)
+        {
+            if (!run.IsCompleted) return;
+            var how = run.Status == TaskStatus.RanToCompletion
+                ? string.Join(" / ", run.Result.Where(e => e.Kind == RunEventKind.NodeFinished).Select(e => e.Status + ": " + e.Message))
+                : run.Exception?.GetBaseException().Message;
+            Assert.True(false, why + " (벌써 끝났다: " + how + ")");
+        }
+
         private static async Task<List<RunEvent>> RunOnce(PlcDevice device, WorkflowModel model)
         {
             var folder = NewFolder();

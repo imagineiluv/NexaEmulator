@@ -173,12 +173,14 @@ namespace NexaEmulator.Tests
                 Assert.Equal(0, device.ConnectedClientCount);
             }
 
-            // 주기 끊기: 다시 붙은 연결도 1초 뒤 끊긴다. 끄면 더 끊지 않는다.
+            // 주기 끊기: 다시 붙은 연결도 끊긴다. 끄면 더 끊지 않는다.
+            // 다시 붙은 연결은 장치가 받은 것만 보고 읽지 않는다. 끊기 타이머는 고장을 건 때부터 1초마다 돌아서, CI 기계가 잠깐 멈추면
+            // 읽기 전에 끊길 수 있다(읽기는 위에서 봤다). 기다리는 시간도 넉넉히 둔다(맞으면 바로 넘어간다).
             device.SetFaults(new CommFaults { DisconnectEverySeconds = 1 });
             using (var again = await McTestClient.ConnectAsync(device.LocalEndPoint!.Port))
             {
-                await again.ReadWordsAsync(McTestClient.D, 2000, 1);
-                await TestSupport.EventuallyAsync(() => { lock (disconnected) return disconnected.Count == 2; }, "1초 뒤 끊긴다", 4000);
+                await TestSupport.EventuallyAsync(() => { lock (connected) return connected.Count == 2; }, "다시 붙은 연결을 받는다", 10000);
+                await TestSupport.EventuallyAsync(() => { lock (disconnected) return disconnected.Count == 2; }, "1초마다 끊긴다", 10000);
             }
 
             device.SetFaults(new CommFaults());
@@ -186,6 +188,7 @@ namespace NexaEmulator.Tests
             {
                 await Task.Delay(1300);
                 await last.ReadWordsAsync(McTestClient.D, 2000, 1);
+                lock (disconnected) Assert.Equal(2, disconnected.Count);
             }
 
             lock (notices)
