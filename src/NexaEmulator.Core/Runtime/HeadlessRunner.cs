@@ -621,7 +621,7 @@ namespace NexaEmulator.Runtime
 
                 (code, started) = await RunHostAsync(settings, options, logFiles, console, (host, failed) => expectations != null
                     ? RunExpectationsAsync(expectations[0], options, host, console, failed, stop)
-                    : WaitAsync(options, console, failed, stop)).ConfigureAwait(false);
+                    : WaitAsync(options, console, failed, stop, host), startedByBody: expectations == null).ConfigureAwait(false);
                 return code;
             }
             finally
@@ -638,7 +638,7 @@ namespace NexaEmulator.Runtime
         /// 장치를 띄우고 <paramref name="body"/>를 부른 뒤 닫는다. 종료 코드와, 띄웠는지(닫을 것이 있었는지).
         /// 기대 파일이 여럿이면 파일마다 부른다(기록 파일은 같이 쓴다).
         /// </summary>
-        private static async Task<(int Code, bool Started)> RunHostAsync(EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, Func<EmulatorHost, bool, Task<int>> body)
+        private static async Task<(int Code, bool Started)> RunHostAsync(EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, Func<EmulatorHost, bool, Task<int>> body, bool startedByBody = false)
         {
             EmulatorHost? host = null;
             try
@@ -673,7 +673,8 @@ namespace NexaEmulator.Runtime
                     return (HeadlessExitCode.Device, true);
                 }
 
-                options.Started?.Invoke(host);
+                // 기다리는 쪽은 "멈추라고 할 때까지 돈다" 줄을 적은 뒤에 알린다(알림을 받은 쪽이 그 줄까지 읽는다).
+                if (!startedByBody) options.Started?.Invoke(host);
                 return (await body(host, failed).ConfigureAwait(false), true);
             }
             finally
@@ -689,11 +690,12 @@ namespace NexaEmulator.Runtime
             }
         }
 
-        private static async Task<int> WaitAsync(HeadlessOptions options, Lines console, bool failed, CancellationToken stop)
+        private static async Task<int> WaitAsync(HeadlessOptions options, Lines console, bool failed, CancellationToken stop, EmulatorHost host)
         {
             console.Write(null, null, options.Duration is TimeSpan d
                 ? d.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 돌고 끝낸다(Ctrl+C로 먼저 끝낼 수 있다)."
                 : options.Started != null ? "멈추라고 할 때까지 돈다." : "Ctrl+C로 끝낸다.");
+            options.Started?.Invoke(host);
             try
             {
                 await Task.Delay(options.Duration ?? Timeout.InfiniteTimeSpan, stop).ConfigureAwait(false);

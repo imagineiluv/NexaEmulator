@@ -45,6 +45,12 @@
     <Reference Include="NexaFramework.Workflow">
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
     </Reference>
+    <Reference Include="NexaGEM.Abstractions">
+      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.Abstractions.dll</HintPath>
+    </Reference>
+    <Reference Include="NexaGEM.SecsCore">
+      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\NexaEmulator.Core\NexaEmulator.Core.csproj">
@@ -82,6 +88,10 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="RenameWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="SecsWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -134,6 +144,9 @@
     <Compile Include="MainWindow.Rename.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="MainWindow.Secs.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.Notices.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -158,6 +171,18 @@
     <Compile Include="RenameWindow.xaml.cs">
       <DependentUpon>RenameWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="SecsWindow.xaml.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SecsWindow.Session.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SecsWindow.Smd.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SecsWindow.Viewer.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="TagImportWindow.xaml.cs">
       <DependentUpon>TagImportWindow.xaml</DependentUpon>
     </Compile>
@@ -181,6 +206,7 @@
     <Compile Include="ViewModels\FieldWarning.cs" />
     <Compile Include="ViewModels\MissingNames.cs" />
     <Compile Include="ViewModels\Rows.cs" />
+    <Compile Include="ViewModels\SecsRows.cs" />
     <Compile Include="ViewModels\SettingsRows.cs" />
     <Compile Include="ViewModels\TagListRow.cs" />
   </ItemGroup>

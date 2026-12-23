@@ -7,7 +7,7 @@
 
   빌드에는 Visual Studio 2019 16.8 이상(또는 2022, Build Tools)의 MSBuild와 .NET Framework 4.8 Targeting Pack이 필요하다.
   프로젝트는 classic csproj라 .NET SDK는 필요 없다. NuGet 패키지는 사내 미러에서 받는다(README의 목록).
-  NexaLogic·NexaFramework DLL은 lib\에 들어 있어 따로 받지 않는다.
+  NexaLogic·NexaFramework·NexaGEM DLL은 lib\에 들어 있어 따로 받지 않는다.
 
 .EXAMPLE
   .\build.ps1                  # 복원, 빌드, 테스트, .\dist로 복사

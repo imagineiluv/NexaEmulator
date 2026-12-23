@@ -1,0 +1,8 @@
+{
+  "name": "예제 업체",
+  "header": "^\\[(?<time>\\d+)\\] (?<dir>\\S+) Stream=(?<s>\\d+) Function=(?<f>\\d+) Wbit=(?:(?<w>1)|0) TxID=(?<sb>\\d+)",
+  "sent": "^EQ",
+  "received": "^HOST",
+  "bodyPrefix": "^\\[\\d+\\]",
+  "systemBytesHex": false
+}

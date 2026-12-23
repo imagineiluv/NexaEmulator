@@ -1,0 +1,363 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Shapes;
+using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Presentation;
+using NexaEmulator.Secs;
+using NexaGEM.Abstractions;
+using NexaGEM.Abstractions.Exceptions;
+
+namespace NexaEmulator.Desktop
+{
+    /// <summary>SECS 창: 연결, 보내기, 주고받은 메시지.</summary>
+    public partial class SecsWindow
+    {
+        /// <summary>주고받은 메시지 목록에 이만큼만 둔다(기록 파일에는 모두 남는다).</summary>
+        private const int MaxLiveRows = 5000;
+
+        private readonly ObservableCollection<SecsLogRow> _live = new ObservableCollection<SecsLogRow>();
+        private SecsSession? _session;
+        private bool _connected;
+        private string _stateText = string.Empty;
+        private int _sentCount;
+        private int _receivedCount;
+
+        /// <summary>HSMS가 연결되어 있는지(Selected).</summary>
+        public bool IsConnected => _session is not null && _connected;
+
+        /// <summary>연결을 시작했는지(기다리는 중도 참).</summary>
+        public bool IsStarted => _session is not null;
+
+        /// <summary>주고받은 메시지 목록의 줄 수.</summary>
+        public int LiveCount => _live.Count;
+
+        private void InitSession()
+        {
+            var defaults = new SecsSessionSettings();
+            RoleBox.SelectedIndex = _layout["secs.role"] == "host" ? 1 : 0;
+            ModeBox.SelectedIndex = _layout["secs.mode"] == "active" ? 1 : 0;
+            AddressBox.Text = _layout["secs.address"] ?? defaults.Address;
+            PortBox.Text = _layout["secs.port"] ?? Text(defaults.Port);
+            DeviceIdBox.Text = _layout["secs.device"] ?? Text(defaults.DeviceId);
+            T3Box.Text = _layout["secs.t3"] ?? Text(defaults.T3);
+            T5Box.Text = _layout["secs.t5"] ?? Text(defaults.T5);
+            T6Box.Text = _layout["secs.t6"] ?? Text(defaults.T6);
+            T7Box.Text = _layout["secs.t7"] ?? Text(defaults.T7);
+            T8Box.Text = _layout["secs.t8"] ?? Text(defaults.T8);
+            LinkTestBox.Text = _layout["secs.linktest"] ?? Text(defaults.LinkTest);
+            AutoReplyBox.SelectedIndex = _layout["secs.autoreply"] == "marked" ? 1 : _layout["secs.autoreply"] == "off" ? 2 : 0;
+            S1F13Box.IsChecked = _layout["secs.s1f13"] == "1";
+            if (double.TryParse(_layout["secs.live"], NumberStyles.Float, CultureInfo.InvariantCulture, out var height) && height >= LiveRow.MinHeight)
+                LiveRow.Height = new GridLength(Math.Min(height, 600));
+            if (double.TryParse(_layout["secs.livebody"], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) && width >= LiveBodyColumn.MinWidth)
+                LiveBodyColumn.Width = new GridLength(Math.Min(width, 900));
+
+            LiveGrid.ItemsSource = _live;
+            LiveFileText.Text = "기록 파일: " + _logWriter.PathFor(DateTime.Now);
+            ShowState();
+        }
+
+        private void SaveSessionLayout()
+        {
+            _layout["secs.role"] = RoleBox.SelectedIndex == 1 ? "host" : "equipment";
+            _layout["secs.mode"] = ModeBox.SelectedIndex == 1 ? "active" : "passive";
+            _layout["secs.address"] = AddressBox.Text.Trim();
+            _layout["secs.port"] = PortBox.Text.Trim();
+            _layout["secs.device"] = DeviceIdBox.Text.Trim();
+            _layout["secs.t3"] = T3Box.Text.Trim();
+            _layout["secs.t5"] = T5Box.Text.Trim();
+            _layout["secs.t6"] = T6Box.Text.Trim();
+            _layout["secs.t7"] = T7Box.Text.Trim();
+            _layout["secs.t8"] = T8Box.Text.Trim();
+            _layout["secs.linktest"] = LinkTestBox.Text.Trim();
+            _layout["secs.autoreply"] = AutoReplyBox.SelectedIndex == 1 ? "marked" : AutoReplyBox.SelectedIndex == 2 ? "off" : "all";
+            _layout["secs.s1f13"] = S1F13Box.IsChecked == true ? "1" : "0";
+            _layout["secs.live"] = Math.Round(LiveRow.ActualHeight).ToString(CultureInfo.InvariantCulture);
+            _layout["secs.livebody"] = Math.Round(LiveBodyColumn.ActualWidth).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private EquipmentRole SelectedRole() => RoleBox.SelectedIndex == 1 ? EquipmentRole.Host : EquipmentRole.Equipment;
+
+        private AutoReplyMode SelectedAutoReply() =>
+            AutoReplyBox.SelectedIndex == 1 ? AutoReplyMode.Marked : AutoReplyBox.SelectedIndex == 2 ? AutoReplyMode.Off : AutoReplyMode.All;
+
+        /// <summary>칸에 적힌 연결 설정. 수가 아닌 칸이 있으면 까닭을 적은 예외를 던진다.</summary>
+        private SecsSessionSettings ReadSettings()
+        {
+            var settings = new SecsSessionSettings
+            {
+                Role = SelectedRole(),
+                Mode = ModeBox.SelectedIndex == 1 ? ConnectionMode.Active : ConnectionMode.Passive,
+                Address = AddressBox.Text.Trim(),
+                Port = Number(PortBox, "포트"),
+                T3 = Number(T3Box, "T3"),
+                T5 = Number(T5Box, "T5"),
+                T6 = Number(T6Box, "T6"),
+                T7 = Number(T7Box, "T7"),
+                T8 = Number(T8Box, "T8"),
+                LinkTest = Number(LinkTestBox, "링크 테스트 간격"),
+                SendS1F13 = S1F13Box.IsChecked == true,
+            };
+            if (!ushort.TryParse(DeviceIdBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var device))
+                throw new ArgumentException("Device ID는 0~65535 사이의 수여야 한다.");
+            settings.DeviceId = device;
+            var problem = settings.Problem();
+            if (problem is not null) throw new ArgumentException(problem);
+            return settings;
+        }
+
+        private static int Number(TextBox box, string name)
+        {
+            if (int.TryParse(box.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)) return value;
+            throw new ArgumentException(name + "에는 수를 적는다.");
+        }
+
+        // ───── 연결 ─────
+
+        private void OnConnect(object sender, RoutedEventArgs e)
+        {
+            if (_session is null) StartSession();
+            else StopSession();
+        }
+
+        /// <summary>칸에 적힌 설정으로 연결을 시작한다. 설정이 틀리면 알리고 거짓을 돌려준다.</summary>
+        public bool StartSession()
+        {
+            if (_session is not null) return true;
+            SecsSessionSettings settings;
+            try
+            {
+                settings = ReadSettings();
+            }
+            catch (ArgumentException ex)
+            {
+                Notify(NoticeLevel.Error, "연결 설정이 틀렸다.", ex.Message);
+                return false;
+            }
+
+            var session = new SecsSession(settings);
+            // 통신 스레드에서 오는 사건이다. 화면 스레드로 넘기고, 그사이 멈췄으면 버린다.
+            session.StateChanged += (connected, text) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ReferenceEquals(_session, session)) OnSessionState(connected, text);
+            }));
+            // 오간 메시지는 멈춘 뒤에 도착해도 남긴다(실제로 오간 것이다). 창을 닫은 뒤에만 버린다.
+            session.Message += entry => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_closed) AddLive(entry, settings.Role);
+            }));
+            // SMD는 화면 스레드에서만 만지므로 답도 화면 스레드에서 고른다.
+            session.ReplyPicker = request => Dispatcher.InvokeAsync(() =>
+                ReferenceEquals(_session, session) ? ReplyFinder.Find(_smd, request, settings.Role, SelectedAutoReply()) : null).Task;
+
+            _session = session;
+            _connected = false;
+            _stateText = string.Empty;
+            NoticeBar.Hide();
+            session.Start();
+            ShowState();
+            return true;
+        }
+
+        /// <summary>연결을 멈춘다.</summary>
+        public void StopSession()
+        {
+            var session = _session;
+            if (session is null) return;
+            _session = null;
+            _connected = false;
+            _stateText = string.Empty;
+            // 기다리지 않는다. 멈추는 중의 예외는 세션이 삼킨다.
+            _ = session.DisposeAsync().AsTask();
+            ShowState();
+            Notify(NoticeLevel.Info, "연결을 멈췄다.");
+        }
+
+        private void OnSessionState(bool connected, string text)
+        {
+            // 연결된 채로 오는 말은 문제 보고다(S1F13에 답이 없다, 자동으로 답하지 못했다).
+            var problem = connected && _connected;
+            var changed = connected != _connected;
+            _connected = connected;
+            if (problem)
+            {
+                Notify(NoticeLevel.Warning, text);
+                return;
+            }
+
+            if (text == _stateText && !changed) return;
+            _stateText = text;
+            ShowState();
+            Notify(text.StartsWith("포트 ", StringComparison.Ordinal) ? NoticeLevel.Warning : NoticeLevel.Info, text);
+        }
+
+        private void ShowState()
+        {
+            var started = _session is not null;
+            foreach (var box in new Control[] { RoleBox, ModeBox, AddressBox, PortBox, DeviceIdBox, T3Box, T5Box, T6Box, T7Box, T8Box, LinkTestBox, S1F13Box })
+                box.IsEnabled = !started;
+
+            ConnectText.Text = started ? "연결 중지" : "연결 시작";
+            ConnectIcon.Text = started ? "\uE71A" : "\uE768";
+            System.Windows.Automation.AutomationProperties.SetName(ConnectButton, ConnectText.Text);
+            StateText.Text = !started ? "연결 안 함" : _connected ? "연결됨" : "연결 중";
+            StateDot.SetResourceReference(Shape.FillProperty, !started ? "Nx.TextSubtle" : _connected ? "Nx.Success" : "Nx.Warning");
+            StateDetailText.Text = started ? _stateText : "역할과 주소를 정하고 '연결 시작'을 누른다. 같은 PC의 다른 프로그램과는 127.0.0.1로 붙는다.";
+            ShowSendHint();
+        }
+
+        private void OnRoleChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading) return;
+            RefreshMessages(null);
+        }
+
+        private void OnAutoReplyChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_loading) ShowSendHint();
+        }
+
+        // ───── 보내기 ─────
+
+        private async void OnSend(object sender, RoutedEventArgs e) => await SendSelectedAsync();
+
+        /// <summary>고른 메시지를 보낸다. 결과는 알림으로 보인다.</summary>
+        public async Task SendSelectedAsync()
+        {
+            var message = _message;
+            var session = _session;
+            if (message is null) return;
+            if (session is null || !_connected)
+            {
+                Notify(NoticeLevel.Warning, "연결되어 있지 않다.", "먼저 '연결 시작'을 누르고 상대가 붙기를 기다린다.");
+                return;
+            }
+
+            if (!ApplyPendingBodyText())
+            {
+                Notify(NoticeLevel.Error, message.SxFy + " " + message.Name + "을 보내지 못했다.", EditorErrorText.Text);
+                return;
+            }
+
+            Item? body;
+            try
+            {
+                body = message.Body?.ToItem();
+                ShowEditorError(null);
+            }
+            catch (SmdException ex)
+            {
+                ShowEditorError(ex.Message);
+                Notify(NoticeLevel.Error, message.SxFy + " " + message.Name + "을 보내지 못했다.", ex.Message);
+                return;
+            }
+
+            var what = message.SxFy + " " + message.Name;
+            try
+            {
+                var reply = await session.SendAsync(message.Stream, message.Function, message.Wait, body, message.Name);
+                if (reply is null) Notify(NoticeLevel.Info, what + "을 보냈다.");
+                else if (reply.Function == 0) Notify(NoticeLevel.Warning, what + "을 보냈고, 상대가 S" + reply.Stream + "F0(중단)으로 답했다.");
+                else Notify(NoticeLevel.Info, what + "을 보냈고 S" + reply.Stream + "F" + reply.Function + "을 받았다.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                Notify(NoticeLevel.Warning, what + "을 보내지 못했다.", ex.Message);
+            }
+            catch (OperationCanceledException)
+            {
+                Notify(NoticeLevel.Warning, what + ": 연결을 멈춰서 그만뒀다.");
+            }
+            catch (Exception ex) when (ex is SecsException || ex is System.IO.IOException || ex is ObjectDisposedException)
+            {
+                Notify(NoticeLevel.Error, what + "을 보내지 못했다.", SecsSession.Explain(ex));
+            }
+
+            ShowSendHint();
+        }
+
+        /// <summary>보내기 단추 옆의 설명. 고른 메시지를 지금 보낼 수 있는지와 보내면 어떻게 되는지.</summary>
+        private void ShowSendHint()
+        {
+            var message = _message;
+            var connected = IsConnected;
+            SendButton.IsEnabled = connected && message is not null;
+            if (message is null)
+            {
+                SendHintText.Text = string.Empty;
+                return;
+            }
+
+            var role = _session?.Settings.Role ?? SelectedRole();
+            var text = !connected ? "연결되면 보낼 수 있다."
+                : message.IsPrimary
+                    ? message.Wait ? "요청을 보내고 T3(" + _session!.Settings.T3 + "초) 동안 답을 기다린다." : "답을 기다리지 않고 보낸다."
+                    : _session!.CanReply(message.Stream, message.Function)
+                        ? message.Function == 0 ? "받은 S" + message.Stream + " 요청을 중단(F0)으로 답한다." : "받은 S" + message.Stream + "F" + (message.Function - 1) + " 요청에 이 메시지로 답한다."
+                        : "응답 메시지다. 상대가 S" + message.Stream + (message.Function == 0 ? string.Empty : "F" + (message.Function - 1)) + " 요청을 보낸 뒤에 보낼 수 있다" +
+                          (SelectedAutoReply() == AutoReplyMode.Off ? "." : "(자동 응답이 먼저 답했으면 보낼 요청이 없다).");
+            if (!message.IsSentBy(role)) text += " 이 메시지의 방향(" + message.Direction + ")은 " + RoleName(role) + "가 보내는 쪽이 아니다.";
+            SendHintText.Text = text;
+        }
+
+        // ───── 주고받은 메시지 ─────
+
+        private void AddLive(LogEntry entry, EquipmentRole role)
+        {
+            var row = new SecsLogRow(entry, _smd, role);
+            if (row.Definition?.NoLogging == true) return;
+
+            _logWriter.Write(entry, row.Check == SecsCheck.Same ? row.Definition?.Body : null);
+            if (entry.Direction == LogDirection.Sent) _sentCount++;
+            else _receivedCount++;
+
+            // 맨 아래를 보고 있을 때만 따라 내려간다. 위의 줄을 골라 보고 있으면 그대로 둔다.
+            var follow = LiveGrid.SelectedItem is null || ReferenceEquals(LiveGrid.SelectedItem, _live.LastOrDefault());
+            _live.Add(row);
+            while (_live.Count > MaxLiveRows) _live.RemoveAt(0);
+            if (follow)
+            {
+                LiveGrid.SelectedItem = row;
+                LiveGrid.ScrollIntoView(row);
+            }
+
+            ShowLiveCount();
+            ShowSendHint();
+        }
+
+        private void ShowLiveCount()
+        {
+            LiveCountText.Text = "보냄 " + _sentCount + " · 받음 " + _receivedCount;
+            LiveEmptyText.Visibility = _live.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            LiveFileText.Text = "기록 파일: " + _logWriter.PathFor(DateTime.Now);
+        }
+
+        private void OnLiveSelected(object sender, SelectionChangedEventArgs e) =>
+            LiveBodyBox.Text = (LiveGrid.SelectedItem as SecsLogRow)?.BodyText ?? string.Empty;
+
+        private void OnClearLive(object sender, RoutedEventArgs e)
+        {
+            _live.Clear();
+            _sentCount = 0;
+            _receivedCount = 0;
+            ShowLiveCount();
+        }
+
+        private void OnLiveToViewer(object sender, RoutedEventArgs e)
+        {
+            if (_live.Count == 0)
+            {
+                Notify(NoticeLevel.Info, "보낼 메시지가 없다. 연결해서 메시지를 주고받은 뒤에 누른다.");
+                return;
+            }
+
+            ShowViewerEntries(_live.Select(r => r.Entry).ToList(), "주고받은 메시지", _session?.Settings.Role ?? SelectedRole());
+            Tabs.SelectedItem = ViewerTab;
+        }
+    }
+}

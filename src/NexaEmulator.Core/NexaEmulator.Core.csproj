@@ -40,6 +40,14 @@
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
       <Private>True</Private>
     </Reference>
+    <Reference Include="NexaGEM.Abstractions">
+      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.Abstractions.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="NexaGEM.SecsCore">
+      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <!--
@@ -49,6 +57,9 @@
       .NET은 쓰지 않는 형식의 어셈블리를 읽지 않는다.
     -->
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.16" />
+    <!-- NexaGEM(SECS ?쒕??덉씠?????곕뒗 ?⑦궎吏. NexaGEM 0.1.0(netstandard2.0)???섏〈?깃낵 媛숈? 踰꾩쟾?대떎. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.2" />
     <PackageReference Include="System.Collections.Immutable" Version="10.0.14" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="10.0.14" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
@@ -91,6 +102,14 @@
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Runtime\RemoteControlServer.cs" />
     <Compile Include="Runtime\ServiceAccess.cs" />
+    <Compile Include="Secs\SecsLog.cs" />
+    <Compile Include="Secs\SecsLogWriter.cs" />
+    <Compile Include="Secs\SecsPresets.cs" />
+    <Compile Include="Secs\SecsSession.cs" />
+    <Compile Include="Secs\SmdCheck.cs" />
+    <Compile Include="Secs\SmdFile.cs" />
+    <Compile Include="Secs\SmdFromLog.cs" />
+    <Compile Include="Secs\SmlText.cs" />
     <Compile Include="Tags\ItemCodec.cs" />
     <Compile Include="Tags\PlcBlock.cs" />
     <Compile Include="Tags\PlcMapReader.cs" />

@@ -1,15 +1,17 @@
 # lib — 소스 대신 넣은 DLL
 
-폐쇄망 PC는 GitHub에서 이 레포만 받아 Visual Studio 2019로 빌드한다. 하위 모듈은 쓸 수 없다(GitHub ZIP에는 하위 모듈 내용이 없다). 그래서 아래 두 라이브러리는 빌드한 DLL을 넣었다. 나머지 패키지(System.Text.Json 등)는 NuGet 미러에서 받는다.
+폐쇄망 PC는 GitHub에서 이 레포만 받아 Visual Studio 2019로 빌드한다. 하위 모듈은 쓸 수 없다(GitHub ZIP에는 하위 모듈 내용이 없다). 그래서 아래 라이브러리는 빌드한 DLL을 넣었다. 나머지 패키지(System.Text.Json 등)는 NuGet 미러에서 받는다.
 
 | 파일 | 원본 | 버전·커밋 | SHA-256 |
 | --- | --- | --- | --- |
 | `NexaLogic/NexaLogic.Plc.Simulator.dll` | NexaLogic `src/NexaLogic.Plc.Simulator` (netstandard2.0) | 0.2.0, `main` 커밋 `7872e5e10014800f6585a962ea9d570f42dbb938`(PR #80 병합) | `b8fd6769a58c71571c0e7da5f96cbfe3697abb3d7ca06fc9bc868e9a83e600a7` |
 | `NexaFramework/NexaFramework.Workflow.dll` | NexaFramework `NexaFramework.Workflow` (net48) | 2.0.0-preview.1, 커밋 `48ad2df9bdaf1ff26f48d68352a0e13b617e2802` | `806b2ed869aba0fe1ee67f6c8cdda9d55ce98f2f34cba915d768899b834ea9d0` |
+| `NexaGEM/NexaGEM.Abstractions.dll` | NexaGEM `src/NexaGEM.Abstractions` (netstandard2.0) | 0.1.0, 커밋 `362e76d635dd5a788e04b978d4b18cde9eac608d`(PR #12의 병합 커밋) | `6758db0682706e08bc7f2059ff29ec34313a815239e241756e6182b9f9a342f5` |
+| `NexaGEM/NexaGEM.SecsCore.dll` | NexaGEM `src/NexaGEM.SecsCore` (netstandard2.0) | 위와 같다 | `2d71747b1a41d7be4ad4f65b2a0028e209073cb2a781b359f8991e636840bd68` |
 
 `ProjectFileTests.Lib_dlls_match_the_hashes_in_their_readme`가 이 표의 해시와 파일을 비교한다. DLL을 바꾸면 이 표도 같이 고친다.
 
-두 DLL 모두 디버그 정보 없이 빌드한다(`-p:DebugType=None -p:DebugSymbols=false -p:IncludeSymbols=false`). 그래야 빌드한 PC의 폴더 경로(PDB 경로)가 DLL에 남지 않는다. 디버그 정보만 빠지고 코드(IL)는 같다.
+DLL은 모두 디버그 정보 없이 빌드한다(`-p:DebugType=None -p:DebugSymbols=false -p:IncludeSymbols=false`). 그래야 빌드한 PC의 폴더 경로(PDB 경로)가 DLL에 남지 않는다. 디버그 정보만 빠지고 코드(IL)는 같다.
 
 ## NexaLogic.Plc.Simulator
 
@@ -46,6 +48,23 @@
   - System.Threading.Tasks.Dataflow
   - System.Threading.Tasks.Extensions
 
+## NexaGEM.SecsCore, NexaGEM.Abstractions
+
+- SECS 시뮬레이터가 쓴다: HSMS 연결(Active/Passive, T3·T5·T6·T7·T8, 링크 테스트), SECS-II 본문 읽기·쓰기, 요청과 응답 짝짓기. GEM 절차(E30)는 쓰지 않는다.
+- NexaGEM 이슈 #11(PR #12)의 고침이 들어 있다: net48에서 접속을 기다리는 중에 멈추면 바로 멈춘다(그전에는 T5가 지나거나 상대가 붙을 때까지 걸렸다).
+- 다시 만들기(.NET SDK 8.0.4xx, NexaGEM 작업 폴더에서):
+
+  ```
+  dotnet build src/NexaGEM.SecsCore/NexaGEM.SecsCore.csproj -c Release -f netstandard2.0 -p:DebugType=None -p:DebugSymbols=false -p:IncludeSymbols=false -o <폴더>
+  ```
+
+  `<폴더>`에서 `NexaGEM.SecsCore.dll`과 `NexaGEM.Abstractions.dll`만 꺼낸다.
+- net48에서 필요한 패키지는 `src/NexaEmulator.Core/NexaEmulator.Core.csproj`에 적었다:
+  - Microsoft.Extensions.Logging.Abstractions
+  - Microsoft.Extensions.Options
+  - System.Diagnostics.DiagnosticSource, System.Threading.Channels(위 NexaFramework.Workflow 때문에 이미 있다). System.Memory는 이 패키지들을 따라 들어온다.
+- 이 DLL은 System.IO.Ports도 참조하지만(SECS-I), 시뮬레이터는 HSMS만 쓰므로 그 패키지는 넣지 않는다.
+
 ## 공개 범위
 
-두 원본 레포는 비공개다. 이 레포를 공개하면 DLL(디컴파일하면 코드가 보인다)도 공개된다. 그래도 된다는 레포 주인의 결정으로 넣었다. 소스 파일, PDB, XML 문서는 넣지 않았다.
+세 원본 레포(NexaLogic, NexaFramework, NexaGEM)는 비공개다. 이 레포를 공개하면 DLL(디컴파일하면 코드가 보인다)도 공개된다. 그래도 된다는 레포 주인의 결정으로 넣었다. 소스 파일, PDB, XML 문서는 넣지 않았다.
