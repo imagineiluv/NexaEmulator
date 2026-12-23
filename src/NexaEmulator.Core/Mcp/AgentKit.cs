@@ -66,7 +66,7 @@ namespace NexaEmulator.Mcp
             text.Append("- 블록·항목 이름은 MAP에 있는 것만 쓴다. 사양서의 신호 이름이 MAP과 다르면 ").Append(T("emu_tags")).Append("로 찾고, 찾지 못하면 지어내지 말고 사용자에게 묻는다.\n");
             text.Append("- 쓰기 전에 ").Append(T("emu_nodes")).Append("로 쓰는 법(축약형)과 노드(포트, 속성)를 본다.\n");
             text.Append("- 고친 뒤 ").Append(T("emu_check")).Append("로 검사한다. 요청이 끝나면 NexaCoder가 같은 검사(`--check --strict`)를 저절로 돌리고, 실패하면 그 출력이 돌아온다. 경고도 실패다.\n");
-            text.Append("- 동작은 기대 파일과 ").Append(T("emu_expect")).Append("로 확인한다. 같은 설정이 화면이나 서비스로 돌고 있으면 기대 시험을 돌리지 못한다. 그때는 사용자에게 닫아 달라고 한다.\n\n");
+            text.Append("- 동작은 기대 파일과 ").Append(T("emu_expect")).Append("로 확인한다. 같은 설정이 화면이나 서비스로 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 닫지 않아도 되고 값이 섞이지 않는다).\n\n");
 
             text.Append("## Recipe: 워크플로우 (워크플로우, workflow, 시나리오, 시퀀스, 트리거, 기대 시험)\n");
             text.Append("1. ").Append(T("emu_devices")).Append("로 장치와 있는 워크플로우를 보고, 비슷한 워크플로우 하나를 읽는다.\n");

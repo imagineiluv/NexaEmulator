@@ -273,9 +273,12 @@ namespace NexaEmulator.Tests
                 Assert.Contains("QTY = 7", written);
                 Assert.Equal("LOT_START_REQ.QTY = 7", (await mcp.CallAsync("emu_read", new JsonObject { ["tags"] = "LOT_START_REQ.QTY" })).Text);
                 Assert.Contains("진행 기록은 여기서 볼 수 없다", (await mcp.CallAsync("emu_log")).Text);
+                // 기대 시험은 그쪽을 그대로 두고 빈 포트에 따로 띄워 돈다. 붙은 것은 놓지 않는다.
                 var (expect, expectFailed) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = folder.Expect });
-                Assert.True(expectFailed);
-                Assert.Contains("종료 코드 6", expect);
+                Assert.False(expectFailed, expect);
+                Assert.StartsWith("같은 설정 파일이 화면이나 서비스에서 돌고 있어 빈 포트에 따로 띄워 시험했다", expect);
+                Assert.Contains("종료 코드 0: 정상", expect);
+                Assert.Contains("에 붙었다(서비스나 화면에서 돈다)", (await mcp.CallAsync("emu_devices")).Text);
 
                 Assert.Contains("를 놓았다(그쪽 장치는 그대로 돈다)", (await mcp.CallAsync("emu_stop")).Text);
                 Assert.False(other.IsCompleted);
@@ -284,6 +287,74 @@ namespace NexaEmulator.Tests
             {
                 stopOther.Cancel();
                 Assert.Equal(HeadlessExitCode.Ok, await other);
+            }
+        }
+
+        /// <summary>
+        /// 같은 설정이 화면·서비스에서 돌고 원격 제어가 꺼져 있으면: emu_start는 붙지 못한다며 freePorts를 알려 주고,
+        /// emu_expect는 저절로 빈 포트에 따로 띄워 시험하며, freePorts로 띄운 장치는 쓰기·읽기가 된다.
+        /// </summary>
+        [Fact]
+        public async Task Free_ports_run_beside_an_instance_of_the_same_settings()
+        {
+            using var folder = new SampleFolder();
+            using var held = InstanceGuard.TryAcquire(folder.Settings, out _); // 화면이 이 설정을 띄워 둔 것처럼
+            Assert.NotNull(held);
+            await using var mcp = new Harness(folder.Settings);
+
+            var (refused, refusedIsError) = await mcp.CallAsync("emu_start");
+            Assert.True(refusedIsError);
+            Assert.Contains("같은 설정 파일로 이미 돌고 있다(화면이나 서비스)", refused);
+            Assert.Contains("freePorts: true", refused);
+
+            var (expect, expectFailed) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = folder.Expect });
+            Assert.False(expectFailed, expect);
+            Assert.StartsWith("같은 설정 파일이 화면이나 서비스에서 돌고 있어 빈 포트에 따로 띄워 시험했다", expect);
+            Assert.Contains("종료 코드 0: 정상", expect);
+            Assert.Contains("빈 포트로 따로 띄운다", expect);
+
+            var (started, startFailed) = await mcp.CallAsync("emu_start", new JsonObject { ["freePorts"] = true });
+            Assert.False(startFailed, started);
+            Assert.Contains("빈 포트에 따로 띄웠다.", started);
+            Assert.Contains("실행: 이 서버가 빈 포트에 따로 띄웠다", (await mcp.CallAsync("emu_devices")).Text);
+            var (written, _) = await mcp.CallAsync("emu_write", new JsonObject { ["writes"] = "LOT_START_REQ.LOT_ID = LOT-0001; LOT_START_REQ.QTY = 25; LOT_START_REQ.REQ = 1" });
+            Assert.StartsWith("클라이언트처럼 썼다", written);
+            await TestSupport.EventuallyAsync(async () => (await mcp.CallAsync("emu_read", new JsonObject { ["tags"] = "LOT_START_REPLY.REPLY" })).Text,
+                t => t == "LOT_START_REPLY.REPLY = 1", "응답 워크플로우가 REPLY를 켠다");
+            Assert.Contains("닫았다. 종료 코드 0", (await mcp.CallAsync("emu_stop")).Text);
+
+            var (both, bothIsError) = await mcp.CallAsync("emu_start", new JsonObject { ["freePorts"] = true, ["url"] = "http://127.0.0.1:1/api" });
+            Assert.True(bothIsError);
+            Assert.Contains("같이 쓰지 않는다", both);
+        }
+
+        /// <summary>장치 포트를 다른 프로그램이 쓰면 띄우지 못한 결과 끝에 freePorts를 알려 준다. freePorts면 돈다.</summary>
+        [Fact]
+        public async Task A_port_taken_by_another_program_points_to_free_ports()
+        {
+            var taken = new TcpListener(IPAddress.Loopback, 0);
+            taken.Start();
+            try
+            {
+                using var folder = new SampleFolder(devicePort: ((IPEndPoint)taken.LocalEndpoint).Port);
+                await using var mcp = new Harness(folder.Settings);
+
+                var (failed, failedIsError) = await mcp.CallAsync("emu_start");
+                Assert.True(failedIsError);
+                Assert.Contains("를 열지 못했다", failed);
+                Assert.EndsWith("freePorts: true로 빈 포트에 따로 띄운다.", failed);
+
+                var (notRun, _) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = folder.Expect });
+                Assert.StartsWith("종료 코드 3", notRun);
+                Assert.EndsWith("freePorts: true로 빈 포트에 따로 띄운다.", notRun);
+
+                var (passed, passedIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = folder.Expect, ["freePorts"] = true });
+                Assert.False(passedIsError, passed);
+                Assert.StartsWith("종료 코드 0: 정상", passed);
+            }
+            finally
+            {
+                taken.Stop();
             }
         }
 
@@ -324,7 +395,7 @@ namespace NexaEmulator.Tests
         /// <summary>샘플을 임시 폴더에 복사한다. 포트는 0(빈 포트), 기록 파일은 끈다.</summary>
         private sealed class SampleFolder : IDisposable
         {
-            public SampleFolder(int? remotePort = null)
+            public SampleFolder(int? remotePort = null, int devicePort = 0)
             {
                 Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nexa-mcp-" + Guid.NewGuid().ToString("N"));
                 var workflows = System.IO.Path.Combine(Path, "workflows", "EQ01_PLC");
@@ -336,7 +407,7 @@ namespace NexaEmulator.Tests
                 File.Copy(TestSupport.Sample("emulator.expect.yaml"), Expect);
                 Settings = System.IO.Path.Combine(Path, "emulator.yaml");
                 File.WriteAllText(Settings,
-                    "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows/EQ01_PLC\n" +
+                    "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: " + devicePort.ToString(CultureInfo.InvariantCulture) + "\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows/EQ01_PLC\n" +
                     "logs:\n  enabled: false\n" +
                     (remotePort is int port ? "remote:\n  enabled: true\n  port: " + port.ToString(CultureInfo.InvariantCulture) + "\n" : string.Empty));
             }

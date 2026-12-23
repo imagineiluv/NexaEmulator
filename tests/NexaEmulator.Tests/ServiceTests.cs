@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
@@ -85,6 +87,56 @@ namespace NexaEmulator.Tests
             }
             finally
             {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
+        /// --free-ports 기대 시험: 같은 설정이 돌고(하나만 도는 표시를 잡았고) 설정의 장치·원격 제어 포트를 다른 프로그램이 써도
+        /// 빈 포트에 따로 띄워 돈다. client 단계는 연 포트로 가고, 기록 파일은 남기지 않는다.
+        /// </summary>
+        [Fact]
+        public async Task Free_ports_expectations_run_beside_the_same_settings()
+        {
+            var folder = NewFolder();
+            var taken = new TcpListener(IPAddress.Loopback, 0);
+            taken.Start();
+            try
+            {
+                var port = ((IPEndPoint)taken.LocalEndpoint).Port;
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var workflows = Path.Combine(folder, "workflows");
+                Directory.CreateDirectory(workflows);
+                foreach (var file in Directory.GetFiles(TestSupport.Sample("workflows", "EQ01_PLC"), "*.workflow"))
+                    File.Copy(file, Path.Combine(workflows, Path.GetFileName(file)));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml,
+                    "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: " + port + "\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows\n" +
+                    "logs:\n  folder: logs\nremote:\n  enabled: true\n  port: " + port + "\n");
+                var expect = TestSupport.Sample("emulator.expect.yaml");
+                using (InstanceGuard.TryAcquire(yaml, out _))
+                {
+                    Assert.Equal(HeadlessExitCode.AlreadyRunning,
+                        await HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = yaml, ExpectPath = expect }, new StringWriter(), CancellationToken.None));
+
+                    var output = new StringWriter();
+                    var code = await HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = yaml, ExpectPath = expect, FreePorts = true }, output, CancellationToken.None);
+                    var text = output.ToString();
+                    Assert.True(code == HeadlessExitCode.Ok, text);
+                    Assert.Contains("빈 포트로 따로 띄운다: 설정의 포트·원격 제어·기록 파일은 쓰지 않는다.", text);
+                    Assert.Matches("받는 중 127\\.0\\.0\\.1:[0-9]+", text);
+                    Assert.DoesNotContain("받는 중 127.0.0.1:" + port + " ", text);
+                    Assert.DoesNotContain("원격 제어 http", text);
+                    Assert.DoesNotContain("원격 제어 포트", text);
+                    Assert.Contains("통과: 클라이언트 단계", text);
+                    Assert.Contains("개 중 6개 통과, 0개 실패", text);
+                }
+
+                Assert.False(Directory.Exists(Path.Combine(folder, "logs")), "빈 포트로 따로 띄운 시험은 기록 파일을 남기지 않는다");
+            }
+            finally
+            {
+                taken.Stop();
                 Directory.Delete(folder, true);
             }
         }
