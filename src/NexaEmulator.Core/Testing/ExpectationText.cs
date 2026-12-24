@@ -62,7 +62,13 @@ namespace NexaEmulator.Testing
                 Edit(steps!.Children[i], "wait", "client " + (i + 1) + "번째", t => ConditionList.Rewrite(t, rename));
             }
 
-            if (edits.Count == 0) return yaml;
+            if (edits.Count == 0)
+            {
+                // 나눠 적은 조건(when: { REQ: 1 })은 글 하나가 아니라 바꾸지 못한다. 바꿀 것이 있었으면 조용히 넘어가지 않는다.
+                if (!Texts(file, _ => false, rename).SequenceEqual(expected)) throw new InvalidDataException(source + ": 조건을 적은 꼴이 달라 바꾸지 못했다. 직접 고친다.");
+                return yaml;
+            }
+
             var result = new StringBuilder(yaml);
             foreach (var (start, end, text) in edits.OrderByDescending(e => e.Start)) result.Remove(start, end - start).Insert(start, text);
 
