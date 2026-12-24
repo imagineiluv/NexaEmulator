@@ -161,6 +161,8 @@ namespace NexaEmulator.Desktop
             _viewerStale = false;
             var writer = ViewerWriter();
             _viewerRows = _viewerEntries.Select(entry => new SecsLogRow(entry, _smd, writer)).ToList();
+            var pairs = SecsPairs.Find(_viewerEntries);
+            for (var i = 0; i < _viewerRows.Count; i++) _viewerRows[i].Pair = pairs[i];
             ShowViewerRows();
         }
 
@@ -168,12 +170,13 @@ namespace NexaEmulator.Desktop
         {
             var search = ViewerSearchBox.Text.Trim();
             var problemsOnly = ProblemsOnlyBox.IsChecked == true;
-            var shown = _viewerRows.Where(r => (!problemsOnly || r.IsProblem) && r.Matches(search)).ToList();
+            var unpairedOnly = UnpairedOnlyBox.IsChecked == true;
+            var shown = _viewerRows.Where(r => (!problemsOnly || r.IsProblem) && (!unpairedOnly || r.IsUnpaired) && r.Matches(search)).ToList();
             var selected = (ViewerGrid.SelectedItem as SecsLogRow)?.Entry;
             ViewerGrid.ItemsSource = shown;
             ViewerGrid.SelectedItem = shown.FirstOrDefault(r => ReferenceEquals(r.Entry, selected)) ?? shown.FirstOrDefault();
             if (ViewerGrid.SelectedItem is not null) ViewerGrid.ScrollIntoView(ViewerGrid.SelectedItem);
-            ViewerBodyBox.Text = (ViewerGrid.SelectedItem as SecsLogRow)?.BodyText ?? string.Empty;
+            ViewerBodyBox.Text = ViewerBody(ViewerGrid.SelectedItem as SecsLogRow);
             ViewerEmptyText.Visibility = _viewerTitle is null ? Visibility.Visible : Visibility.Collapsed;
             MakeSmdButton.IsEnabled = _viewerEntries.Count > 0;
             ShowViewerSummary(shown.Count);
@@ -204,6 +207,16 @@ namespace NexaEmulator.Desktop
 
             var unreadable = _viewerRows.Count(r => r.Check == SecsCheck.Unreadable);
             if (unreadable > 0) text += ", 읽지 못함 " + unreadable;
+            var requests = _viewerRows.Where(r => r.Pair.Kind == PairKind.Request).ToList();
+            if (requests.Count > 0 || _viewerRows.Any(r => r.IsUnpaired))
+            {
+                text += " · 요청·응답 " + requests.Count + "쌍, 답 없는 요청 " + _viewerRows.Count(r => r.Pair.Kind == PairKind.NoReply);
+                var noRequest = _viewerRows.Count(r => r.Pair.Kind == PairKind.NoRequest);
+                if (noRequest > 0) text += ", 요청 없는 응답 " + noRequest;
+                var slowest = requests.Where(r => r.Pair.Elapsed is not null).OrderByDescending(r => r.Pair.Elapsed).FirstOrDefault();
+                if (slowest is not null) text += ", 가장 느린 응답 " + slowest.PairText + "(" + slowest.Entry.SxFy + ")";
+            }
+
             if (shown != _viewerRows.Count) text += " · 보이는 줄 " + shown;
             ViewerSummaryText.Text = text;
         }
@@ -214,7 +227,19 @@ namespace NexaEmulator.Desktop
         }
 
         private void OnViewerSelected(object sender, SelectionChangedEventArgs e) =>
-            ViewerBodyBox.Text = (ViewerGrid.SelectedItem as SecsLogRow)?.BodyText ?? string.Empty;
+            ViewerBodyBox.Text = ViewerBody(ViewerGrid.SelectedItem as SecsLogRow);
+
+        /// <summary>고른 줄의 본문. 짝이 있으면 그 메시지도 아래에 보인다.</summary>
+        private string ViewerBody(SecsLogRow? row)
+        {
+            if (row is null) return string.Empty;
+            var partner = row.Pair.Partner >= 0 && row.Pair.Partner < _viewerRows.Count ? _viewerRows[row.Pair.Partner] : null;
+            if (partner is null) return row.Pair.Kind == PairKind.None ? row.BodyText : "! " + row.PairTip + "\n\n" + row.BodyText;
+            var title = (row.Pair.Kind == PairKind.Request ? "응답 " : "요청 ") + partner.SxFy +
+                        (partner.Time.Length > 0 ? " · " + partner.ShortTime : string.Empty) +
+                        (row.Pair.Elapsed is null ? string.Empty : " · " + SecsPairs.Format(row.Pair.Elapsed.Value) + (row.Pair.Kind == PairKind.Request ? " 뒤" : " 앞"));
+            return row.BodyText + "\n\n── " + title + " ──\n" + partner.BodyText;
+        }
 
         // ───── 로그로 SMD 만들기 ─────
 

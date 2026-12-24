@@ -265,6 +265,19 @@ namespace NexaEmulator.Tests
                 Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.None, r.Check)); // 비교할 SMD가 없다.
                 Assert.Contains("5000", Box(window, "ViewerBodyBox").Text);
 
+                // 요청과 응답을 짝짓고 걸린 시간을 보인다. 고른 요청 아래에 응답이 나온다.
+                Assert.Equal(new[] { "77 ms", "77 ms", "40 ms", "40 ms" }, grid.Items.Cast<SecsLogRow>().Select(r => r.PairText));
+                Assert.Contains("── 응답 S6F12 · 221530200 · 77 ms 뒤 ──", Box(window, "ViewerBodyBox").Text);
+                Assert.Contains("요청·응답 2쌍, 답 없는 요청 0, 가장 느린 응답 77 ms(S6F11 W)", ((TextBlock)window.FindName("ViewerSummaryText")).Text);
+                grid.SelectedIndex = 3;
+                Assert.Contains("── 요청 S2F41 W · 221531000 · 40 ms 앞 ──", Box(window, "ViewerBodyBox").Text);
+                Assert.Contains("LOT001", Box(window, "ViewerBodyBox").Text);
+                ((CheckBox)window.FindName("UnpairedOnlyBox")).IsChecked = true;
+                ((CheckBox)window.FindName("UnpairedOnlyBox")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Empty(grid.Items);
+                ((CheckBox)window.FindName("UnpairedOnlyBox")).IsChecked = false;
+                ((CheckBox)window.FindName("UnpairedOnlyBox")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
                 Box(window, "ViewerSearchBox").Text = "s2f41 lot001";
                 Assert.Equal("S2F41 W", Assert.Single(grid.Items.Cast<SecsLogRow>()).SxFy);
                 Box(window, "ViewerSearchBox").Text = string.Empty;
