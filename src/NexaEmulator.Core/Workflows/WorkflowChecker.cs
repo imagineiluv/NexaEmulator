@@ -33,10 +33,19 @@ namespace NexaEmulator.Workflows
             var catalog = new EditorCatalog().Get(settings, device);
             var entries = WorkflowEngine.LoadFolder(folder, catalog);
             var called = CalledWorkflows(entries.Select(e => e.Model));
+            var shown = false;
             foreach (var entry in entries)
             {
                 var file = Path.GetFileName(entry.FilePath);
-                findings.AddRange(entry.Errors.Select(e => new SettingsFinding(device, CheckLevel.Error, file + ": " + e)));
+                var errors = entry.Errors.ToList();
+                if (entry.Model is null && errors.Count > 0 && !shown)
+                {
+                    // 모양이 틀려 읽지 못했다. 맞는 모양을 한 번만 보인다(파일마다 되풀이하지 않는다).
+                    errors[errors.Count - 1] += " 맞는 모양의 예: " + CompactWorkflow.Example;
+                    shown = true;
+                }
+
+                findings.AddRange(errors.Select(e => new SettingsFinding(device, CheckLevel.Error, file + ": " + e)));
                 findings.AddRange(entry.Warnings.Select(w => new SettingsFinding(device, CheckLevel.Warning, file + ": " + w)));
                 if (entry.Model is { } model && entry.Errors.Count == 0)
                     findings.AddRange(ShapeWarnings(model, called).Select(w => new SettingsFinding(device, CheckLevel.Warning, file + ": " + w)));
