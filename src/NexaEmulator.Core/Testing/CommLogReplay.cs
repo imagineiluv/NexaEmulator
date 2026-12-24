@@ -197,6 +197,9 @@ namespace NexaEmulator.Testing
         /// <summary>응답 하나를 기다리는 시간.</summary>
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(5);
 
+        /// <summary>사용자가 직접 입력해 확인한 대상 주소(호스트:포트). 대상이 이 PC(루프백)가 아니면 이것이 맞아야 보낸다.</summary>
+        public string? ConfirmedTarget { get; set; }
+
         /// <summary>쓰기마다 한 줄씩 보인다.</summary>
         public bool Verbose { get; set; }
     }
@@ -215,21 +218,33 @@ namespace NexaEmulator.Testing
         /// <summary>시간 초과·끊김·붙지 못함으로 응답을 못 받은 쓰기.</summary>
         public int Failed { get; set; }
 
+        /// <summary>끊기거나 응답이 없어 남은 쓰기를 보내지 않고 멈췄다.</summary>
+        public bool Halted { get; set; }
+
         public bool Cancelled { get; set; }
+
+        /// <summary>멈추거나 중단해서 보내지 않은 쓰기.</summary>
+        public int NotSent => Total - Sent - Rejected - Failed;
 
         public TimeSpan Elapsed { get; set; }
 
-        public bool Passed => !Cancelled && Rejected == 0 && Failed == 0;
+        public bool Passed => !Halted && !Cancelled && Rejected == 0 && Failed == 0;
 
         public string Summary =>
-            "재생 " + (Cancelled ? "중단" : "끝") + ": 쓰기 " + Total.ToString(CultureInfo.InvariantCulture) + "개 중 정상 " + Sent.ToString(CultureInfo.InvariantCulture) +
+            "재생 " + (Halted ? "멈춤" : Cancelled ? "중단" : "끝") + ": 쓰기 " + Total.ToString(CultureInfo.InvariantCulture) + "개 중 정상 " + Sent.ToString(CultureInfo.InvariantCulture) +
             ", 거절 " + Rejected.ToString(CultureInfo.InvariantCulture) + ", 실패 " + Failed.ToString(CultureInfo.InvariantCulture) +
+            (NotSent > 0 ? ", 보내지 않음 " + NotSent.ToString(CultureInfo.InvariantCulture) : string.Empty) +
             " (" + Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초)";
     }
 
     /// <summary>
-    /// 통신 기록의 클라이언트 쓰기를 클라이언트처럼 다시 보낸다: 대상(에뮬레이터나 실제 PLC)에 붙어 같은 주소·값을 MC 3E 일괄 쓰기로,
-    /// 기록의 시각 간격대로(배속을 곱해) 보낸다. 끊기면 다음 쓰기 전에 다시 붙는다.
+    /// 통신 기록의 클라이언트 쓰기를 클라이언트처럼 다시 보낸다: 대상에 붙어 같은 주소·값을 MC 3E 일괄 쓰기로,
+    /// 기록의 시각 간격대로(배속을 곱해) 보낸다. 대상이 실제 설비일 수 있어 다음을 지킨다.
+    /// <list type="bullet">
+    /// <item>이 PC가 아닌 대상에는 사용자가 확인한 주소일 때만 보낸다.</item>
+    /// <item>끊기거나 응답이 없으면 그 자리에서 멈춘다. 다시 붙어 이어 보내지 않는다(그사이 설비의 상태가 달라졌을 수 있다).</item>
+    /// <item>쓰기 사이는 기록의 간격보다 좁아지지 않는다. 늦어지면 뒤의 쓰기도 그만큼 밀린다.</item>
+    /// </list>
     /// </summary>
     public static class CommLogReplayer
     {
@@ -237,29 +252,34 @@ namespace NexaEmulator.Testing
         {
             if (writes is null) throw new ArgumentNullException(nameof(writes));
             if (options is null) throw new ArgumentNullException(nameof(options));
+            ClientTarget.EnsureWritable(options.Host, options.Port, options.ConfirmedTarget);
             log ??= _ => { };
             var report = new ReplayReport { Total = writes.Count };
             var clock = Stopwatch.StartNew();
             McClient? client = null;
             try
             {
-                var first = writes.Count > 0 ? writes[0].At : default;
+                CommLogWrite? previous = null;
+                var answered = TimeSpan.Zero;
                 foreach (var write in writes)
                 {
-                    if (options.Speed > 0)
-                    {
-                        var due = TimeSpan.FromTicks((long)((write.At - first).Ticks / options.Speed));
-                        var wait = due - clock.Elapsed;
-                        if (wait > TimeSpan.Zero) await Task.Delay(wait, cancel).ConfigureAwait(false);
-                    }
-
+                    // 앞 쓰기의 응답을 받은 때부터 잰다. 보낸 때나 처음부터 재면, 응답이 늦은 뒤에 밀린 쓰기가 한꺼번에 나간다.
+                    if (options.Speed > 0 && previous != null)
+                        await WaitUntilAsync(clock, answered + TimeSpan.FromTicks((long)((write.At - previous.At).Ticks / options.Speed)), cancel).ConfigureAwait(false);
                     cancel.ThrowIfCancellationRequested();
+                    var sent = false;
                     try
                     {
                         client ??= await McClient.ConnectAsync(options.Host, options.Port, options.Ascii, options.Timeout, cancel).ConfigureAwait(false);
+                        if (client.IsClosed) throw new IOException("상대가 연결을 닫았다.");
+                        sent = true;
+
+                        // 멈추라고 해도 보낸 쓰기의 응답은 보고 끝낸다(됐는지 모르는 쓰기를 남기지 않게).
                         var result = write.IsBits
-                            ? await client.WriteBitsAsync(write.Target, write.Start, write.Bits, cancel).ConfigureAwait(false)
-                            : await client.WriteWordsAsync(write.Target, write.Start, write.Words, cancel).ConfigureAwait(false);
+                            ? await client.WriteBitsAsync(write.Target, write.Start, write.Bits, CancellationToken.None).ConfigureAwait(false)
+                            : await client.WriteWordsAsync(write.Target, write.Start, write.Words, CancellationToken.None).ConfigureAwait(false);
+                        answered = clock.Elapsed;
+                        previous = write;
                         if (result.Ok)
                         {
                             report.Sent++;
@@ -274,9 +294,9 @@ namespace NexaEmulator.Testing
                     catch (Exception ex) when (ex is IOException || ex is TimeoutException || ex is System.Net.Sockets.SocketException || ex is ObjectDisposedException || ex is InvalidDataException)
                     {
                         report.Failed++;
-                        log(Stamp(write) + "실패: " + write.Describe() + " — " + ex.Message);
-                        client?.Dispose();
-                        client = null;
+                        report.Halted = true;
+                        log(Stamp(write) + "실패: " + write.Describe() + " — " + ex.Message + (sent ? " 대상에는 이미 쓰였을 수 있다." : string.Empty));
+                        break;
                     }
                 }
             }
@@ -291,6 +311,13 @@ namespace NexaEmulator.Testing
             }
 
             return report;
+        }
+
+        /// <summary>시계가 <paramref name="due"/>에 이를 때까지 기다린다. 타이머가 조금 일찍 깨도 그보다 먼저 돌아오지 않는다.</summary>
+        private static async Task WaitUntilAsync(Stopwatch clock, TimeSpan due, CancellationToken cancel)
+        {
+            for (var left = due - clock.Elapsed; left > TimeSpan.Zero; left = due - clock.Elapsed)
+                await Task.Delay((int)Math.Min(Math.Ceiling(left.TotalMilliseconds), int.MaxValue / 2), cancel).ConfigureAwait(false);
         }
 
         /// <summary>콘솔 모드의 <c>--replay</c>: 파일을 읽고, 고르고, 보내고, 결과를 쓴다. 종료 코드를 돌려준다.</summary>
@@ -319,8 +346,10 @@ namespace NexaEmulator.Testing
                              ", " + span.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초) → " + target.Host + ":" + target.Port.ToString(CultureInfo.InvariantCulture) +
                              ", " + (options.Ascii ? "ASCII" : "바이너리") + ", " +
                              (options.Speed > 0 ? options.Speed.ToString("0.###", CultureInfo.InvariantCulture) + "배속" : "기다리지 않음"));
+            if (!await target.ConfirmWritesAsync("쓰기 " + writes.Count.ToString(CultureInfo.InvariantCulture) + "개", options.ReadLine, output, stop).ConfigureAwait(false)) return HeadlessExitCode.Usage;
             var report = await RunAsync(writes, new ReplayOptions
             {
+                ConfirmedTarget = target.Address,
                 Host = target.Host,
                 Port = target.Port,
                 Ascii = options.Ascii,
@@ -328,6 +357,7 @@ namespace NexaEmulator.Testing
                 Timeout = options.ClientTimeout,
                 Verbose = options.Verbose,
             }, line => output.WriteLine(line), stop).ConfigureAwait(false);
+            if (report.Halted && report.NotSent > 0) output.WriteLine("그 자리에서 멈췄다. 남은 쓰기 " + report.NotSent.ToString(CultureInfo.InvariantCulture) + "개는 보내지 않았다.");
             output.WriteLine(report.Summary);
             return report.Passed || report.Cancelled && report.Rejected == 0 && report.Failed == 0 ? HeadlessExitCode.Ok : HeadlessExitCode.ClientFailed;
         }

@@ -204,7 +204,7 @@ namespace NexaEmulator.Tests
                 Assert.Contains("재생 끝: 쓰기 2개 중 정상 1, 거절 1, 실패 0", text);
                 Assert.Equal(new ushort[] { 0, 2 }, device.Memory.ReadWords(McDevice.D, 2000, 2));
 
-                // 아무도 받지 않는 곳: 쓰기마다 실패.
+                // 아무도 받지 않는 곳: 첫 쓰기에서 멈춘다.
                 var closed = new TcpListener(IPAddress.Loopback, 0);
                 closed.Start();
                 var port = ((IPEndPoint)closed.LocalEndpoint).Port;
@@ -212,7 +212,7 @@ namespace NexaEmulator.Tests
                 output = new StringWriter();
                 code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { "--replay", path, "--target", "127.0.0.1:" + port, "--speed", "max", "--timeout", "1" }), output, CancellationToken.None);
                 Assert.Equal(HeadlessExitCode.ClientFailed, code);
-                Assert.Contains("재생 끝: 쓰기 2개 중 정상 0, 거절 0, 실패 2", output.ToString());
+                Assert.Contains("재생 멈춤: 쓰기 2개 중 정상 0, 거절 0, 실패 1, 보내지 않음 1", output.ToString());
 
                 // 없는 파일은 종료 코드 2.
                 output = new StringWriter();

@@ -73,6 +73,7 @@
     <Compile Include="..\..\src\SharedAssemblyInfo.cs">
       <Link>Properties\SharedAssemblyInfo.cs</Link>
     </Compile>
+    <Compile Include="ClientToolSafetyTests.cs" />
     <Compile Include="ClientToolTests.cs" />
     <Compile Include="CloseWindowTests.cs" />
     <Compile Include="ClientWriterTests.cs" />

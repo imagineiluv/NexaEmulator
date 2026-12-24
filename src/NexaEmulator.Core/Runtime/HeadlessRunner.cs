@@ -21,7 +21,7 @@ namespace NexaEmulator.Runtime
         /// <summary>정상으로 끝났다(설정 검사만 했으면 오류가 없다).</summary>
         public const int Ok = 0;
 
-        /// <summary>인자가 틀렸다.</summary>
+        /// <summary>인자가 틀렸다. 이 PC가 아닌 대상에 쓰려다 확인하지 않은 것도 여기 든다.</summary>
         public const int Usage = 1;
 
         /// <summary>설정 파일을 읽지 못했거나 검사에서 오류가 났다.</summary>
@@ -65,30 +65,6 @@ namespace NexaEmulator.Runtime
         };
     }
 
-    /// <summary>클라이언트로 붙을 곳(호스트:포트).</summary>
-    public sealed class ClientTarget
-    {
-        public ClientTarget(string host, int port)
-        {
-            Host = host;
-            Port = port;
-        }
-
-        public string Host { get; }
-
-        public int Port { get; }
-
-        /// <summary>"127.0.0.1:5000" 꼴을 읽는다. 틀리면 <see cref="ArgumentException"/>.</summary>
-        public static ClientTarget Parse(string text, string option)
-        {
-            var s = (text ?? string.Empty).Trim();
-            var colon = s.LastIndexOf(':');
-            if (colon <= 0 || !int.TryParse(s.Substring(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port < 1 || port > 65535)
-                throw new ArgumentException(option + " '" + text + "'는 호스트:포트가 아니다(예: 127.0.0.1:5000).");
-            return new ClientTarget(s.Substring(0, colon), port);
-        }
-    }
-
     /// <summary>콘솔 모드의 선택. <see cref="Parse"/>가 명령줄 인자에서 만든다.</summary>
     public sealed class HeadlessOptions
     {
@@ -126,7 +102,8 @@ namespace NexaEmulator.Runtime
             "\n" +
             "  클라이언트로 붙는 일(설정 파일 없이):\n" +
             "  --replay F    통신 기록 F의 클라이언트 쓰기(구분 \"쓰기\")를 --target에 MC 3E 일괄 쓰기로 다시 보낸다. 기록의 시각 간격대로.\n" +
-            "  --target H:P  재생할 곳. 에뮬레이터든 실제 PLC든 된다.\n" +
+            "  --target H:P  재생할 곳. 이 PC(127.0.0.1)가 아니면 보내기 전에 주소를 직접 입력해 확인한다. --bench --write도 같다.\n" +
+            "                끊기거나 응답이 없으면 그 자리에서 멈춘다(종료 코드 5). 다시 붙어 이어 보내지 않는다.\n" +
             "  --device D    기록에 쓰기가 있는 장치가 여럿이면 하나를 고른다.\n" +
             "  --speed N     배속(2면 두 배 빠르게). max면 기다리지 않는다. 기본 1.\n" +
             "  --from, --to  재생할 시간(HH:mm[:ss] 또는 yyyy-MM-dd HH:mm[:ss]). 경계를 넣는다.\n" +
@@ -147,7 +124,7 @@ namespace NexaEmulator.Runtime
             "  --version     버전과 커밋을 보이고 끝낸다.\n" +
             "  --help, -h    이 글을 보인다.\n" +
             "\n" +
-            "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류, 2 설정·기대 파일·통신 기록 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다,\n" +
+            "  종료 코드: 0 정상(기대 시험은 모두 통과), 1 인자 오류(이 PC가 아닌 대상을 확인하지 않은 것도), 2 설정·기대 파일·통신 기록 오류, 3 띄우지 못한 장치가 있다, 4 실패한 기대가 있다,\n" +
             "            5 재생·부하 시험에서 거절되거나 응답을 못 받은 요청이 있다, 6 같은 설정 파일로 이미 돌고 있다, 7 서비스 설치·제거 실패,\n" +
             "            8 기대 시험을 끝내기 전에 멈췄다, 9 기대 시험 결과 파일을 쓰지 못했다.";
 
@@ -213,6 +190,11 @@ namespace NexaEmulator.Runtime
         public int BenchCount { get; set; } = 1;
 
         public bool BenchWrite { get; set; }
+
+        /// <summary>
+        /// 이 PC가 아닌 대상에 쓰기 전에 사람이 입력한 주소를 읽는다. 콘솔 exe가 넣는다. 없으면(입력이 파이프이거나 콘솔이 없으면) 그런 대상에는 쓰지 않는다.
+        /// </summary>
+        public Func<string?>? ReadLine { get; set; }
 
         public int BenchConnections { get; set; } = 1;
 

@@ -87,6 +87,7 @@
     <Compile Include="Runtime\HeadlessRunner.cs" />
     <Compile Include="Runtime\HeadlessService.cs" />
     <Compile Include="Runtime\InstanceGuard.cs" />
+    <Compile Include="Runtime\ClientTarget.cs" />
     <Compile Include="Runtime\ClientWriter.cs" />
     <Compile Include="Runtime\McClient.cs" />
     <Compile Include="Runtime\McRelay.cs" />
