@@ -26,6 +26,7 @@ namespace NexaSimulator.Configuration
     ///     deviceId: 0
     ///     smdFile: equipment.smd  # 메시지 정의(받은 요청에 이 정의로 답한다)
     ///     autoReply: all          # all, marked, off
+    ///     scenarioFolder: scenarios   # 이 연결에서 돌릴 시나리오(*.scenario.yaml)가 있는 폴더
     /// logs:                       # 생략하면 %LOCALAPPDATA%\NexaSimulator\logs에 14일치
     ///   folder: logs
     ///   keepDays: 14
@@ -188,6 +189,9 @@ namespace NexaSimulator.Configuration
 
         /// <summary>받은 요청에 자동 응답: all(정의가 있으면 모두), marked(자동 응답을 켠 메시지만), off(하지 않음).</summary>
         public string AutoReply { get; set; } = "all";
+
+        /// <summary>시나리오 파일(*.scenario.yaml)이 있는 폴더(설정 파일 폴더 기준). 생략하면 시나리오 없이 띄운다.</summary>
+        public string? ScenarioFolder { get; set; }
 
         public int T3 { get; set; } = 45;
 

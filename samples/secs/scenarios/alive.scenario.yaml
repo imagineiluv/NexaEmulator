@@ -1,0 +1,6 @@
+# 시나리오 예제(지어낸 것): 붙어 있는 동안 1분마다 상대가 답하는지 본다.
+name: 연결 확인
+start: every 60s
+steps:
+  - send: S1F1_AreYouThere
+    reply: S1F2

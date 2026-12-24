@@ -4,22 +4,19 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using NexaGEM.Abstractions;
-using NexaGEM.Abstractions.Exceptions;
 using NexaOps.Common;
 using NexaSimulator.Runtime;
+using NexaSimulator.Scenarios;
 using NexaSimulator.Secs;
 
 namespace NexaSimulator.Testing
 {
     /// <summary>
-    /// 기대 파일의 secs 단계를 띄운 연결에 차례로 한다: 붙을 때까지 기다리고, 보내고 답을 보고, 받을 때까지 기다린다.
+    /// 기대 파일의 secs 단계를 띄운 연결에 차례로 한다(단계는 <see cref="StepSequence"/>가 돌린다).
     /// 한 단계가 실패하면 남은 단계는 하지 않는다. 마지막 단계가 끝나면 바로 끝난다.
     /// </summary>
     public sealed class ExpectationRunner : IDisposable
     {
-        internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
-
         /// <summary>secs 단계 결과의 이름.</summary>
         public const string SecsResultName = "SECS 단계";
 
@@ -47,21 +44,9 @@ namespace NexaSimulator.Testing
         public IReadOnlyList<string> Check()
         {
             var problems = new List<string>();
-            var number = 0;
-            foreach (var step in _file.Secs)
-            {
-                number++;
-                if (!UsesLink(step)) continue;
-                var where = number + "번째 secs 단계(" + step.DisplayName + ")";
-                var link = FindLink(step.Link, where, problems);
-                if (link is null) continue;
-                foreach (var name in new[] { step.Send, SecsStep.TrySxFy(step.Reply, out _, out _) ? null : step.Reply, SecsStep.TrySxFy(step.Receive, out _, out _) ? null : step.Receive })
-                {
-                    if (!string.IsNullOrWhiteSpace(name) && link.Find(name!) is null)
-                        problems.Add(where + ": 연결 " + link.Name + "의 SMD에 메시지 '" + name!.Trim() + "'가 없다.");
-                }
-            }
-
+            StepChecker.Check(_file.Secs, "secs 단계",
+                (step, where) => FindLink(step.Link, where, problems) is { } link ? (link.Smd, "연결 " + link.Name + "의 SMD") : ((SmdFile, string)?)null,
+                (number, step, text) => problems.Add(text));
             return problems;
         }
 
@@ -106,142 +91,24 @@ namespace NexaSimulator.Testing
 
         public void Dispose() => _stopping.Cancel();
 
-        private static bool UsesLink(SecsStep step) => step.IsWait || step.IsSend || step.IsReceive;
-
         /// <summary>secs 단계를 차례로 한다. 실패하면 이유를 남기고 멈춘다. 예외를 던지지 않는다.</summary>
         private async Task RunSecsAsync(CancellationToken stop)
         {
-            var number = 0;
-            var where = string.Empty;
-            // 연결마다, 앞의 receive가 맞춘 메시지의 번호. 그 뒤에 받은 것 가운데서 다음 receive를 찾는다.
-            var cursors = new Dictionary<SecsLink, long>();
+            var sequence = new StepSequence(_file.Secs, step => FindLink(step.Link, string.Empty, new List<string>())!, OnStep);
+            // receive의 answer가 자동 응답보다 먼저 답하게 한다.
+            foreach (var runtime in _host.Secs) runtime.Link?.Scenarios.Attach(sequence);
             try
             {
-                foreach (var step in _file.Secs)
-                {
-                    number++;
-                    where = number + "번째 단계(" + step.DisplayName + ")";
-                    if (step.DelayValue > TimeSpan.Zero) await Task.Delay(step.DelayValue, stop).ConfigureAwait(false);
-                    var link = UsesLink(step) ? FindLink(step.Link, where, new List<string>())! : null;
-                    var started = DateTimeOffset.Now;
-                    var deadline = started + step.WithinValue;
-                    if (step.IsWait)
-                    {
-                        while (!link!.IsConnected)
-                        {
-                            var left = deadline - DateTimeOffset.Now;
-                            if (left <= TimeSpan.Zero)
-                            {
-                                SecsFail(where + ": " + DurationText.Format(step.WithinValue) + " 안에 붙지 않았다. 상태: " + link.StateText);
-                                return;
-                            }
-
-                            await Task.Delay(left < PollInterval ? left : PollInterval, stop).ConfigureAwait(false);
-                        }
-
-                        var took = Seconds(DateTimeOffset.Now - started);
-                        SecsLog("붙었다, " + took + " 뒤");
-                        Message?.Invoke(link.Name, "붙었다(" + took + ")");
-                    }
-                    else if (step.IsSend)
-                    {
-                        var definition = link!.Find(step.Send!)!;
-                        var title = definition.SxFyW + " " + definition.Name;
-                        SecsMessage? reply;
-                        try
-                        {
-                            reply = await link.SendAsync(definition).ConfigureAwait(false);
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            SecsFail(where + ": " + ex.Message + (link.IsConnected ? string.Empty : " 앞에 wait: connected 단계를 둔다."));
-                            return;
-                        }
-                        catch (SecsTimeoutException ex)
-                        {
-                            SecsFail(where + ": " + title + "의 답을 받지 못했다. " + SecsSession.Explain(ex));
-                            return;
-                        }
-                        catch (Exception ex) when (ex is SecsException || ex is System.IO.IOException || ex is System.Net.Sockets.SocketException
-                                                   || ex is SmdException || ex is FormatException || ex is OverflowException)
-                        {
-                            SecsFail(where + ": " + title + "를 보내지 못했다. " + SecsSession.Explain(ex));
-                            return;
-                        }
-
-                        var replyText = reply is null ? string.Empty : "S" + reply.Stream + "F" + reply.Function;
-                        if (!string.IsNullOrWhiteSpace(step.Reply))
-                        {
-                            if (reply is null)
-                            {
-                                SecsFail(where + ": " + definition.Name + "은 답을 기다리는 요청(W)이 아니어서 reply를 볼 수 없다.");
-                                return;
-                            }
-
-                            var (same, sameSxFy, differences) = Matches(link, step.Reply!, reply.Stream, reply.Function, reply.Root, step.Values);
-                            if (!same)
-                            {
-                                SecsFail(where + ": 답 " + replyText + "이 reply(" + step.Reply!.Trim() + ")와 다르다" + (sameSxFy ? ": " + differences : "."));
-                                return;
-                            }
-                        }
-
-                        SecsLog("보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText));
-                        Message?.Invoke(link.Name, "보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText));
-                    }
-                    else if (step.IsReceive)
-                    {
-                        cursors.TryGetValue(link!, out var cursor);
-                        SecsLinkMessage? found = null;
-                        string? near = null; // SxFy는 맞지만 정의와 달랐던 것
-                        while (found is null)
-                        {
-                            foreach (var message in link!.After(cursor, SecsLink.MaxRecent))
-                            {
-                                if (message.Number <= cursor || message.Entry.Direction != LogDirection.Received) continue;
-                                var (same, sameSxFy, differences) = Matches(link, step.Receive!, message.Entry.Stream, message.Entry.Function, message.Entry.Body?.Item, step.Values);
-                                if (same)
-                                {
-                                    found = message;
-                                    break;
-                                }
-
-                                if (sameSxFy) near = differences;
-                            }
-
-                            if (found != null) break;
-                            var left = deadline - DateTimeOffset.Now;
-                            if (left <= TimeSpan.Zero)
-                            {
-                                SecsFail(where + ": " + DurationText.Format(step.WithinValue) + " 안에 받지 못했다." +
-                                         (near is null ? string.Empty : " 받은 것은 정의와 다르다: " + near));
-                                return;
-                            }
-
-                            await Task.Delay(left < PollInterval ? left : PollInterval, stop).ConfigureAwait(false);
-                        }
-
-                        cursors[link!] = found.Number;
-                        var text = found.Entry.SxFy + (found.Name.Length > 0 ? " " + found.Name : string.Empty);
-                        SecsLog("받음: " + text + " (" + found.Entry.Time + ")");
-                        Message?.Invoke(link!.Name, "받음: " + text);
-                    }
-                    else
-                    {
-                        SecsLog("쉬었다: " + DurationText.Format(step.DelayValue));
-                    }
-
-                    lock (_gate) _secsDone++;
-                }
+                await sequence.RunAsync(stop).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                SecsFail(where + "을 하는 중에 끝났다(제한 시간이 지났거나 멈췄다).");
+                SecsFail(sequence.Current?.Where + "을 하는 중에 끝났다(제한 시간이 지났거나 멈췄다).");
             }
             catch (Exception ex)
             {
                 // 기대 시험 전체를 멈추지 않고 이 결과의 실패로 남긴다(연결을 닫는 중 등).
-                SecsFail(where + ": " + ex.GetType().Name + ": " + ex.Message);
+                SecsFail(sequence.Current?.Where + ": " + ex.GetType().Name + ": " + ex.Message);
             }
             finally
             {
@@ -249,16 +116,19 @@ namespace NexaSimulator.Testing
             }
         }
 
-        /// <summary>
-        /// 메시지가 적어 둔 것(SxFy 또는 SMD의 이름)과 맞는지. 이름이면 그 정의와 형식이(시키면 값도) 맞아야 한다.
-        /// </summary>
-        private static (bool Same, bool SameSxFy, string Differences) Matches(SecsLink link, string expected, byte stream, byte function, Item? body, bool values)
+        private void OnStep(StepProgress progress)
         {
-            if (SecsStep.TrySxFy(expected, out var s, out var f)) return (s == stream && f == function, s == stream && f == function, string.Empty);
-            var definition = link.Find(expected);
-            if (definition is null || definition.Stream != stream || definition.Function != function) return (false, false, string.Empty);
-            var differences = SmdCheck.Compare(body, definition.Body, values);
-            return (differences.Count == 0, true, string.Join(" / ", differences));
+            if (progress.State == StepState.Running) return;
+            if (progress.State == StepState.Failed)
+            {
+                SecsFail(progress.Where + ": " + progress.Text);
+                return;
+            }
+
+            SecsLog(progress.Text);
+            if (progress.Link != null) Message?.Invoke(progress.Link, progress.Text);
+            if (!progress.IsOutermost) return;
+            lock (_gate) _secsDone++;
         }
 
         private void SecsLog(string message)
@@ -280,7 +150,7 @@ namespace NexaSimulator.Testing
         /// <summary>secs 단계 결과 하나. 일어난 수는 단계 수, 해낸 수는 끝낸 단계 수다. 잠금 안에서 부른다.</summary>
         private ExpectationResult SecsResult(DateTimeOffset endedAt)
         {
-            var links = _file.Secs.Where(UsesLink)
+            var links = Flat(_file.Secs).Where(s => s.UsesLink)
                 .Select(s => FindLink(s.Link, string.Empty, new List<string>())?.Name)
                 .Where(n => n != null)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -312,8 +182,8 @@ namespace NexaSimulator.Testing
             return found?.Link;
         }
 
-        private static string Clock(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        private static IEnumerable<SecsStep> Flat(IEnumerable<SecsStep> steps) => steps.SelectMany(s => s.IsRepeat ? Flat(s.Steps!) : new[] { s });
 
-        private static string Seconds(TimeSpan value) => value.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + "초";
+        private static string Clock(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
     }
 }

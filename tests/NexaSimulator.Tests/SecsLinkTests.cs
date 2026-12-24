@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using NexaSimulator.Configuration;
 using NexaSimulator.Runtime;
 using NexaSimulator.Secs;
+using NexaSimulator.Scenarios;
 using NexaSimulator.Testing;
 using NexaGEM.Abstractions;
 using NexaGEM.Abstractions.Exceptions;
@@ -464,6 +465,8 @@ namespace NexaSimulator.Tests
 
                 File.Copy(TestSupport.Sample("secs", "example.smd"), Path.Combine(folder, "example.smd"));
                 File.Copy(TestSupport.Sample("secs", "simulator.expect.yaml"), Path.Combine(folder, "simulator.expect.yaml"));
+                Directory.CreateDirectory(Path.Combine(folder, "scenarios"));
+                foreach (var file in Directory.GetFiles(TestSupport.Sample("secs", "scenarios"))) File.Copy(file, Path.Combine(folder, "scenarios", Path.GetFileName(file)));
 
                 var equipmentOutput = new SafeWriter();
                 var hostOutput = new SafeWriter();
