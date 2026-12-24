@@ -93,7 +93,7 @@ namespace NexaEmulator.Runtime
     {
         public const string Usage =
             "사용법: NexaEmulator.Console.exe <설정 파일.yaml> [--check [--strict]] [--verbose] [--seconds N] [--remote 포트]\n" +
-            "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>] [--free-ports]\n" +
+            "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--strict] [--report <결과.xml|.trx>] [--free-ports]\n" +
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
@@ -105,7 +105,7 @@ namespace NexaEmulator.Runtime
             "  창 없이 설정 파일의 장치를 띄운다. Ctrl+C(또는 창 닫기)로 끝낸다. 기록 파일은 화면과 같이 남는다.\n" +
             "\n" +
             "  --check       띄우지 않고 설정과 워크플로우를 검사한다(컴파일 오류, 없는 태그·항목). 오류가 있으면 종료 코드 2.\n" +
-            "  --strict      --check에서 경고가 있어도 종료 코드 2로 끝낸다.\n" +
+            "  --strict      --check에서 경고가 있어도 종료 코드 2로 끝낸다. --expect에서는 then이 when보다 먼저 참이었던 기대도 실패(4)다.\n" +
             "  --verbose, -v 받은 쓰기와 잘 끝난 워크플로우 진행도 모두 보인다.\n" +
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
@@ -156,7 +156,7 @@ namespace NexaEmulator.Runtime
         /// <summary>띄우지 않고 설정과 워크플로우를 검사한다.</summary>
         public bool CheckOnly { get; set; }
 
-        /// <summary>검사에서 경고도 실패로 본다(<see cref="CheckOnly"/>와 같이 쓴다).</summary>
+        /// <summary>검사에서 경고도 실패로 본다(<see cref="CheckOnly"/>). 기대 시험에서는 장치가 답하지 않아도 통과하는 기대를 실패로 본다(<see cref="ExpectPath"/>).</summary>
         public bool Strict { get; set; }
 
         /// <summary>받은 쓰기와 잘 끝난 진행도 모두 보인다.</summary>
@@ -476,7 +476,7 @@ namespace NexaEmulator.Runtime
             }
 
             if (!options.Help && !options.ShowVersion && options.SettingsPath.Length == 0) throw new ArgumentException("설정 파일을 준다.");
-            if (options.Strict && !options.CheckOnly) throw new ArgumentException("--strict는 --check와 같이 쓴다.");
+            if (options.Strict && !options.CheckOnly && options.ExpectPath is null) throw new ArgumentException("--strict는 --check나 --expect와 같이 쓴다.");
             if (options.ReportPath != null && options.ExpectPath is null) throw new ArgumentException("--report는 --expect와 같이 쓴다.");
             if (options.ExpectPath != null && options.CheckOnly) throw new ArgumentException("--expect는 --check와 같이 쓰지 않는다(띄워야 본다).");
             if (options.FreePorts && options.ExpectPath is null) throw new ArgumentException("--free-ports는 --expect와 같이 쓴다(기대 시험을 빈 포트에 따로 띄운다).");
@@ -781,7 +781,7 @@ namespace NexaEmulator.Runtime
         /// <summary>기대 파일 하나를 띄운 장치에 돌리고 결과 줄을 적는다. 기대 파일이 장치·MAP과 맞지 않으면 null.</summary>
         private static async Task<ExpectationReport?> ExecuteExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, CancellationToken stop)
         {
-            using var runner = new ExpectationRunner(file, host);
+            using var runner = new ExpectationRunner(file, host) { Strict = options.Strict };
             var problems = runner.Check();
             foreach (var (device, note) in runner.Notes) console.Write(device, null, note);
             if (problems.Count > 0)

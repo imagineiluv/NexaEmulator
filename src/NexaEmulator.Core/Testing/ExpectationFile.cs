@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using NexaEmulator.Workflows;
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -43,6 +45,8 @@ namespace NexaEmulator.Testing
 
         private static readonly IDeserializer Deserializer = new DeserializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .WithTypeConverter(new ConditionText())
+            .WithTypeConverter(new WriteText())
             .Build();
 
         /// <summary>시험 묶음 이름(JUnit testsuite). 비우면 파일 이름.</summary>
@@ -162,6 +166,16 @@ namespace NexaEmulator.Testing
             return file;
         }
 
+        /// <summary>모양이 틀린 파일을 알릴 때 붙이는 말: 기대 하나의 예와 쓸 수 있는 키. 오류 글만 보고도 다음에 맞게 고치게 한다.</summary>
+        internal static readonly string Shape =
+            "기대는 이렇게 적는다: expectations: [{ device: 장치, when: 블록.항목 = 1, then: 블록.항목 = 0, within: 3s }]. 쓸 수 있는 키: 맨 위 " + Keys(typeof(ExpectationFile)) +
+            " / 기대 " + Keys(typeof(Expectation)) + " / client 단계 " + Keys(typeof(ClientStep)) + ".";
+
+        private static string Keys(Type type) =>
+            string.Join(", ", type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.CanWrite && p.GetSetMethod() != null && !p.IsDefined(typeof(YamlIgnoreAttribute), true))
+                .Select(p => CamelCaseNamingConvention.Instance.Apply(p.Name)));
+
         /// <summary>YAML 글을 읽고 검사한다. 틀리면 이유를 적은 <see cref="InvalidDataException"/>.</summary>
         public static ExpectationFile Parse(string yaml, string source = "기대 조건")
         {
@@ -172,7 +186,7 @@ namespace NexaEmulator.Testing
             }
             catch (YamlException ex)
             {
-                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Configuration.EmulatorSettings.Describe(ex, yaml), ex);
+                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Configuration.EmulatorSettings.Describe(ex, yaml) + " " + Shape, ex);
             }
 
             file ??= new ExpectationFile();
@@ -238,9 +252,11 @@ namespace NexaEmulator.Testing
         /// 클라이언트로 쓸 값. "태그.항목 = 값"을 ;나 줄바꿈으로 나눠 여럿 적는다(워크플로우 쓰기 목록과 같다). 블록마다 일괄 쓰기 하나를 보낸다.
         /// 값의 자리표시 {태그.항목}은 쓸 때의 값으로 바꾼다.
         /// </summary>
+        [YamlConverter(typeof(WriteText))]
         public string? Write { get; set; }
 
         /// <summary>참이 될 때까지 기다릴 조건(when·then과 같은 글). 값의 자리표시는 이 단계를 시작할 때의 값으로 바꾼다.</summary>
+        [YamlConverter(typeof(ConditionText))]
         public string? Wait { get; set; }
 
         /// <summary>wait 조건이 여럿일 때 all(모두, 기본) 또는 any(하나라도).</summary>
@@ -315,15 +331,18 @@ namespace NexaEmulator.Testing
         public string? Device { get; set; }
 
         /// <summary>이 조건이 거짓에서 참이 될 때마다 <see cref="Then"/>을 기다린다. "태그.항목 = 값"을 ;로 나눠 여럿 적는다.</summary>
+        [YamlConverter(typeof(ConditionText))]
         public string? When { get; set; }
 
         /// <summary>참이 돼야 할 조건. 값의 자리표시 {태그.항목}은 when이 참이 된 순간의 값으로 바꾼다.</summary>
+        [YamlConverter(typeof(ConditionText))]
         public string? Then { get; set; }
 
         /// <summary>then을 기다리는 시간(예: 3s, 500ms). 기본 3초.</summary>
         public string? Within { get; set; }
 
         /// <summary>끝날 때까지 한 번도 참이 되면 안 되는 조건.</summary>
+        [YamlConverter(typeof(ConditionText))]
         public string? Never { get; set; }
 
         /// <summary>조건이 여럿일 때 all(모두, 기본) 또는 any(하나라도).</summary>
@@ -374,6 +393,85 @@ namespace NexaEmulator.Testing
                 throw new FormatException(where + ": " + ex.Message, ex);
             }
         }
+    }
+
+    /// <summary>
+    /// "태그.항목 = 값"을 ;로 나눠 적는 글을 나눠 적은 모양으로도 받는다: <c>when: { REQ: 1 }</c>, <c>블록: { 항목: 값 }</c>, <c>- 태그.항목 = 값</c> 목록.
+    /// 모두 ;로 이은 글 하나로 바꾸므로 그 뒤(검사, 이름 풀기)는 같다. 작은 모델은 YAML답게 나눠 적는다(8K 모델이 실제로 그랬다).
+    /// 글 하나로 적은 것은 건드리지 않는다.
+    /// </summary>
+    internal abstract class ListText : IYamlTypeConverter
+    {
+        /// <summary>값 앞의 비교(<c>COUNT: "&gt;= 5"</c>)를 조건으로 읽을지. 쓸 값에는 비교가 없다.</summary>
+        protected abstract bool Compares { get; }
+
+        /// <summary>형식으로는 고르지 않는다. <see cref="YamlConverterAttribute"/>를 붙인 속성에만 쓴다.</summary>
+        public bool Accepts(Type type) => false;
+
+        public object? ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
+        {
+            if (!parser.Accept<MappingStart>(out _) && !parser.Accept<SequenceStart>(out _)) return rootDeserializer(typeof(string));
+            var parts = new List<string>();
+            Read(parser, rootDeserializer, null, parts);
+            return string.Join("; ", parts);
+        }
+
+        public void WriteYaml(IEmitter emitter, object? value, Type type, ObjectSerializer serializer) => throw new NotSupportedException();
+
+        private void Read(IParser parser, ObjectDeserializer read, string? block, List<string> parts)
+        {
+            if (parser.TryConsume<SequenceStart>(out _))
+            {
+                while (!parser.TryConsume<SequenceEnd>(out _))
+                {
+                    if (parser.Accept<MappingStart>(out _) || parser.Accept<SequenceStart>(out _)) Read(parser, read, block, parts);
+                    else if (read(typeof(string)) is string text && text.Trim().Length > 0) parts.Add(text.Trim());
+                }
+
+                return;
+            }
+
+            parser.Consume<MappingStart>();
+            while (!parser.TryConsume<MappingEnd>(out _))
+            {
+                var key = parser.Consume<Scalar>();
+                var name = block is null ? key.Value.Trim() : block + "." + key.Value.Trim();
+                if (parser.Accept<MappingStart>(out _))
+                {
+                    Read(parser, read, name, parts);
+                    continue;
+                }
+
+                if (parser.Accept<SequenceStart>(out _)) throw Wrong(key, "'" + name + "'에 값이 목록으로 적혀 있다. '" + name + " = 값'처럼 값 하나를 적는다.");
+                var value = read(typeof(string)) as string;
+                if (value is null)
+                {
+                    // { REQ = 1 }처럼 글을 통째로 키 자리에 적었으면 그 글이다.
+                    if (key.Value.IndexOfAny(new[] { '=', '<', '>' }) < 0) throw Wrong(key, "'" + name + "'에 값이 없다. '" + name + " = 값'처럼 적는다.");
+                    parts.Add(name);
+                    continue;
+                }
+
+                if (value.IndexOfAny(new[] { ';', '\r', '\n' }) >= 0) throw Wrong(key, "'" + name + "'의 값에 ;나 줄바꿈이 있다. 값 하나만 적는다.");
+                parts.Add(Compares && Comparison.IsMatch(value) ? name + " " + value.Trim() : name + " = " + value);
+            }
+        }
+
+        private static readonly Regex Comparison = new Regex(@"^\s*(?:==|!=|<>|>=|<=|=|>|<|≠|≥|≤)", RegexOptions.CultureInvariant);
+
+        private static YamlException Wrong(ParsingEvent at, string message) => new YamlException(at.Start, at.End, message, new InvalidDataException(message));
+    }
+
+    /// <summary>조건(when, then, never, wait).</summary>
+    internal sealed class ConditionText : ListText
+    {
+        protected override bool Compares => true;
+    }
+
+    /// <summary>쓸 값(write).</summary>
+    internal sealed class WriteText : ListText
+    {
+        protected override bool Compares => false;
     }
 
     /// <summary>"3s", "500ms", "1.5s", "2m", 또는 초 수.</summary>

@@ -97,6 +97,8 @@ namespace NexaEmulator.Tests
         [InlineData("devices:\n  - name: A\n    mapFile: \"C:\\Client\\map.xml\"\n", "3행", "작은따옴표")]
         [InlineData("devices:\n  - name: A\n    enabled: yes2\n    mapFile: m.xml\n", "3행", "yes2")]
         [InlineData("devices:\n  - name: A\n   port: 1\n", "3행", "YAML 문법 오류")]
+        [InlineData("devices:\n  - name:\n      first: A\n    mapFile: m.xml\n", "3행", "값 한 줄을 적을 자리에 하위 항목(키: 값)이 있다.")]
+        [InlineData("devices:\n  name: A\n", "2행", "자리에 하위 항목(키: 값)이 있다.")]
         public void Bad_settings_say_where_and_what(string yaml, string where, string what)
         {
             var ex = Assert.Throws<InvalidDataException>(() => EmulatorSettings.Parse(yaml, "emulator.yaml"));

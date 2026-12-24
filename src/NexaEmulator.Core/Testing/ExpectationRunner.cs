@@ -49,6 +49,9 @@ namespace NexaEmulator.Testing
             _host = host ?? throw new ArgumentNullException(nameof(host));
         }
 
+        /// <summary>then이 when보다 먼저 참이었던 기대(<see cref="ExpectationResult.Note"/>)를 실패로 친다(<c>--expect --strict</c>, 키트의 자동 검사).</summary>
+        public bool Strict { get; set; }
+
         /// <summary>시작한 워크플로우·알림을 한 줄씩 알린다(콘솔 출력용).</summary>
         public event Action<string?, string>? Message;
 
@@ -110,7 +113,7 @@ namespace NexaEmulator.Testing
                 foreach (var spec in _file.Expectations)
                 {
                     var device = FindDevice(spec.Device, string.Empty, new List<string>())!;
-                    _trackers.Add(new Tracker(spec, device, _startedAt));
+                    _trackers.Add(new Tracker(spec, device, _startedAt, Strict));
                 }
 
                 foreach (var tracker in _trackers) tracker.Begin(_startedAt);
@@ -474,14 +477,18 @@ namespace NexaEmulator.Testing
             private readonly List<string> _failures = new List<string>();
             private readonly List<string> _log = new List<string>();
             private readonly DateTimeOffset _startedAt;
+            private readonly bool _strict;
             private bool _lastWhen;
+            private bool _thenBefore;
+            private int _held;
             private int _occurred;
             private int _passed;
             private int _neverHits;
             private DateTimeOffset? _settledAt;
 
-            public Tracker(Expectation spec, PlcDevice device, DateTimeOffset startedAt)
+            public Tracker(Expectation spec, PlcDevice device, DateTimeOffset startedAt, bool strict)
             {
+                _strict = strict;
                 Spec = spec;
                 Device = device;
                 _startedAt = startedAt;
@@ -538,10 +545,14 @@ namespace NexaEmulator.Testing
                     if (whenNow && !_lastWhen)
                     {
                         _occurred++;
-                        _pending.Add(new Pending(now, now + Spec.WithinValue, Expand(_then)));
+                        var pending = new Pending(now, now + Spec.WithinValue, Expand(_then));
+                        _pending.Add(pending);
                         _log.Add(Clock(now) + " when 참(" + _occurred + "번째): " + whenText);
+                        if (_thenBefore && Holds(pending.Then)) _held++;
                     }
 
+                    // when이 아직 거짓일 때 then이 이미 참인지 봐 둔다(when이 참이 되는 순간과 견준다).
+                    if (!whenNow) _thenBefore = Holds(Expand(_then, false));
                     _lastWhen = whenNow;
                 }
 
@@ -573,8 +584,18 @@ namespace NexaEmulator.Testing
                 if (Spec.Kind == ExpectationKind.Response && _occurred < Spec.CountValue)
                     Fail(endedAt, "when이 " + Spec.CountValue + "번 참이 돼야 하는데 " + _occurred + "번이었다.");
                 if (Spec.Kind == ExpectationKind.Never && _neverHits > 1) _failures[0] += " (모두 " + _neverHits + "번)";
+                // 매번 then이 when보다 먼저 참이었으면 장치가 답하지 않아도 통과한다. 틀린 신호를 보는 기대가 흔히 이렇다.
+                var note = _failures.Count == 0 && _occurred > 0 && _held == _occurred
+                    ? "then이 when보다 먼저 참이었다(장치가 답하지 않아도 통과한다. 장치가 바꾸는 값을 보는지 확인한다)"
+                    : null;
+                if (note != null && _strict)
+                {
+                    Fail(endedAt, note);
+                    note = null;
+                }
+
                 var elapsed = (_settledAt ?? endedAt) - _startedAt;
-                return new ExpectationResult(Spec.DisplayName, Device.Name, Spec.Kind, _failures.Count == 0, _occurred, _passed, elapsed, _failures.ToList(), _log.ToList());
+                return new ExpectationResult(Spec.DisplayName, Device.Name, Spec.Kind, _failures.Count == 0, _occurred, _passed, elapsed, _failures.ToList(), _log.ToList(), note);
             }
 
             private void Fail(DateTimeOffset now, string message)
@@ -589,7 +610,7 @@ namespace NexaEmulator.Testing
                 if (_settledAt is null && Spec.Kind != ExpectationKind.Never && Settled) _settledAt = now;
             }
 
-            private IReadOnlyList<TagCondition> Expand(IReadOnlyList<TagCondition> conditions)
+            private IReadOnlyList<TagCondition> Expand(IReadOnlyList<TagCondition> conditions, bool log = true)
             {
                 try
                 {
@@ -597,8 +618,21 @@ namespace NexaEmulator.Testing
                 }
                 catch (Exception ex) when (ex is FormatException || ex is KeyNotFoundException || ex is InvalidOperationException)
                 {
-                    _log.Add("자리표시를 바꾸지 못했다: " + ex.Message);
+                    if (log) _log.Add("자리표시를 바꾸지 못했다: " + ex.Message);
                     return conditions;
+                }
+            }
+
+            /// <summary>조건이 지금 참인지만 본다. 읽지 못하면 거짓(<see cref="Safe"/>와 달리 실패로 남기지 않는다).</summary>
+            private bool Holds(IReadOnlyList<TagCondition> conditions)
+            {
+                try
+                {
+                    return ConditionList.Evaluate(conditions, Spec.Match, Device).Result;
+                }
+                catch (Exception ex) when (ex is FormatException || ex is KeyNotFoundException || ex is InvalidOperationException || ex is ArgumentException)
+                {
+                    return false;
                 }
             }
 
@@ -644,8 +678,9 @@ namespace NexaEmulator.Testing
     public sealed class ExpectationResult
     {
         public ExpectationResult(string name, string device, ExpectationKind kind, bool passed, int occurred, int satisfied, TimeSpan elapsed,
-            IReadOnlyList<string> failures, IReadOnlyList<string> log)
+            IReadOnlyList<string> failures, IReadOnlyList<string> log, string? note = null)
         {
+            Note = note;
             Name = name;
             Device = device;
             Kind = kind;
@@ -679,10 +714,13 @@ namespace NexaEmulator.Testing
         /// <summary>일어난 일(시각 순).</summary>
         public IReadOnlyList<string> Log { get; }
 
+        /// <summary>통과했지만 살펴볼 것(then이 when보다 먼저 참이었다). 없으면 null.</summary>
+        public string? Note { get; }
+
         /// <summary>한 줄 요약. 예: "통과: REQ 뒤 3초 안에 REPLY 1 (1/1)".</summary>
         public string Summary => (Passed ? "통과" : "실패") + ": " + Name +
                                  (Kind == ExpectationKind.Never ? string.Empty : " (" + Satisfied + "/" + Occurred + ")") +
-                                 (Passed ? string.Empty : " — " + Failures[0]);
+                                 (Passed ? Note is null ? string.Empty : " — " + Note : " — " + Failures[0]);
     }
 
     /// <summary>기대 파일 하나를 돌린 결과.</summary>

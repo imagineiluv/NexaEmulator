@@ -126,10 +126,13 @@ namespace NexaEmulator.Tests
                 Assert.Equal(HeadlessExitCode.Settings, code);
                 Assert.Contains("[P] 오류: broken.workflow: ", text);
                 Assert.Contains("[P] 오류: type.workflow: ", text);
+                // 맞는 모양의 예는 처음 한 번만 붙인다.
+                Assert.Single(Regex.Matches(text, Regex.Escape(" 맞는 모양의 예: " + CompactWorkflow.Example)).Cast<Match>());
 
                 // 설정 편집 화면의 검사는 워크플로우 오류로 저장을 막지 않는다.
                 Assert.DoesNotContain(SettingsChecker.Check(EmulatorSettings.Load(yaml)), f => f.Level == CheckLevel.Error);
-                Assert.Contains("--check와 같이", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { yaml, "--strict" })).Message);
+                Assert.Contains("--check나 --expect와 같이", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { yaml, "--strict" })).Message);
+                Assert.True(HeadlessOptions.Parse(new[] { yaml, "--expect", "a.expect.yaml", "--strict" }).Strict);
             }
             finally
             {
