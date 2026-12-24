@@ -175,6 +175,21 @@
                     <TextBox x:Name="ReplyDelayBox" Width="72" AutomationProperties.Name="응답 지연" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnReplyDelayChanged"
                              ToolTip="자동 응답을 이만큼 늦춘다(밀리초). 상대의 T3 시간 초과를 볼 때 쓴다. 연결 중에도 바꿀 수 있다. 0이면 바로 답한다" />
                   </StackPanel>
+                  <StackPanel Style="{StaticResource Field}">
+                    <TextBlock Style="{StaticResource Caption}" Text="틀린 응답" />
+                    <ComboBox x:Name="ReplyFaultBox" Width="172" AutomationProperties.Name="틀린 응답" SelectionChanged="OnReplyFaultChanged"
+                              ToolTip="자동 응답을 일부러 틀리게 보낸다. 상대가 틀린 응답을 어떻게 다루는지 볼 때 쓴다. 연결 중에도 바꿀 수 있다">
+                      <ComboBoxItem Content="없음" />
+                      <ComboBoxItem Content="틀린 SystemBytes" ToolTip="요청과 다른 SystemBytes로 답한다. 상대는 답을 못 받은 것으로 보고 T3이 지난다" />
+                      <ComboBoxItem Content="S9F1 모르는 Device ID" />
+                      <ComboBoxItem Content="S9F3 모르는 Stream" />
+                      <ComboBoxItem Content="S9F5 모르는 Function" />
+                      <ComboBoxItem Content="S9F7 틀린 데이터" />
+                      <ComboBoxItem Content="S9F11 너무 긴 데이터" />
+                    </ComboBox>
+                  </StackPanel>
+                  <CheckBox x:Name="HoldSelectBox" Content="Select 안 함" VerticalAlignment="Bottom" Margin="0,0,10,12" Click="OnHoldSelectChanged"
+                            ToolTip="다음 연결부터 TCP만 붙이고 Select를 하지 않는다(Passive면 Select 요청에 답하지 않고, Active면 보내지 않는다). 상대의 T7 시간 초과를 볼 때 쓴다" />
                   <CheckBox x:Name="S1F13Box" Content="S1F13 먼저 보내기" VerticalAlignment="Bottom" Margin="0,0,10,12"
                             ToolTip="연결되자마자 통신 시작 요청(S1F13)을 먼저 보낸다" />
                 </WrapPanel>
@@ -295,6 +310,11 @@
                                 AutomationProperties.Name="W 비트" ToolTip="W 비트: 보내고 답을 기다린다(요청 메시지)" />
                       <CheckBox x:Name="AutoReplyCheck" Content="자동 응답" VerticalAlignment="Bottom" Margin="0,0,14,12" Click="OnHeaderEdited"
                                 ToolTip="이 요청을 받으면 응답을 스스로 보낸다('자동 응답을 켠 메시지만'일 때 쓴다)" />
+                      <StackPanel Style="{StaticResource Field}">
+                        <TextBlock Style="{StaticResource Caption}" Text="응답 지연(ms)" />
+                        <TextBox x:Name="MessageDelayBox" Width="72" AutomationProperties.Name="이 요청의 응답 지연" FontFamily="{StaticResource Nx.MonoFont}" LostFocus="OnHeaderEdited"
+                                 ToolTip="이 요청에만 자동 응답을 이만큼 늦춘다(밀리초). 연결 설정의 응답 지연에 더한다. 0이면 늦추지 않는다" />
+                      </StackPanel>
                       <CheckBox x:Name="NoLoggingCheck" Content="기록 안 함" VerticalAlignment="Bottom" Margin="0,0,0,12" Click="OnHeaderEdited"
                                 ToolTip="이 메시지는 주고받은 메시지 목록과 기록 파일에 남기지 않는다(자주 오가는 확인 메시지)" />
                     </WrapPanel>
@@ -406,6 +426,7 @@
                               </Grid.ColumnDefinitions>
                               <TextBlock Style="{StaticResource Nx.FormLabel}" Text="값" VerticalAlignment="Top" Margin="0,7,0,0" />
                               <TextBox Grid.Column="1" x:Name="ItemValueBox" Style="{StaticResource Nx.MultilineBox}" Height="52" AutomationProperties.Name="값"
+                                       ToolTip="보낼 때 값으로 바뀌는 자리표시를 쓸 수 있다: {now} 지금 시각(yyyyMMddHHmmss), {now:HHmmss} 형식을 정한 시각, {seq} 보낼 때마다 1씩 늘어나는 번호"
                                        FontFamily="{StaticResource Nx.MonoFont}" VerticalScrollBarVisibility="Auto" TextChanged="OnItemEdited" />
                             </Grid>
                             <TextBlock x:Name="ItemHintText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" FontSize="{StaticResource Nx.FontSmall}" />
@@ -533,6 +554,8 @@
                           ToolTip="정의와 다르거나, 정의가 없거나, 읽지 못한 메시지만 보인다" />
                 <CheckBox x:Name="UnpairedOnlyBox" Content="짝 없는 것만" VerticalAlignment="Bottom" Margin="0,0,10,12" Click="OnViewerFilterChanged"
                           ToolTip="응답이 없는 요청(W)과 요청이 없는 응답만 보인다" />
+                <CheckBox x:Name="ValuesBox" Content="값도 비교" VerticalAlignment="Bottom" Margin="0,0,10,12" Click="OnViewerValuesChanged"
+                          ToolTip="SMD와 비교할 때 정의에 적힌 값과도 견준다(예: 응답의 ACK가 0인지). 값이 비었거나 자리표시인 항목, 되풀이되는 리스트 안의 항목은 보지 않는다" />
               </WrapPanel>
             </DockPanel>
           </Border>

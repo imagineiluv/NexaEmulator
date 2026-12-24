@@ -48,6 +48,7 @@ namespace NexaEmulator.Desktop
             FormatBox.SelectedIndex = 0;
             FormatBox.ToolTip = "파일을 열면 가장 잘 읽히는 형식을 고른다. 다른 형식으로 다시 읽으려면 여기서 바꾼다.\n형식 파일(*.json)을 두는 곳: " + folders.FirstOrDefault();
             WriterBox.SelectedIndex = _layout["secs.viewer.writer"] == "host" ? 1 : 0;
+            ValuesBox.IsChecked = _layout["secs.viewer.values"] == "1";
             if (double.TryParse(_layout["secs.viewer.body"], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) && width >= ViewerBodyColumn.MinWidth)
                 ViewerBodyColumn.Width = new GridLength(Math.Min(width, 900));
             ShowViewerSummary();
@@ -57,6 +58,7 @@ namespace NexaEmulator.Desktop
         private void SaveViewerLayout()
         {
             _layout["secs.viewer.writer"] = WriterBox.SelectedIndex == 1 ? "host" : "equipment";
+            _layout["secs.viewer.values"] = ValuesBox.IsChecked == true ? "1" : "0";
             _layout["secs.viewer.body"] = Math.Round(ViewerBodyColumn.ActualWidth).ToString(CultureInfo.InvariantCulture);
         }
 
@@ -143,6 +145,11 @@ namespace NexaEmulator.Desktop
             Notify(NoticeLevel.Info, "형식 '" + format.Name + "'으로 다시 읽었다(메시지 " + _viewerEntries.Count + "개).");
         }
 
+        private void OnViewerValuesChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_loading) RefreshViewer();
+        }
+
         private void OnWriterChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_loading) RefreshViewer();
@@ -160,7 +167,8 @@ namespace NexaEmulator.Desktop
         {
             _viewerStale = false;
             var writer = ViewerWriter();
-            _viewerRows = _viewerEntries.Select(entry => new SecsLogRow(entry, _smd, writer)).ToList();
+            var values = ValuesBox.IsChecked == true;
+            _viewerRows = _viewerEntries.Select(entry => new SecsLogRow(entry, _smd, writer, values)).ToList();
             var pairs = SecsPairs.Find(_viewerEntries);
             for (var i = 0; i < _viewerRows.Count; i++) _viewerRows[i].Pair = pairs[i];
             ShowViewerRows();

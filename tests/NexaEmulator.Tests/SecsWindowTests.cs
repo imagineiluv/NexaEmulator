@@ -294,6 +294,18 @@ namespace NexaEmulator.Tests
                 WpfThread.Settle();
                 Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.Same, r.Check));
 
+                // '값도 비교'를 켜면 정의에 적힌 값과 다른 메시지도 다르다고 나온다.
+                window.Smd.Messages.First(m => m.Stream == 6 && m.Function == 12).Body!.Value = "1";
+                var values = (CheckBox)window.FindName("ValuesBox");
+                values.IsChecked = true;
+                values.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var valueRow = grid.Items.Cast<SecsLogRow>().Single(r => r.Check == SecsCheck.Different);
+                Assert.Equal("S6F12", valueRow.SxFy);
+                Assert.Contains("정의는 1", valueRow.CheckTip);
+                values.IsChecked = false;
+                values.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.Same, r.Check));
+
                 window.Smd.Messages.First(m => m.Stream == 6 && m.Function == 12).SetBody("U1");
                 window.Smd.Remove(window.Smd.Messages.First(m => m.Stream == 2 && m.Function == 42));
                 ((ComboBox)window.FindName("WriterBox")).SelectedIndex = 1; // 다시 비교하게 한다(호스트가 남긴 로그로 보면 방향이 뒤집힌다).
@@ -551,6 +563,62 @@ namespace NexaEmulator.Tests
             Assert.Equal("7002", saved["secs.port"]);
             Assert.Equal("본문", saved["grid.SecsLive.@hidden"]);
             Assert.EndsWith("example.smd", saved["secs.smd"]);
+        });
+
+        [Fact]
+        public void Fault_choices_and_the_reply_delay_of_a_message_are_kept() => _wpf.Run(() =>
+        {
+            var layout = new LayoutStore();
+            var smd = Path.Combine(_folder, "faults.smd");
+            File.Copy(SampleSmd(), smd);
+            var window = Open(layout);
+            try
+            {
+                Assert.True(window.OpenSmd(smd));
+                var status = (TextBlock)window.FindName("StatusText");
+                var fault = (ComboBox)window.FindName("ReplyFaultBox");
+                var hold = (CheckBox)window.FindName("HoldSelectBox");
+                Assert.Equal(0, fault.SelectedIndex);
+                Assert.Equal(Enum.GetValues(typeof(ReplyFault)).Length, fault.Items.Count);
+                fault.SelectedIndex = (int)ReplyFault.S9F7;
+                Assert.Contains("S9F7", status.Text);
+                Assert.StartsWith("S9F7", (string)((ComboBoxItem)fault.SelectedItem).Content);
+                fault.SelectedIndex = (int)ReplyFault.WrongSystemBytes;
+                Assert.Contains("틀린 SystemBytes", status.Text);
+                hold.IsChecked = true;
+                hold.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Contains("Select를 하지 않는다", status.Text);
+
+                // 메시지마다 다른 응답 지연은 SMD에 적힌다.
+                var start = window.Smd.Messages.First(m => m.Name == "S2F41_Start");
+                Grid(window, "MessageGrid").SelectedItem = start;
+                var delay = Box(window, "MessageDelayBox");
+                Assert.Equal("0", delay.Text);
+                delay.Text = "250";
+                delay.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal(250, start.ReplyDelayMs);
+                Assert.True(window.IsSmdDirty);
+                delay.Text = "abc";
+                delay.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal(250, start.ReplyDelayMs);
+                Assert.Contains("응답 지연", ((TextBlock)window.FindName("EditorErrorText")).Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            // 다음 창이 고른 것을 기억한다.
+            var next = Open(layout);
+            try
+            {
+                Assert.Equal((int)ReplyFault.WrongSystemBytes, ((ComboBox)next.FindName("ReplyFaultBox")).SelectedIndex);
+                Assert.True(((CheckBox)next.FindName("HoldSelectBox")).IsChecked);
+            }
+            finally
+            {
+                next.Close();
+            }
         });
 
         [Fact]

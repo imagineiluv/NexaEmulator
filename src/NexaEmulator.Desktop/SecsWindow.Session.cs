@@ -56,6 +56,8 @@ namespace NexaEmulator.Desktop
             AutoReplyBox.SelectedIndex = _layout["secs.autoreply"] == "marked" ? 1 : _layout["secs.autoreply"] == "off" ? 2 : 0;
             S1F13Box.IsChecked = _layout["secs.s1f13"] == "1";
             ReplyDelayBox.Text = _layout["secs.replydelay"] ?? "0";
+            ReplyFaultBox.SelectedIndex = int.TryParse(_layout["secs.replyfault"], NumberStyles.None, CultureInfo.InvariantCulture, out var fault) && fault < ReplyFaultBox.Items.Count ? fault : 0;
+            HoldSelectBox.IsChecked = _layout["secs.holdselect"] == "1";
             if (double.TryParse(_layout["secs.live"], NumberStyles.Float, CultureInfo.InvariantCulture, out var height) && height >= LiveRow.MinHeight)
                 LiveRow.Height = new GridLength(Math.Min(height, 600));
             if (double.TryParse(_layout["secs.livebody"], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) && width >= LiveBodyColumn.MinWidth)
@@ -82,6 +84,8 @@ namespace NexaEmulator.Desktop
             _layout["secs.autoreply"] = AutoReplyBox.SelectedIndex == 1 ? "marked" : AutoReplyBox.SelectedIndex == 2 ? "off" : "all";
             _layout["secs.s1f13"] = S1F13Box.IsChecked == true ? "1" : "0";
             _layout["secs.replydelay"] = ReplyDelay() is TimeSpan delay ? Text((int)delay.TotalMilliseconds) : null;
+            _layout["secs.replyfault"] = Text(Math.Max(ReplyFaultBox.SelectedIndex, 0));
+            _layout["secs.holdselect"] = HoldSelectBox.IsChecked == true ? "1" : "0";
             _layout["secs.live"] = Math.Round(LiveRow.ActualHeight).ToString(CultureInfo.InvariantCulture);
             _layout["secs.livebody"] = Math.Round(LiveBodyColumn.ActualWidth).ToString(CultureInfo.InvariantCulture);
         }
@@ -157,10 +161,19 @@ namespace NexaEmulator.Desktop
                 if (!_closed) AddLive(entry, settings.Role);
             }));
             // SMD는 화면 스레드에서만 만지므로 답도 화면 스레드에서 고른다.
-            session.ReplyPicker = request => Dispatcher.InvokeAsync(() =>
-                ReferenceEquals(_session, session) ? ReplyFinder.Find(_smd, request, settings.Role, SelectedAutoReply()) : null).Task;
+            session.ReplyPicker = async request =>
+            {
+                var picked = await Dispatcher.InvokeAsync(() => ReferenceEquals(_session, session)
+                    ? (Reply: ReplyFinder.Find(_smd, request, settings.Role, SelectedAutoReply()), Delay: ReplyFinder.DelayFor(_smd, request, settings.Role))
+                    : (Reply: (SecsMessage?)null, Delay: TimeSpan.Zero)).Task.ConfigureAwait(false);
+                // 그 요청의 정의에 적힌 응답 지연. 연결 설정의 응답 지연은 세션이 더한다.
+                if (picked.Reply is not null && picked.Delay > TimeSpan.Zero) await Task.Delay(picked.Delay).ConfigureAwait(false);
+                return picked.Reply;
+            };
 
             session.ReplyDelay = ReplyDelay() ?? TimeSpan.Zero;
+            session.ReplyFault = SelectedReplyFault();
+            session.HoldSelect = HoldSelectBox.IsChecked == true;
             _session = session;
             _connected = false;
             _stateText = string.Empty;
@@ -255,7 +268,7 @@ namespace NexaEmulator.Desktop
             Item? body;
             try
             {
-                body = message.Body?.ToItem();
+                body = message.Body?.ToItem(sending: true);
                 ShowEditorError(null);
             }
             catch (SmdException ex)
@@ -315,6 +328,25 @@ namespace NexaEmulator.Desktop
 
             if (_session is not null) _session.ReplyDelay = delay.Value;
             Notify(NoticeLevel.Info, delay.Value == TimeSpan.Zero ? "자동 응답을 바로 보낸다." : "자동 응답을 " + Text((int)delay.Value.TotalMilliseconds) + "ms 늦춘다.");
+        }
+
+        private ReplyFault SelectedReplyFault() => (ReplyFault)Math.Max(ReplyFaultBox.SelectedIndex, 0);
+
+        private void OnReplyFaultChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading) return;
+            var fault = SelectedReplyFault();
+            if (_session is not null) _session.ReplyFault = fault;
+            Notify(NoticeLevel.Info, fault == ReplyFault.None ? "자동 응답을 바르게 보낸다."
+                : fault == ReplyFault.WrongSystemBytes ? "자동 응답을 틀린 SystemBytes로 보낸다."
+                : "자동 응답 대신 " + fault + "을 보낸다.");
+        }
+
+        private void OnHoldSelectChanged(object sender, RoutedEventArgs e)
+        {
+            var hold = HoldSelectBox.IsChecked == true;
+            if (_session is not null) _session.HoldSelect = hold;
+            Notify(NoticeLevel.Info, hold ? "다음 연결부터 Select를 하지 않는다. 지금 연결은 그대로다('끊기'를 누르면 바로 본다)." : "다음 연결부터 Select를 한다.");
         }
 
         private void OnDrop(object sender, RoutedEventArgs e) => DropConnection();

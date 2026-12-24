@@ -26,6 +26,9 @@ namespace NexaEmulator.Desktop
         /// <summary>본문 글을 고치고 아직 본문에 적용하지 않았는지.</summary>
         private bool _bodyTextPending;
 
+        /// <summary>글 보기에 마지막으로 적어 준 본문 값(자리표시를 값으로 바꾼 것).</summary>
+        private Item? _shownBody;
+
         /// <summary>지금 열어 둔 SMD.</summary>
         public SmdFile Smd => _smd;
 
@@ -294,6 +297,7 @@ namespace NexaEmulator.Desktop
                 WaitBox.IsChecked = message.Wait;
                 AutoReplyCheck.IsChecked = message.AutoReply;
                 NoLoggingCheck.IsChecked = message.NoLogging;
+                MessageDelayBox.Text = Text(message.ReplyDelayMs);
             }
             finally
             {
@@ -347,6 +351,14 @@ namespace NexaEmulator.Desktop
                 changed |= SetFlag(WaitBox, message.Wait, v => message.Wait = v);
                 changed |= SetFlag(AutoReplyCheck, message.AutoReply, v => message.AutoReply = v);
                 changed |= SetFlag(NoLoggingCheck, message.NoLogging, v => message.NoLogging = v);
+                var delayText = MessageDelayBox.Text.Trim();
+                if (!int.TryParse(delayText.Length == 0 ? "0" : delayText, NumberStyles.None, CultureInfo.InvariantCulture, out var delay) || delay > SmdMessage.MaxReplyDelayMs)
+                    throw new SmdException("응답 지연은 0부터 " + SmdMessage.MaxReplyDelayMs + "까지의 수(밀리초)여야 한다.");
+                if (delay != message.ReplyDelayMs)
+                {
+                    message.ReplyDelayMs = delay;
+                    changed = true;
+                }
             });
             if (!changed) return;
 
@@ -601,7 +613,9 @@ namespace NexaEmulator.Desktop
                 {
                     try
                     {
-                        BodyTextBox.Text = SmlText.Write(body.ToItem(), body);
+                        var shown = body.ToItem();
+                        BodyTextBox.Text = SmlText.Write(shown, body);
+                        _shownBody = shown;
                     }
                     catch (SmdException)
                     {
@@ -663,7 +677,10 @@ namespace NexaEmulator.Desktop
                         throw new SmdException("본문 글을 읽지 못했다: " + ex.Message, ex);
                     }
 
-                    _message.SetBody(read.Item, read);
+                    // 글에는 자리표시가 값으로 보인다. 고치지 않은 자리는 자리표시를 되살린다.
+                    var before = _message.Body;
+                    var after = _message.SetBody(read.Item, read);
+                    SmdValues.KeepPlaceholders(before, _shownBody, after);
                 }))
                 return false;
 

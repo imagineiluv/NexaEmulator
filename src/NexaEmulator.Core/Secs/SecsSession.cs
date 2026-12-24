@@ -2,7 +2,9 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -28,6 +30,31 @@ namespace NexaEmulator.Secs
 
         /// <summary>SMD에 응답 정의가 있으면 답한다. 없으면 S1F1과 S1F13에만 기본 답을 보낸다.</summary>
         All,
+    }
+
+    /// <summary>자동 응답을 일부러 틀리게 보내는 방식(통신 이상 흉내).</summary>
+    public enum ReplyFault
+    {
+        /// <summary>바르게 답한다.</summary>
+        None,
+
+        /// <summary>요청과 다른 SystemBytes로 답한다. 상대는 답을 못 받은 것으로 보고 T3이 지난다.</summary>
+        WrongSystemBytes,
+
+        /// <summary>답 대신 S9F1(모르는 Device ID)을 보낸다.</summary>
+        S9F1,
+
+        /// <summary>답 대신 S9F3(모르는 Stream)을 보낸다.</summary>
+        S9F3,
+
+        /// <summary>답 대신 S9F5(모르는 Function)를 보낸다.</summary>
+        S9F5,
+
+        /// <summary>답 대신 S9F7(틀린 데이터)을 보낸다.</summary>
+        S9F7,
+
+        /// <summary>답 대신 S9F11(너무 긴 데이터)을 보낸다.</summary>
+        S9F11,
     }
 
     /// <summary>연결 설정.</summary>
@@ -102,6 +129,8 @@ namespace NexaEmulator.Secs
         private volatile CancellationTokenSource? _link;
         private volatile bool _dropped;
         private int _replyDelayMs;
+        private int _replyFault;
+        private volatile bool _holdSelect;
 
         public SecsSession(SecsSessionSettings settings)
         {
@@ -117,11 +146,29 @@ namespace NexaEmulator.Secs
             set => Volatile.Write(ref _replyDelayMs, (int)Math.Max(0, Math.Min(int.MaxValue, value.TotalMilliseconds)));
         }
 
+        /// <summary>자동 응답을 틀리게 보내는 방식(통신 이상 흉내). 도는 중에 바꿔도 된다.</summary>
+        public ReplyFault ReplyFault
+        {
+            get => (ReplyFault)Volatile.Read(ref _replyFault);
+            set => Volatile.Write(ref _replyFault, (int)value);
+        }
+
+        /// <summary>
+        /// 켜면 다음 연결부터 TCP만 붙이고 Select를 하지 않는다(통신 이상 흉내). Passive면 상대의 Select 요청에 답하지 않고,
+        /// Active면 Select 요청을 보내지 않는다. 상대의 T7이 지나 끊기는지 볼 때 쓴다.
+        /// 상대가 끊지 않으면 이쪽 T7의 두 배가 지난 뒤 이쪽에서 끊고 다시 붙는다.
+        /// </summary>
+        public bool HoldSelect
+        {
+            get => _holdSelect;
+            set => _holdSelect = value;
+        }
+
         /// <summary>지금 연결을 끊는다(통신 이상 흉내). 멈추지는 않아서 곧 다시 기다리거나 접속한다. 연결이 없으면 거짓.</summary>
         public bool Drop()
         {
             var link = _link;
-            if (_open is null || link is null) return false;
+            if (link is null) return false;
             _dropped = true;
             try
             {
@@ -155,7 +202,7 @@ namespace NexaEmulator.Secs
 
         /// <summary>SMD 정의에 적힌 값으로 보낸다.</summary>
         public Task<SecsMessage?> SendAsync(SmdMessage definition) =>
-            SendAsync(definition.Stream, definition.Function, definition.Wait, definition.Body?.ToItem(), definition.Name);
+            SendAsync(definition.Stream, definition.Function, definition.Wait, definition.Body?.ToItem(sending: true), definition.Name);
 
         /// <summary>
         /// 보낸다. 요청(홀수 Function)은 새 SystemBytes로 보내고, W 비트가 있으면 답을 기다려 돌려준다.
@@ -249,8 +296,10 @@ namespace NexaEmulator.Secs
                     string reason;
                     try
                     {
-                        await ConnectOnceAsync(stop).ConfigureAwait(false);
-                        reason = "연결이 끊겼다.";
+                        var hold = HoldSelect;
+                        if (hold) await HoldAsync(stop).ConfigureAwait(false);
+                        else await ConnectOnceAsync(stop).ConfigureAwait(false);
+                        reason = hold ? "Select 없이 붙어 있던 연결이 끊겼다." : "연결이 끊겼다.";
                     }
                     catch (Exception ex)
                     {
@@ -325,6 +374,97 @@ namespace NexaEmulator.Secs
             }
         }
 
+        /// <summary>TCP만 붙이고 아무것도 보내지 않는다. 상대가 끊거나 멈출 때까지 기다린다.</summary>
+        private async Task HoldAsync(CancellationToken stop)
+        {
+            TcpClient client;
+            if (Settings.Mode == ConnectionMode.Passive)
+            {
+                var listener = new TcpListener(IPAddress.TryParse(Settings.Address, out var address) ? address : IPAddress.Any, Settings.Port);
+                listener.Start();
+                try
+                {
+                    using (stop.Register(listener.Stop)) client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is ObjectDisposedException || ex is SocketException || ex is InvalidOperationException)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    throw new IOException(ex.Message, ex);
+                }
+                finally
+                {
+                    listener.Stop();
+                }
+            }
+            else
+            {
+                client = new TcpClient();
+                try
+                {
+                    using (stop.Register(client.Close)) await client.ConnectAsync(Settings.Address, Settings.Port).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is ObjectDisposedException || ex is SocketException || ex is InvalidOperationException)
+                {
+                    client.Close();
+                    stop.ThrowIfCancellationRequested();
+                    throw new IOException(ex.Message, ex);
+                }
+            }
+
+            using (client)
+            {
+                StateChanged?.Invoke(false, "TCP만 붙였다. Select를 하지 않고 상대가 끊기를(T7) 기다린다.");
+                var buffer = new byte[1024];
+                // 끊기(Drop)와 제한 시간도 이 연결만 그만두게 한다.
+                using var link = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                link.CancelAfter(TimeSpan.FromSeconds(Settings.T7 * 2));
+                _link = link;
+                using (link.Token.Register(client.Close))
+                {
+                    try
+                    {
+                        // 상대가 보내는 것(Select 요청 등)은 읽어서 버린다.
+                        while (await client.GetStream().ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false) > 0)
+                        {
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is SocketException || ex is InvalidOperationException)
+                    {
+                        // 상대가 끊었거나 이쪽이 멈췄다.
+                    }
+                    finally
+                    {
+                        _link = null;
+                    }
+                }
+            }
+        }
+
+        /// <summary>S9Fx 본문에 넣는 요청의 머리 10바이트.</summary>
+        private byte[] HeaderOf(SecsMessage request)
+        {
+            var header = new byte[10];
+            BinaryPrimitives.WriteUInt16BigEndian(header, request.DeviceId ?? Settings.DeviceId);
+            header[2] = (byte)(request.Stream | (request.ReplyExpected ? 0x80 : 0));
+            header[3] = request.Function;
+            BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(6), request.SystemBytes);
+            return header;
+        }
+
+        private SecsMessage Faulty(SecsMessage request, SecsMessage reply)
+        {
+            switch (ReplyFault)
+            {
+                case ReplyFault.None: return reply;
+                case ReplyFault.WrongSystemBytes: return reply.WithSystemBytes(unchecked(reply.SystemBytes + 1));
+                case ReplyFault.S9F1: return new SecsMessage(9, 1, false, Item.B(HeaderOf(request)));
+                case ReplyFault.S9F3: return new SecsMessage(9, 3, false, Item.B(HeaderOf(request)));
+                case ReplyFault.S9F5: return new SecsMessage(9, 5, false, Item.B(HeaderOf(request)));
+                case ReplyFault.S9F7: return new SecsMessage(9, 7, false, Item.B(HeaderOf(request)));
+                default: return new SecsMessage(9, 11, false, Item.B(HeaderOf(request)));
+            }
+        }
+
         private async Task EstablishAsync(SecsConnection connection)
         {
             try
@@ -349,7 +489,7 @@ namespace NexaEmulator.Secs
                 if (reply is not null && delay > TimeSpan.Zero) await Task.Delay(delay, _stop.Token).ConfigureAwait(false);
                 // 그사이 사람이 먼저 답했으면 보내지 않는다.
                 if (reply is null || !TakeWaiting(request)) return;
-                await connection.SendAsync(reply).ConfigureAwait(false);
+                await connection.SendAsync(Faulty(request, reply)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -443,11 +583,17 @@ namespace NexaEmulator.Secs
                 return null;
 
             var definition = file.Messages.FirstOrDefault(m => m.Stream == request.Stream && m.Function == request.Function + 1 && m.IsSentBy(role));
-            if (definition is not null) return request.CreateReply(definition.Body?.ToItem());
+            if (definition is not null) return request.CreateReply(definition.Body?.ToItem(sending: true));
             if (mode != AutoReplyMode.All || request.Stream != 1) return null;
             if (request.Function == 1) return request.CreateReply(Identity(role));
             return request.Function == 13 ? request.CreateReply(Item.L(Item.B(0), Identity(role))) : null;
         }
+
+        /// <summary>이 요청의 정의에 적힌 응답 지연. 없으면 0.</summary>
+        public static TimeSpan DelayFor(SmdFile file, SecsMessage request, EquipmentRole role) =>
+            TimeSpan.FromMilliseconds(file.Messages
+                .Where(m => m.Stream == request.Stream && m.Function == request.Function && !SentOnlyBy(m, role))
+                .Select(m => m.ReplyDelayMs).FirstOrDefault(ms => ms > 0));
 
         /// <summary>이 역할만 보내는 메시지인지(그러면 이 역할이 받을 요청이 아니다).</summary>
         private static bool SentOnlyBy(SmdMessage message, EquipmentRole role)

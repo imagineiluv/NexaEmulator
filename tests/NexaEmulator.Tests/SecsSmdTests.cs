@@ -137,6 +137,117 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Check_compares_values_only_when_asked()
+        {
+            var body = SmdFile.Create().Add("M", 2, 42, false, "H<-E").SetBody("L")!;
+            body.Fixed = true;
+            var ack = body.Add("B");
+            ack.Name = "HCACK";
+            ack.Value = "0";
+            var time = body.Add("A");
+            time.Value = "{now}";
+            time.Count = null;
+            body.Add("U4").Value = string.Empty;
+            var list = body.Add("L");
+            list.Fixed = false;
+            var lot = list.Add("A");
+            lot.Value = "LOT001";
+            lot.Count = null;
+
+            var same = Item.L(Item.B(0), Item.A("20261224100000"), Item.U4(7), Item.L(Item.A("x"), Item.A("y")));
+            var nak = Item.L(Item.B(3), Item.A("20261224100000"), Item.U4(7), Item.L(Item.A("x")));
+            Assert.Empty(SmdCheck.Compare(nak, body));
+            Assert.Empty(SmdCheck.Compare(same, body, values: true)); // 자리표시, 빈 값, 되풀이되는 리스트 안의 값은 보지 않는다.
+            var difference = Assert.Single(SmdCheck.Compare(nak, body, values: true));
+            Assert.Contains("HCACK", difference);
+            Assert.Contains("정의는 0", difference);
+
+            // 같은 SxFy의 정의가 여럿이면 값까지 맞는 것을 고른다.
+            var file = SmdFile.Create();
+            foreach (var name in new[] { "Start", "Stop" })
+            {
+                var command = file.Add(name, 2, 41, true, "H->E").SetBody("A")!;
+                command.Value = name.ToUpperInvariant();
+                command.Count = null;
+            }
+
+            Assert.Equal("Stop", SmdCheck.Find(file, 2, 41, Item.A("STOP"), EquipmentRole.Host, values: true).Definition!.Name);
+            Assert.Equal("Start", SmdCheck.Find(file, 2, 41, Item.A("STOP"), EquipmentRole.Host).Definition!.Name);
+        }
+
+        [Fact]
+        public void Placeholders_become_the_time_and_a_growing_number_when_sent()
+        {
+            var message = SmdFile.Create().Add("S6F11", 6, 11, true, "H<-E");
+            var body = message.SetBody("L")!;
+            var id = body.Add("U4");
+            id.Value = "{seq}";
+            var text = body.Add("A");
+            text.Value = "LOT{seq}-{seq} {now:yyyy} {other} {now}";
+            var plain = body.Add("A");
+            plain.Value = "{json: 1}";
+            Assert.True(id.HasPlaceholder);
+            Assert.True(text.HasPlaceholder);
+            Assert.False(plain.HasPlaceholder);
+            Assert.False(body.HasPlaceholder);
+
+            // 미리 보기는 번호를 넘기지 않는다. 보낼 때마다 1씩 늘고, 한 값 안에서는 같은 번호를 쓴다.
+            var preview = uint.Parse(SmlText.ValueOf(id.ToItem()));
+            Assert.True(uint.Parse(SmlText.ValueOf(id.ToItem())) >= preview); // 다른 시험이 그사이 보냈을 수 있다.
+            var first = message.ToSecs().Root!;
+            var second = message.ToSecs().Root!;
+            var number = uint.Parse(SmlText.ValueOf(first.Items[1]).Substring(3).Split('-')[0]);
+            Assert.True(number >= preview);
+            Assert.StartsWith("LOT" + number + "-" + number + " " + DateTime.Now.Year + " {other} " + DateTime.Now.Year, SmlText.ValueOf(first.Items[1]));
+            Assert.Equal(14, SmlText.ValueOf(first.Items[1]).Split(' ').Last().Length);
+            Assert.Equal("{json: 1}", SmlText.ValueOf(first.Items[2]));
+            Assert.True(uint.Parse(SmlText.ValueOf(second.Items[0])) > uint.Parse(SmlText.ValueOf(first.Items[0])));
+
+            // 숫자 자리에 숫자가 아닌 자리표시를 쓰면 어느 항목인지 알린다.
+            id.Value = "{now:HH:mm}";
+            Assert.Contains("U4", Assert.Throws<SmdException>(() => id.ToItem()).Message);
+            Assert.NotEqual("{seq}", SmdValues.Resolve("{seq}", sending: false));
+            Assert.Equal("{now:\\}", SmdValues.Resolve("{now:\\}", sending: false)); // 시각 형식이 아니면 그대로 둔다.
+        }
+
+        [Fact]
+        public void Text_view_keeps_placeholders_that_were_not_edited()
+        {
+            var message = SmdFile.Create().Add("S6F11", 6, 11, true, "H<-E");
+            var body = message.SetBody("L")!;
+            body.Add("U4").Value = "{seq}";
+            body.Add("A").Value = "{now:yyyy}";
+            body.Add("A").Value = "{now:yyyy}";
+            var shown = body.ToItem();
+            var read = SmlText.Read("<L <U4 " + SmlText.ValueOf(shown.Items[0]) + "> <A \"" + SmlText.ValueOf(shown.Items[1]) + "\"> <A \"edited\">>");
+            var after = message.SetBody(read.Item, read)!;
+            SmdValues.KeepPlaceholders(body, shown, after);
+            Assert.Equal("{seq}", after.Children[0].Value);
+            Assert.Equal("{now:yyyy}", after.Children[1].Value);
+            Assert.Equal("edited", after.Children[2].Value);
+        }
+
+        [Fact]
+        public void Reply_delay_of_a_message_is_kept_in_its_header()
+        {
+            var file = SmdFile.Create();
+            var request = file.Add("S2F41", 2, 41, true, "H->E");
+            Assert.Equal(0, request.ReplyDelayMs);
+            Assert.DoesNotContain("ReplyDelay", file.ToXml());
+            request.ReplyDelayMs = 250;
+            Assert.Contains("<ReplyDelay>250</ReplyDelay>", file.ToXml());
+            Assert.Equal(250, SmdFile.Parse(file.ToXml()).Messages[0].ReplyDelayMs);
+            var asked = new SecsMessage(2, 41, true, null);
+            Assert.Equal(TimeSpan.FromMilliseconds(250), ReplyFinder.DelayFor(file, asked, EquipmentRole.Equipment));
+            Assert.Equal(TimeSpan.Zero, ReplyFinder.DelayFor(file, asked, EquipmentRole.Host)); // 호스트가 받을 요청이 아니다.
+            Assert.Equal(TimeSpan.Zero, ReplyFinder.DelayFor(file, new SecsMessage(1, 1, true, null), EquipmentRole.Equipment));
+            request.ReplyDelayMs = 0;
+            Assert.DoesNotContain("ReplyDelay", file.ToXml());
+            Assert.Throws<SmdException>(() => request.ReplyDelayMs = -1);
+            Assert.Throws<SmdException>(() => request.ReplyDelayMs = SmdMessage.MaxReplyDelayMs + 1);
+        }
+
+        [Fact]
         public void Every_standard_message_goes_into_a_file_and_back()
         {
             var file = SmdFile.Create();

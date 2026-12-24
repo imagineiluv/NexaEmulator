@@ -34,7 +34,8 @@ namespace NexaEmulator.Desktop.ViewModels
         /// <param name="entry">메시지.</param>
         /// <param name="smd">비교할 SMD. 메시지가 하나도 없으면 비교하지 않는다.</param>
         /// <param name="writer">로그를 남긴 쪽(보냄·받음을 누가 보냈는지로 바꾼다).</param>
-        public SecsLogRow(LogEntry entry, SmdFile? smd, EquipmentRole writer)
+        /// <param name="values">정의에 적힌 값과도 비교한다.</param>
+        public SecsLogRow(LogEntry entry, SmdFile? smd, EquipmentRole writer, bool values = false)
         {
             Entry = entry ?? throw new ArgumentNullException(nameof(entry));
             if (entry.Problem is not null)
@@ -49,7 +50,7 @@ namespace NexaEmulator.Desktop.ViewModels
             }
             else
             {
-                var found = SmdCheck.Find(smd, entry.Stream, entry.Function, entry.Body?.Item, SenderOf(entry.Direction, writer));
+                var found = SmdCheck.Find(smd, entry.Stream, entry.Function, entry.Body?.Item, SenderOf(entry.Direction, writer), values);
                 Definition = found.Definition;
                 Differences = found.Differences;
                 Check = found.Definition is null ? SecsCheck.Unknown : found.Differences.Count == 0 ? SecsCheck.Same : SecsCheck.Different;

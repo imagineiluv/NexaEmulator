@@ -130,6 +130,89 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Wrong_replies_are_sent_when_asked()
+        {
+            var port = FreePort();
+            var smd = SmdFile.Create();
+            smd.Add("S2F42", 2, 42, false, "H<-E").SetBody("B")!.Value = "0";
+            var seen = new ConcurrentQueue<LogEntry>();
+            var equipment = Equipment(port, smd, seen);
+            var host = Host(port);
+            try
+            {
+                var up = Connected(host);
+                host.Start();
+                await Within(up);
+
+                // 틀린 SystemBytes: 답은 나가지만 상대는 자기 요청의 답으로 보지 않는다.
+                equipment.ReplyFault = ReplyFault.WrongSystemBytes;
+                await Assert.ThrowsAsync<SecsTimeoutException>(() => host.SendAsync(2, 41, true, Item.A("GO")));
+                var asked = seen.Single(e => e.Stream == 2 && e.Function == 41);
+                var wrong = seen.Single(e => e.Stream == 2 && e.Function == 42);
+                Assert.Equal(asked.SystemBytes + 1, wrong.SystemBytes);
+
+                // S9F7: 답 대신 요청의 머리 10바이트를 실어 보낸다.
+                equipment.ReplyFault = ReplyFault.S9F7;
+                await Assert.ThrowsAsync<SecsTimeoutException>(() => host.SendAsync(2, 41, true, Item.A("GO")));
+                var again = seen.Last(e => e.Stream == 2 && e.Function == 41);
+                var s9 = seen.Single(e => e.Stream == 9);
+                Assert.Equal((7, false, LogDirection.Sent), (s9.Function, s9.Wait, s9.Direction));
+                var sb = again.SystemBytes!.Value;
+                Assert.Equal(Item.B(0, 3, 0x82, 41, 0, 0, (byte)(sb >> 24), (byte)(sb >> 16), (byte)(sb >> 8), (byte)sb), s9.Body!.Item);
+                Assert.Equal(1, seen.Count(e => e.Stream == 2 && e.Function == 42));
+
+                equipment.ReplyFault = ReplyFault.None;
+                Assert.Equal(Item.B(0), (await Within(host.SendAsync(2, 41, true, Item.A("GO"))))!.Root);
+            }
+            finally
+            {
+                await Within(host.DisposeAsync().AsTask());
+                await Within(equipment.DisposeAsync().AsTask());
+            }
+        }
+
+        [Theory]
+        [InlineData(ConnectionMode.Passive)]
+        [InlineData(ConnectionMode.Active)]
+        public async Task Without_select_the_peer_gives_up_and_a_later_connection_works(ConnectionMode mode)
+        {
+            var port = FreePort();
+            var holderStates = new ConcurrentQueue<string>();
+            var peerStates = new ConcurrentQueue<string>();
+            var holder = new SecsSession(new SecsSessionSettings { Mode = mode, Port = port, DeviceId = 3, T5 = 1, T7 = 1 }) { HoldSelect = true };
+            var peer = new SecsSession(new SecsSessionSettings
+            {
+                Role = EquipmentRole.Host, Mode = mode == ConnectionMode.Passive ? ConnectionMode.Active : ConnectionMode.Passive,
+                Port = port, DeviceId = 3, T5 = 1, T6 = 1, T7 = 1,
+            });
+            holder.StateChanged += (_, text) => holderStates.Enqueue(text);
+            peer.StateChanged += (_, text) => peerStates.Enqueue(text);
+            try
+            {
+                var both = Task.WhenAll(Connected(holder), Connected(peer));
+                holder.Start();
+                peer.Start();
+
+                // TCP는 붙지만 Select가 없어서 상대가 시간 초과를 본다(접속한 쪽은 T6, 기다린 쪽은 T7).
+                await TestSupport.EventuallyAsync(() => holderStates.Any(s => s.Contains("Select 없이 붙어 있던 연결이 끊겼다")), "붙들고 있던 연결이 끝나지 않았다");
+                await TestSupport.EventuallyAsync(() => peerStates.Any(s => s.Contains(mode == ConnectionMode.Passive ? "T6 시간이 지났다" : "T7 시간이 지났다")), "상대가 시간 초과를 보지 못했다");
+                Assert.Contains(holderStates, s => s.StartsWith("TCP만 붙였다"));
+                Assert.False(holder.IsConnected);
+                Assert.False(peer.IsConnected);
+                Assert.False(both.IsCompleted);
+
+                // 끄면 다음 연결부터는 제대로 붙는다.
+                holder.HoldSelect = false;
+                await Within(both);
+            }
+            finally
+            {
+                await Within(holder.DisposeAsync().AsTask());
+                await Within(peer.DisposeAsync().AsTask());
+            }
+        }
+
+        [Fact]
         public async Task Says_when_the_port_is_taken()
         {
             var other = new TcpListener(IPAddress.Loopback, 0);
