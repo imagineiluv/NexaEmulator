@@ -130,9 +130,12 @@ namespace NexaEmulator.Tests
             Assert.True(wrong);
             Assert.Contains("있는 장치: EQ01_PLC", wrongDevice);
 
-            // 기본은 일하는 순서·워크플로우 쓰는 법·노드 한 줄씩. 기대 파일과 속성 설명은 따로 본다(작은 모델의 컨텍스트를 아낀다).
+            // 기본은 워크플로우 쓰는 법·노드 한 줄씩. 일하는 순서, 기대 파일, 속성 설명은 뺀다(작은 모델의 컨텍스트를 아낀다).
             var (guide, _) = await mcp.CallAsync("emu_nodes");
-            Assert.Contains("일하는 순서", guide);
+            Assert.StartsWith("워크플로우(축약형 JSON", guide);
+            Assert.DoesNotContain("일하는 순서", guide);
+            Assert.True(guide.Length < 2800, "emu_nodes가 길어졌다: " + guide.Length + "자");
+            Assert.Equal(guide, (await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "workflow" })).Text);
             Assert.Contains("\"edges\"", guide);
             Assert.Contains("plc.wait (값 기다리기) → matched, timeout: tag*, item, op, value*, timeoutMs, also, match", guide);
             Assert.DoesNotContain("client:", guide);
@@ -141,7 +144,9 @@ namespace NexaEmulator.Tests
             Assert.StartsWith("기대 파일(YAML", expectGuide);
             Assert.Contains("client:", expectGuide);
             Assert.DoesNotContain("plc.wait", expectGuide);
+            Assert.EndsWith("워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).", expectGuide.TrimEnd());
             var (all, _) = await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "all" });
+            Assert.Contains("일하는 순서", all);
             Assert.Contains("client:", all);
             Assert.Contains("  - timeoutMs [정수, 필수, 기본 5000] 제한 시간(ms)", all);
             Assert.True((await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "nope" })).IsError);

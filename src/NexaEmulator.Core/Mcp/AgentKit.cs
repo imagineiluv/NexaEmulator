@@ -86,16 +86,16 @@ namespace NexaEmulator.Mcp
             text.Append("## 규칙\n\n");
             text.Append("- 쓰는 것은 워크플로우와 기대 파일이다. 설정 파일, MAP, IOConfig는 사용자가 시킬 때만 고친다.\n");
             text.Append("- 블록·항목 이름은 MAP에 있는 것만 쓴다. 사양서의 신호 이름이 MAP과 다르면 ").Append(T("emu_tags")).Append("로 찾고, 찾지 못하면 지어내지 말고 사용자에게 묻는다.\n");
-            text.Append("- 쓰기 전에 ").Append(T("emu_nodes")).Append("로 쓰는 법(축약형)과 노드(포트, 속성)를 본다.\n");
+            text.Append("- 쓰기 전에 ").Append(T("emu_nodes")).Append("로 쓰는 법을 본다: 워크플로우는 `part: workflow`(축약형과 노드의 포트·속성), 기대 파일은 `part: expect`. 둘은 모양이 다르다.\n");
             text.Append("- 고친 뒤 ").Append(T("emu_check")).Append("로 검사한다. 요청이 끝나면 NexaCoder가 같은 검사(`--check --strict`)를 저절로 돌리고, 실패하면 그 출력이 돌아온다. 경고도 실패다.\n");
             text.Append("- 동작은 기대 파일과 ").Append(T("emu_expect")).Append("로 확인한다. 같은 설정이 화면이나 서비스로 돌고 있으면 빈 포트에 따로 띄워 시험한다(그쪽은 닫지 않아도 되고 값이 섞이지 않는다).\n");
-            text.Append("- 기대 파일은 설정 파일과 같은 폴더에 `이름.expect.yaml`로 둔다. 요청이 끝나면 NexaCoder가 이 폴더와 하위 폴더의 기대 파일을 모두 저절로 돌린다(`--expect ").Append(CheckedExpectPattern).Append(" --free-ports`, 새로 만든 것도). 실패하면 기대 결과가 돌아온다.\n");
+            text.Append("- 기대 파일은 설정 파일과 같은 폴더에 `이름.expect.yaml`로 둔다. 요청이 끝나면 NexaCoder가 이 폴더와 하위 폴더의 기대 파일을 모두 저절로 돌린다(`--expect ").Append(CheckedExpectPattern).Append(" --strict --free-ports`, 새로 만든 것도). 실패하면 기대 결과가 돌아온다.\n");
             text.Append('\n');
 
             text.Append("## Recipe: 워크플로우 (워크플로우, workflow, 시나리오, 시퀀스, 트리거, 기대 시험)\n");
             text.Append("1. ").Append(T("emu_devices")).Append("로 장치와 있는 워크플로우를 보고, 비슷한 워크플로우 하나를 읽는다.\n");
             text.Append("2. 사양서의 신호를 ").Append(T("emu_tags")).Append("로 MAP의 블록.항목에 맞춘다. 없는 이름은 사용자에게 묻는다.\n");
-            text.Append("3. ").Append(T("emu_nodes")).Append("를 보고, 축약형으로 그 장치의 워크플로우 폴더에 쓴다.\n");
+            text.Append("3. ").Append(T("emu_nodes")).Append(" part: workflow로 쓰는 법을 보고, 축약형으로 그 장치의 워크플로우 폴더에 쓴다.\n");
             text.Append("4. ").Append(T("emu_check")).Append("로 검사하고 오류와 경고를 고친다.\n");
             text.Append("5. 기대 파일을 쓰고(쓰는 법은 ").Append(T("emu_nodes")).Append(" part: expect) ").Append(T("emu_expect")).Append("로 돌린다. 실패하면 까닭과 진행 기록을 읽고 고친다.\n");
             return text.ToString();
@@ -114,7 +114,7 @@ namespace NexaEmulator.Mcp
             var checkedFiles = CheckedFiles(settings, settingsPath);
             var checks = new List<string> { Check("emulator", checkedFiles, command, null) };
             // 기대 파일이 바뀌어도, 워크플로우·설정·MAP이 바뀌어도 폴더와 하위 폴더의 기대 파일을 모두 돌린다. 기대 파일이 없으면 띄우지 않고 통과로 끝난다.
-            var expectCommand = Quote(consolePath) + " " + Quote(settingsName) + " --expect " + CheckedExpectPattern + " --free-ports";
+            var expectCommand = Quote(consolePath) + " " + Quote(settingsName) + " --expect " + CheckedExpectPattern + " --strict --free-ports";
             checks.Add(Check("expect", checkedFiles.Concat(new[] { ExpectPattern }), expectCommand, CheckSeconds(settingsPath)));
 
             var text = new StringBuilder();
@@ -138,6 +138,7 @@ namespace NexaEmulator.Mcp
             text.Append("    // 기대 시험(expect)은 빈 포트에 따로 띄워 돈다(--free-ports): 화면·서비스가 같은 설정을 띄워 둬도 된다.\n");
             text.Append("    // expect 검사는 이 폴더와 하위 폴더의 기대 파일(").Append(CheckedExpectPattern).Append(", .으로 시작하는 폴더와 다른 설정 파일이 있는 폴더는 빼고)을 모두 돌린다(파일마다 새로 띄운다). 기대 파일을 더 만들어도 고칠 것이 없다.\n");
             text.Append("    // 하위 폴더에 돌리지 않을 기대 파일을 두려면 아래 --expect의 ").Append(ExpectationFile.AnyDepth).Append("/를 지운다(그러면 이 폴더 바로 안의 것만 돈다).\n");
+            text.Append("    // --strict: 장치가 답하지 않아도 통과하는 기대(then이 when보다 먼저 참)를 실패로 친다. 엉뚱한 신호를 본 기대 파일을 걸러 낸다.\n");
             text.Append("    \"checks\": [\n");
             text.Append(string.Join(",\n", checks)).Append('\n');
             text.Append("    ]\n");
