@@ -41,6 +41,7 @@ namespace NexaSimulator.Desktop
                 return true;
             }
 
+            if (ReferenceEquals(Tabs.SelectedItem, ScenarioTab)) return ScenarioPane.HandleKey(key, modifiers, focus);
             if (!ReferenceEquals(Tabs.SelectedItem, SimulatorTab)) return false;
             var inMessages = IsWithin(focus, MessageGrid);
             var inItems = IsWithin(focus, ItemGrid);
@@ -141,7 +142,8 @@ namespace NexaSimulator.Desktop
             return _help;
         }
 
-        private string HelpTopicOfTab() => ReferenceEquals(Tabs.SelectedItem, ViewerTab) ? "로그로 SMD 만들기" : "처음 쓰기";
+        private string HelpTopicOfTab() =>
+            ReferenceEquals(Tabs.SelectedItem, ViewerTab) ? "로그로 SMD 만들기" : ReferenceEquals(Tabs.SelectedItem, ScenarioTab) ? "시나리오 만들기" : "처음 쓰기";
 
         /// <summary>단축키로 보낸다. 보낼 수 없으면 까닭을 상태 줄에 보인다(단추 옆 글과 같은 말).</summary>
         private void SendByKey()
@@ -163,7 +165,7 @@ namespace NexaSimulator.Desktop
             box.SelectAll();
         }
 
-        private static bool IsWithin(DependencyObject? element, DependencyObject parent)
+        internal static bool IsWithin(DependencyObject? element, DependencyObject parent)
         {
             for (var at = element; at is not null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
                 if (ReferenceEquals(at, parent)) return true;
@@ -172,8 +174,10 @@ namespace NexaSimulator.Desktop
 
         // ───── 오른쪽 단추 메뉴 ─────
 
+        private void OnGridRightButtonDown(object sender, MouseButtonEventArgs e) => SelectRowUnderMouse(sender, e);
+
         /// <summary>고르지 않은 줄에서 메뉴를 열면 그 줄을 고른다. 고른 줄들 안에서 열면 그대로 둔다(여러 줄에 쓰려고).</summary>
-        private void OnGridRightButtonDown(object sender, MouseButtonEventArgs e)
+        internal static void SelectRowUnderMouse(object sender, MouseButtonEventArgs e)
         {
             if (sender is DataGrid grid && e.OriginalSource is DependencyObject source
                 && ItemsControl.ContainerFromElement(grid, source) is DataGridRow row && !row.IsSelected)

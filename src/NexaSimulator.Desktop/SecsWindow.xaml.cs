@@ -14,7 +14,7 @@ namespace NexaSimulator.Desktop
 {
     /// <summary>
     /// SECS 시뮬레이터 창. 시뮬레이터 탭은 SMD를 고치고 HSMS로 메시지를 주고받는다. 로그 뷰어 탭은 로그 파일을 열어 보고
-    /// SMD와 비교하고, 로그에서 SMD를 만든다. GEM 절차는 하지 않고 메시지만 다룬다.
+    /// SMD와 비교하고, 로그에서 SMD를 만든다. 시나리오 탭은 정해 둔 순서로 메시지를 주고받는다. GEM 절차는 하지 않고 메시지만 다룬다.
     /// </summary>
     public partial class SecsWindow : Window
     {
@@ -35,7 +35,8 @@ namespace NexaSimulator.Desktop
         /// <param name="logFolder">주고받은 메시지를 적을 폴더. 비우면 사용자 폴더의 logs(%LOCALAPPDATA%\NexaSimulator\logs).</param>
         /// <param name="formatFolders">로그 형식 파일(*.json)을 찾을 폴더들. 비우면 사용자 폴더와 예제 폴더.</param>
         /// <param name="keepDays">기록 파일을 두는 날수. 비우면 14일.</param>
-        public SecsWindow(LayoutStore layout, string? logFolder = null, string[]? formatFolders = null, int? keepDays = null)
+        /// <param name="scenarioFolder">기억한 폴더가 없을 때 열 시나리오 폴더. 비우면 사용자 폴더의 scenarios.</param>
+        public SecsWindow(LayoutStore layout, string? logFolder = null, string[]? formatFolders = null, int? keepDays = null, string? scenarioFolder = null)
         {
             _layout = layout ?? throw new ArgumentNullException(nameof(layout));
             _logWriter = new SecsLogWriter(logFolder, keepDays ?? LogSettings.DefaultKeepDays);
@@ -53,6 +54,7 @@ namespace NexaSimulator.Desktop
                 InitSession();
                 InitSmd();
                 InitViewer(formatFolders ?? DefaultFormatFolders());
+                InitScenarios(scenarioFolder);
             }
             finally
             {
@@ -65,6 +67,8 @@ namespace NexaSimulator.Desktop
                 new GridLayout(MessageGrid, "SecsMessages", _layout),
                 new GridLayout(LiveGrid, "SecsLive", _layout),
                 new GridLayout(ViewerGrid, "SecsViewer", _layout),
+                new GridLayout(ScenarioPane.ScenarioGrid, "SecsScenarios", _layout),
+                new GridLayout(ScenarioPane.StepGrid, "SecsScenarioSteps", _layout),
             };
 
             Tabs.SelectionChanged += OnTabChanged;
@@ -114,18 +118,19 @@ namespace NexaSimulator.Desktop
             if (ReferenceEquals(Tabs.SelectedItem, ViewerTab)) RefreshViewerIfStale();
         }
 
-        /// <summary>닫아도 되는지 묻는다(저장 안 한 SMD). 그만두면 거짓.</summary>
+        /// <summary>닫아도 되는지 묻는다(저장 안 한 SMD와 시나리오). 그만두면 거짓.</summary>
         public bool ConfirmClose()
         {
-            if (!ConfirmDiscardSmd()) return false;
+            if (!ConfirmDiscardSmd() || !ScenarioPane.ConfirmDiscard()) return false;
             _smdDirty = false; // 버리기로 했다. 닫을 때 다시 묻지 않는다.
             _bodyTextPending = false;
+            ScenarioPane.ForgetChanges();
             return true;
         }
 
         private void OnWindowClosing(object? sender, CancelEventArgs e)
         {
-            if (!ConfirmDiscardSmd())
+            if (!ConfirmDiscardSmd() || !ScenarioPane.ConfirmDiscard())
             {
                 e.Cancel = true;
                 return;
@@ -135,8 +140,8 @@ namespace NexaSimulator.Desktop
             foreach (var grid in _gridLayouts) grid.Save(_layout);
             SaveSmdLayout();
             SaveViewerLayout();
+            ScenarioPane.SaveLayout(_layout);
         }
-
 
         /// <summary>이름·Stream처럼 칸을 떠날 때 적용하는 값을 지금 적용한다(단축키는 칸을 떠나지 않는다).</summary>
         private void CommitFocusedEdit()
@@ -150,6 +155,7 @@ namespace NexaSimulator.Desktop
         {
             _closed = true;
             StopSession();
+            _engine.StopAll("창을 닫았다.");
             _logWriter.Dispose();
         }
 

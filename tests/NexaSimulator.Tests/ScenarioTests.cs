@@ -88,7 +88,7 @@ namespace NexaSimulator.Tests
         public void A_scenario_is_checked_against_the_smd()
         {
             var smd = Example();
-            IReadOnlyList<string> Problems(string steps) => Scenario.Parse("steps:\n" + steps).Problems(smd);
+            IReadOnlyList<string> Problems(string steps) => Scenario.Parse("steps:\n" + steps).Problems(smd).Select(p => p.ToString()).ToList();
 
             Assert.Empty(Problems("  - receive: S2F41_Start\n    answer: S2F42_HostCommandAck\n    set: { hcack: 4 }\n  - receive: S1F1\n  - send: S6F11_LotStarted\n    reply: S6F12\n"));
             Assert.Contains("1번째 단계(send NOPE): SMD에 메시지 'NOPE'가 없다.", Problems("  - send: NOPE\n"));
@@ -399,6 +399,46 @@ namespace NexaSimulator.Tests
         }
 
         /// <summary>example.smd로 답하는 호스트.</summary>
+        [Fact]
+        public async Task Changing_the_list_does_not_restart_the_countdown_of_the_others()
+        {
+            var alive = Scenario.Parse("name: 확인\nstart: every 400ms\nsteps:\n  - send: S1F1_AreYouThere\n");
+            await using var pair = new Pair("all", alive);
+            var starts = 0;
+            pair.Engine.Started += _ => Interlocked.Increment(ref starts);
+            await pair.ConnectAsync();
+
+            // 화면에서 다른 시나리오를 고치는 동안에는 목록을 거듭 바꾼다.
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(100);
+                pair.Engine.Use(new[] { alive, Scenario.Parse("name: 고치는 중 " + i + "\nsteps:\n  - delay: 1s\n") });
+            }
+
+            Assert.InRange(Volatile.Read(ref starts), 2, 6);
+
+            // 간격을 고치면 새 간격으로 다시 잰다.
+            alive.Start = "every 1h";
+            pair.Engine.Use(new[] { alive });
+            var before = Volatile.Read(ref starts);
+            await Task.Delay(900);
+            Assert.Equal(before, Volatile.Read(ref starts));
+        }
+
+        [Fact]
+        public async Task A_run_keeps_the_steps_it_started_with()
+        {
+            var scenario = Scenario.Parse("name: 고침\nsteps:\n  - delay: 300ms\n  - send: S6F11_LotStarted\n");
+            await using var pair = new Pair("all", scenario);
+            await pair.ConnectAsync();
+            Assert.NotNull(pair.Engine.Start(scenario));
+            scenario.Steps[1].Send = "없는 메시지";
+            scenario.Steps.RemoveAt(0);
+            var run = await pair.EndedAsync();
+            Assert.Equal(ScenarioRunState.Done, run.State);
+            Assert.Single(pair.HostReceived(6, 11));
+        }
+
         private sealed class HostSide : IDisposable
         {
             public HostSide(int port)

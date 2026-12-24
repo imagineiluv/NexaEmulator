@@ -178,13 +178,15 @@ namespace NexaSimulator.Desktop
             // 오간 메시지는 멈춘 뒤에 도착해도 남긴다(실제로 오간 것이다). 창을 닫은 뒤에만 버린다.
             session.Message += entry => Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!_closed) AddLive(entry, settings.Role);
+                if (_closed) return;
+                AddLive(entry, settings.Role);
+                if (ReferenceEquals(_session, session)) TellScenarios(entry);
             }));
-            // SMD는 화면 스레드에서만 만지므로 답도 화면 스레드에서 고른다.
+            // SMD는 화면 스레드에서만 만지므로 답도 화면 스레드에서 고른다. 도는 시나리오가 답할 것이 있으면 그것이 먼저다.
             session.ReplyPicker = async request =>
             {
                 var picked = await Dispatcher.InvokeAsync(() => ReferenceEquals(_session, session)
-                    ? (Reply: ReplyFinder.Find(_smd, request, settings.Role, SelectedAutoReply()), Delay: ReplyFinder.DelayFor(_smd, request, settings.Role))
+                    ? (Reply: _engine.AnswerFor(request) ?? ReplyFinder.Find(_smd, request, settings.Role, SelectedAutoReply()), Delay: ReplyFinder.DelayFor(_smd, request, settings.Role))
                     : (Reply: (SecsMessage?)null, Delay: TimeSpan.Zero)).Task.ConfigureAwait(false);
                 // 그 요청의 정의에 적힌 응답 지연. 연결 설정의 응답 지연은 세션이 더한다.
                 if (picked.Reply is not null && picked.Delay > TimeSpan.Zero) await Task.Delay(picked.Delay).ConfigureAwait(false);
@@ -212,6 +214,7 @@ namespace NexaSimulator.Desktop
             _session = null;
             _connected = false;
             _stateText = string.Empty;
+            _engine.StopAll("연결을 멈췄다.");
             // 기다리지 않는다. 멈추는 중의 예외는 세션이 삼킨다.
             _ = session.DisposeAsync().AsTask();
             ShowState();
@@ -224,6 +227,7 @@ namespace NexaSimulator.Desktop
             var problem = connected && _connected;
             var changed = connected != _connected;
             _connected = connected;
+            if (changed) _engine.OnConnected(connected);
             if (problem)
             {
                 Notify(NoticeLevel.Warning, text);
@@ -253,6 +257,7 @@ namespace NexaSimulator.Desktop
             ShowLinkFields();
             ShowLinkSummary();
             ShowSendHint();
+            ScenarioPane.ShowRun();
         }
 
         /// <summary>옆 칸이 이보다 낮으면 연결 설정을 스스로 접어 메시지 목록에 자리를 준다.</summary>
@@ -307,6 +312,7 @@ namespace NexaSimulator.Desktop
             if (_loading) return;
             ShowLinkSummary();
             RefreshMessages(null);
+            ScenarioPane.SmdChanged();
         }
 
         private void OnAutoReplyChanged(object sender, SelectionChangedEventArgs e)
@@ -479,6 +485,15 @@ namespace NexaSimulator.Desktop
             var readable = row is not null && row.Entry.Problem is null;
             ResendButton.IsEnabled = readable && _session is not null && _connected;
             LiveToSmdButton.IsEnabled = readable;
+            LiveToScenarioButton.IsEnabled = LiveGrid.SelectedItems.Count > 0;
+        }
+
+        private void OnLiveMenuOpened(object sender, RoutedEventArgs e)
+        {
+            ResendMenuItem.IsEnabled = ResendButton.IsEnabled;
+            LiveToSmdMenuItem.IsEnabled = LiveToSmdButton.IsEnabled;
+            LiveToScenarioMenuItem.IsEnabled = LiveToScenarioButton.IsEnabled;
+            LiveToViewerMenuItem.IsEnabled = _live.Count > 0;
         }
 
         private async void OnResend(object sender, RoutedEventArgs e) => await ResendSelectedAsync();
@@ -565,8 +580,8 @@ namespace NexaSimulator.Desktop
                 }
             }
 
-            // 맨 아래를 보고 있을 때만 따라 내려간다. 위의 줄을 골라 보고 있으면 그대로 둔다.
-            var follow = LiveGrid.SelectedItem is null || ReferenceEquals(LiveGrid.SelectedItem, _live.LastOrDefault());
+            // 맨 아래를 보고 있을 때만 따라 내려간다. 위의 줄이나 여러 줄을 골라 두었으면 그대로 둔다.
+            var follow = LiveGrid.SelectedItem is null || (LiveGrid.SelectedItems.Count == 1 && ReferenceEquals(LiveGrid.SelectedItem, _live.LastOrDefault()));
             _live.Add(row);
             while (_live.Count > MaxLiveRows) _live.RemoveAt(0);
             if (follow)

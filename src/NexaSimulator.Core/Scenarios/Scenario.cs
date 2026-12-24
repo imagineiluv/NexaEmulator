@@ -148,10 +148,10 @@ namespace NexaSimulator.Scenarios
         }
 
         /// <summary>SMD에 맞지 않는 곳. 없으면 빈 목록.</summary>
-        public IReadOnlyList<string> Problems(SmdFile smd, string owner = "SMD")
+        public IReadOnlyList<StepProblem> Problems(SmdFile smd)
         {
-            var problems = new List<string>();
-            StepChecker.Check(Steps, What, (step, where) => (smd, owner), (number, step, text) => problems.Add(text));
+            var problems = new List<StepProblem>();
+            StepChecker.Check(Steps, What, (step, where) => (smd, "SMD"), problems.Add);
             return problems;
         }
 

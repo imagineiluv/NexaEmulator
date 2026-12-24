@@ -45,6 +45,10 @@ namespace NexaSimulator.Scenarios
             return null;
         }
 
+        /// <summary><c>set</c>에 이 항목을 가리켜 적을 이름: 메시지에서 하나뿐이면 이름, 아니면 자리.</summary>
+        public static string KeyOf(SmdMessage message, SmdItem item) =>
+            item.Name.Length > 0 && ReferenceEquals(Find(message, item.Name, out _), item) ? item.Name : item.Path;
+
         /// <summary>값이 있는(리스트가 아닌) 항목을 앞에서부터.</summary>
         public static IEnumerable<SmdItem> Leaves(SmdMessage message) => message.Body is null ? Enumerable.Empty<SmdItem>() : Leaves(message.Body);
 

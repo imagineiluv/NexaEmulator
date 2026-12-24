@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
         xmlns:controls="clr-namespace:NexaSimulator.Desktop.Controls"
+        xmlns:local="clr-namespace:NexaSimulator.Desktop"
         Title="SECS 시뮬레이터" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
         Icon="/Assets/NexaSimulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
@@ -703,6 +704,13 @@
                           <TextBlock Text="SMD에 넣기" />
                         </StackPanel>
                       </Button>
+                      <Button x:Name="LiveToScenarioButton" Style="{StaticResource Nx.GhostButton}" IsEnabled="False" Click="OnLiveToScenario" AutomationProperties.Name="시나리오로"
+                              ToolTip="고른 메시지를 같은 순서로 주고받는 시나리오 만들기. Ctrl·Shift로 여러 줄 선택">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8FD;" />
+                          <TextBlock Text="시나리오로" />
+                        </StackPanel>
+                      </Button>
                       <Button x:Name="ToViewerButton" Style="{StaticResource Nx.GhostButton}" Click="OnLiveToViewer" ToolTip="이 목록을 로그 뷰어 탭으로 보낸다(찾기, SMD 만들기)">
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8A7;" />
@@ -729,8 +737,21 @@
                         <ColumnDefinition Width="10" />
                         <ColumnDefinition x:Name="LiveBodyColumn" Width="270" MinWidth="140" />
                       </Grid.ColumnDefinitions>
-                      <DataGrid x:Name="LiveGrid" AutomationProperties.Name="주고받은 메시지" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="30"
-                                SelectionChanged="OnLiveSelected">
+                      <DataGrid x:Name="LiveGrid" AutomationProperties.Name="주고받은 메시지" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="30" SelectionMode="Extended"
+                                SelectionChanged="OnLiveSelected" PreviewMouseRightButtonDown="OnGridRightButtonDown">
+                        <DataGrid.ContextMenu>
+                          <ContextMenu Style="{StaticResource Nx.ContextMenu}" Opened="OnLiveMenuOpened">
+                            <MenuItem x:Name="ResendMenuItem" Header="다시 보내기" InputGestureText="Ctrl+R" Click="OnResend">
+                              <MenuItem.Icon>
+                                <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE72C;" />
+                              </MenuItem.Icon>
+                            </MenuItem>
+                            <Separator />
+                            <MenuItem x:Name="LiveToSmdMenuItem" Header="SMD에 넣기" Click="OnLiveToSmd" />
+                            <MenuItem x:Name="LiveToScenarioMenuItem" Header="시나리오로 만들기" Click="OnLiveToScenario" />
+                            <MenuItem x:Name="LiveToViewerMenuItem" Header="모두 로그 뷰어로" Click="OnLiveToViewer" />
+                          </ContextMenu>
+                        </DataGrid.ContextMenu>
                         <DataGrid.Columns>
                           <DataGridTextColumn Header="시각" Binding="{Binding ShortTime}" Width="122" ElementStyle="{StaticResource MutedCell}" />
                           <DataGridTemplateColumn Header="방향" Width="70" SortMemberPath="DirectionText">
@@ -769,6 +790,11 @@
               </Border>
             </Grid>
           </DockPanel>
+        </TabItem>
+
+        <!-- ───────── 시나리오 탭 ───────── -->
+        <TabItem x:Name="ScenarioTab" Header="시나리오">
+          <local:ScenarioPanel x:Name="ScenarioPane" />
         </TabItem>
 
         <!-- ═════════ 로그 뷰어 ═════════ -->

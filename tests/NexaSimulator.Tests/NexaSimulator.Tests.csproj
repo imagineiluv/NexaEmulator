@@ -72,12 +72,14 @@
   <ItemGroup>
     <Compile Include="HelpTests.cs" />
     <Compile Include="ProgramTests.cs" />
+    <Compile Include="ScenarioEditTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="SecsLinkTests.cs" />
     <Compile Include="SecsLogTests.cs" />
     <Compile Include="SecsSessionTests.cs" />
     <Compile Include="SecsSmdTests.cs" />
     <Compile Include="SecsWindowTests.cs" />
+    <Compile Include="SecsWindowTests.Scenario.cs" />
     <Compile Include="TestSupport.cs" />
     <Compile Include="WpfThread.cs" />
   </ItemGroup>

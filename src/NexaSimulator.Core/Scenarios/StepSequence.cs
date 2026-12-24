@@ -21,13 +21,14 @@ namespace NexaSimulator.Scenarios
     /// <summary>단계 하나가 시작했거나 끝났다.</summary>
     public sealed class StepProgress
     {
-        internal StepProgress(SecsStep step, string number, long round, StepState state, string text, string? link, TimeSpan elapsed)
+        internal StepProgress(SecsStep step, string number, long round, StepState state, string text, string shortText, string? link, TimeSpan elapsed)
         {
             Step = step;
             Number = number;
             Round = round;
             State = state;
             Text = text;
+            ShortText = shortText;
             Link = link;
             Elapsed = elapsed;
         }
@@ -47,6 +48,9 @@ namespace NexaSimulator.Scenarios
 
         /// <summary>한 일이나 실패한 까닭. 시작할 때는 비어 있다.</summary>
         public string Text { get; }
+
+        /// <summary>화면의 결과 칸에 보일 짧은 글. 시작할 때는 비어 있다.</summary>
+        public string ShortText { get; }
 
         /// <summary>쓴 연결의 이름. 연결을 쓰지 않는 단계면 null.</summary>
         public string? Link { get; }
@@ -194,14 +198,14 @@ namespace NexaSimulator.Scenarios
                     var step = steps[i];
                     var number = prefix + (i + 1).ToString(CultureInfo.InvariantCulture);
                     var link = step.UsesLink ? _link(step) : null;
-                    void Tell(StepState state, string text, long? round = null)
+                    void Tell(StepState state, string text, string shortText, long? round = null)
                     {
-                        var progress = new StepProgress(step, number, round ?? rounds, state, text, link?.Name, DateTimeOffset.Now - started);
+                        var progress = new StepProgress(step, number, round ?? rounds, state, text, shortText, link?.Name, DateTimeOffset.Now - started);
                         Current = progress;
                         _tell(progress);
                     }
 
-                    Tell(StepState.Running, string.Empty);
+                    Tell(StepState.Running, string.Empty, string.Empty);
                     var delay = step.DelayValue;
                     if (delay > TimeSpan.Zero) await Task.Delay(delay, stop);
                     stop.ThrowIfCancellationRequested();
@@ -210,22 +214,22 @@ namespace NexaSimulator.Scenarios
                         long total = step.Repeat ?? 0;
                         for (long round = 1; total == 0 || round <= total; round++)
                         {
-                            Tell(StepState.Running, string.Empty, round);
+                            Tell(StepState.Running, string.Empty, string.Empty, round);
                             if (!await RunListAsync(step.Steps!, round, number + "-", stop)) return false;
                             // 안의 단계가 모두 기다림 없이 끝나도 다른 일이 끼어들 수 있게 한다.
                             await Task.Yield();
                             stop.ThrowIfCancellationRequested();
                         }
 
-                        Tell(StepState.Done, total.ToString(CultureInfo.InvariantCulture) + "번 되풀이했다", total);
+                        Tell(StepState.Done, total.ToString(CultureInfo.InvariantCulture) + "번 되풀이했다", total.ToString(CultureInfo.InvariantCulture) + "번 완료", total);
                         continue;
                     }
 
-                    var (ok, text) = step.IsWait ? await ConnectedAsync(step, link!, stop)
+                    var (ok, text, brief) = step.IsWait ? await ConnectedAsync(step, link!, stop)
                         : step.IsSend ? await SendAsync(step, link!, rounds, stop)
                         : step.IsReceive ? await ReceiveAsync(step, link!, frame, rounds, stop)
-                        : (true, "쉬었다: " + DurationText.Format(delay));
-                    Tell(ok ? StepState.Done : StepState.Failed, text);
+                        : (true, "쉬었다: " + DurationText.Format(delay), "완료");
+                    Tell(ok ? StepState.Done : StepState.Failed, text, brief);
                     if (!ok) return false;
                 }
 
@@ -237,22 +241,22 @@ namespace NexaSimulator.Scenarios
             }
         }
 
-        private static async Task<(bool Ok, string Text)> ConnectedAsync(SecsStep step, IStepLink link, CancellationToken stop)
+        private static async Task<(bool Ok, string Text, string Brief)> ConnectedAsync(SecsStep step, IStepLink link, CancellationToken stop)
         {
             var started = DateTimeOffset.Now;
             while (!link.IsConnected)
             {
                 if (!await PauseAsync(step.WithinValue, started, stop))
-                    return (false, DurationText.Format(step.WithinValue) + " 안에 붙지 않았다. 상태: " + link.StateText);
+                    return (false, DurationText.Format(step.WithinValue) + " 안에 붙지 않았다. 상태: " + link.StateText, DurationText.Words(step.WithinValue) + " 안에 연결 안 됨");
             }
 
-            return (true, "붙었다(" + (DateTimeOffset.Now - started).TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + "초)");
+            return (true, "붙었다(" + (DateTimeOffset.Now - started).TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + "초)", "연결됨");
         }
 
-        private static async Task<(bool Ok, string Text)> SendAsync(SecsStep step, IStepLink link, long round, CancellationToken stop)
+        private static async Task<(bool Ok, string Text, string Brief)> SendAsync(SecsStep step, IStepLink link, long round, CancellationToken stop)
         {
             var definition = StepChecker.Find(link.Smd, step.Send!);
-            if (definition is null) return (false, "SMD에 메시지 '" + step.Send!.Trim() + "'가 없다.");
+            if (definition is null) return (false, "SMD에 메시지 '" + step.Send!.Trim() + "'가 없다.", "SMD에 메시지 없음");
             var title = definition.SxFyW + " " + definition.Name;
             SecsMessage? reply;
             try
@@ -262,34 +266,34 @@ namespace NexaSimulator.Scenarios
             }
             catch (OperationCanceledException) when (!stop.IsCancellationRequested)
             {
-                return (false, title + "를 보내지 못했다. 연결을 멈췄다.");
+                return (false, title + "를 보내지 못했다. 연결을 멈췄다.", "연결 중지됨");
             }
             catch (InvalidOperationException ex)
             {
-                return (false, ex.Message + (link.IsConnected ? string.Empty : " 앞에 wait: connected 단계를 둔다."));
+                return (false, ex.Message + (link.IsConnected ? string.Empty : " 앞에 wait: connected 단계를 둔다."), link.IsConnected ? "전송 실패" : "연결 안 됨");
             }
             catch (SecsTimeoutException ex)
             {
-                return (false, title + "의 답을 받지 못했다. " + SecsSession.Explain(ex));
+                return (false, title + "의 답을 받지 못했다. " + SecsSession.Explain(ex), "답 없음");
             }
             catch (Exception ex) when (ex is SecsException || ex is System.IO.IOException || ex is System.Net.Sockets.SocketException
                                        || ex is SmdException || ex is FormatException || ex is OverflowException)
             {
-                return (false, title + "를 보내지 못했다. " + SecsSession.Explain(ex));
+                return (false, title + "를 보내지 못했다. " + SecsSession.Explain(ex), "전송 실패");
             }
 
             var replyText = reply is null ? string.Empty : "S" + reply.Stream + "F" + reply.Function;
             if (!string.IsNullOrWhiteSpace(step.Reply))
             {
-                if (reply is null) return (false, definition.Name + "은 답을 기다리는 요청(W)이 아니어서 reply를 볼 수 없다.");
+                if (reply is null) return (false, definition.Name + "은 답을 기다리는 요청(W)이 아니어서 reply를 볼 수 없다.", "답 없는 메시지");
                 var (same, sameSxFy, differences) = Matches(link.Smd, step.Reply!, reply.Stream, reply.Function, reply.Root, step.Values);
-                if (!same) return (false, "답 " + replyText + "이 reply(" + step.Reply!.Trim() + ")와 다르다" + (sameSxFy ? ": " + differences : "."));
+                if (!same) return (false, "답 " + replyText + "이 reply(" + step.Reply!.Trim() + ")와 다르다" + (sameSxFy ? ": " + differences : "."), "답이 다름: " + replyText);
             }
 
-            return (true, "보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText));
+            return (true, "보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText), reply is null ? "보냄" : "보냄, 답 " + replyText);
         }
 
-        private async Task<(bool Ok, string Text)> ReceiveAsync(SecsStep step, IStepLink link, Frame frame, long round, CancellationToken stop)
+        private async Task<(bool Ok, string Text, string Brief)> ReceiveAsync(SecsStep step, IStepLink link, Frame frame, long round, CancellationToken stop)
         {
             var started = DateTimeOffset.Now;
             string? near = null; // SxFy는 맞지만 정의와 달랐던 것
@@ -322,11 +326,11 @@ namespace NexaSimulator.Scenarios
                     var other = link.Role == EquipmentRole.Host ? EquipmentRole.Equipment : EquipmentRole.Host;
                     var name = SmdCheck.Find(link.Smd, found.Stream, found.Function, found.Body?.Item, other).Definition?.Name ?? string.Empty;
                     var answer = found.Wait && !string.IsNullOrWhiteSpace(step.Answer) ? StepChecker.Find(link.Smd, step.Answer!) : null;
-                    return (true, "받음: " + found.SxFy + (name.Length > 0 ? " " + name : string.Empty) + (answer is null ? string.Empty : " → 답 " + answer.SxFy + " " + answer.Name));
+                    return (true, "받음: " + found.SxFy + (name.Length > 0 ? " " + name : string.Empty) + (answer is null ? string.Empty : " → 답 " + answer.SxFy + " " + answer.Name), answer is null ? "받음" : "받음, 답 " + answer.SxFy);
                 }
 
                 if (!await PauseAsync(step.WithinValue, started, stop))
-                    return (false, DurationText.Format(step.WithinValue) + " 안에 받지 못했다." + (near is null ? string.Empty : " 받은 것은 정의와 다르다: " + near));
+                    return (false, DurationText.Format(step.WithinValue) + " 안에 받지 못했다." + (near is null ? string.Empty : " 받은 것은 정의와 다르다: " + near), DurationText.Words(step.WithinValue) + (near is null ? " 안에 받지 못함" : " 안에 맞는 메시지 없음"));
             }
         }
 

@@ -82,8 +82,11 @@ namespace NexaSimulator.Scenarios
         private readonly IStepLink _link;
         private readonly List<ScenarioRun> _running = new List<ScenarioRun>();
         private readonly List<StepSequence> _answering = new List<StepSequence>();
+        private readonly Dictionary<Scenario, (TimeSpan Every, CancellationTokenSource Stop)> _timers = new Dictionary<Scenario, (TimeSpan, CancellationTokenSource)>();
         private IReadOnlyList<Scenario> _scenarios = new Scenario[0];
-        private CancellationTokenSource? _armed;
+
+        // 저절로 시작할 수 있는지: 연결되면 켜지고, 끊기거나 모두 멈추면 꺼진다.
+        private bool _armed;
 
         public ScenarioEngine(IStepLink link) => _link = link ?? throw new ArgumentNullException(nameof(link));
 
@@ -116,17 +119,14 @@ namespace NexaSimulator.Scenarios
         /// <summary>시작할 때가 됐지만 아직 돌고 있어 건너뛰었다. 뒤는 까닭(예: "연결됨").</summary>
         public event Action<Scenario, string>? Skipped;
 
-        /// <summary>쓸 시나리오를 바꾼다. 도는 것은 그대로 두고, 저절로 시작하는 것은 다음 때부터 새 목록을 따른다.</summary>
+        /// <summary>
+        /// 쓸 시나리오를 바꾼다. 도는 것은 그대로 두고, 저절로 시작하는 것은 다음 때부터 새 목록을 따른다.
+        /// 간격이 그대로인 시나리오는 재던 시간을 이어 잰다. 목록을 바꾸지 않고 간격만 고쳤을 때도 부른다.
+        /// </summary>
         public void Use(IEnumerable<Scenario> scenarios)
         {
-            bool armed;
-            lock (_gate)
-            {
-                _scenarios = scenarios.ToArray();
-                armed = _armed != null;
-            }
-
-            if (armed) ArmTimers();
+            lock (_gate) _scenarios = scenarios.ToArray();
+            SetTimers();
         }
 
         /// <summary>시나리오를 시작한다. 이미 돌고 있으면 null.</summary>
@@ -156,10 +156,11 @@ namespace NexaSimulator.Scenarios
 
             lock (_gate)
             {
-                if (_armed != null) return;
+                if (_armed) return;
+                _armed = true;
             }
 
-            ArmTimers();
+            SetTimers();
             foreach (var scenario in Automatic(ScenarioStart.Connected)) Start(scenario, "연결됨", true, null);
         }
 
@@ -195,32 +196,42 @@ namespace NexaSimulator.Scenarios
             return Scenarios.Where(s => s.IsAutomatic && s.StartKind == kind).ToArray();
         }
 
-        private void ArmTimers()
+        /// <summary>간격마다 시작하는 시나리오의 타이머를 지금 목록에 맞춘다.</summary>
+        private void SetTimers()
         {
-            var armed = new CancellationTokenSource();
-            CancellationTokenSource? before;
+            var wanted = Automatic(ScenarioStart.Every);
+            var added = new List<(Scenario Scenario, TimeSpan Every, CancellationToken Stop)>();
             lock (_gate)
             {
-                before = _armed;
-                _armed = armed;
+                if (!_armed) wanted = new Scenario[0];
+                foreach (var old in _timers.Where(t => !wanted.Contains(t.Key) || t.Key.EveryValue != t.Value.Every).ToList())
+                {
+                    old.Value.Stop.Cancel();
+                    _timers.Remove(old.Key);
+                }
+
+                foreach (var scenario in wanted.Where(s => !_timers.ContainsKey(s)))
+                {
+                    var stop = new CancellationTokenSource();
+                    _timers.Add(scenario, (scenario.EveryValue, stop));
+                    added.Add((scenario, scenario.EveryValue, stop.Token));
+                }
             }
 
-            before?.Cancel();
-            foreach (var scenario in Automatic(ScenarioStart.Every)) _ = RepeatAsync(scenario, scenario.EveryValue, armed.Token);
+            foreach (var timer in added) _ = RepeatAsync(timer.Scenario, timer.Every, timer.Stop);
         }
 
         /// <summary>저절로 시작하지 않게 한다. 이미 그랬으면 거짓.</summary>
         private bool Disarm()
         {
-            CancellationTokenSource? armed;
             lock (_gate)
             {
-                armed = _armed;
-                _armed = null;
+                if (!_armed) return false;
+                _armed = false;
             }
 
-            armed?.Cancel();
-            return armed != null;
+            SetTimers();
+            return true;
         }
 
         private async Task RepeatAsync(Scenario scenario, TimeSpan every, CancellationToken stop)
@@ -242,7 +253,8 @@ namespace NexaSimulator.Scenarios
         private ScenarioRun? Start(Scenario scenario, string reason, bool automatic, ReceivedMessage? trigger)
         {
             var run = new ScenarioRun(scenario, reason, automatic);
-            run.Sequence = new StepSequence(scenario.Steps, step => _link, progress => Stepped?.Invoke(run, progress));
+            // 도는 동안 화면에서 고쳐도 되게 시작할 때의 단계를 쓴다.
+            run.Sequence = new StepSequence(scenario.Clone().Steps, step => _link, progress => Stepped?.Invoke(run, progress));
             run.Sequence.StartAfter(_link, trigger is null ? _link.Received.LastNumber : trigger.Number - 1);
             if (trigger != null) run.Sequence.ClaimFirst(_link, trigger);
             bool busy;

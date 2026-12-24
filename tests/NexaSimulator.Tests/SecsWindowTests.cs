@@ -23,7 +23,7 @@ namespace NexaSimulator.Tests
 {
     /// <summary>SECS 시뮬레이터 창.</summary>
     [Collection(WpfCollection.Name)]
-    public sealed class SecsWindowTests : IDisposable
+    public sealed partial class SecsWindowTests : IDisposable
     {
         private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
@@ -861,7 +861,7 @@ namespace NexaSimulator.Tests
         {
             SecsWindow Start(StartupOptions options, string layoutFile, string? legacy)
             {
-                var opened = SimulatorStartup.Open(options, layoutFile, legacy, _folder);
+                var opened = SimulatorStartup.Open(options, layoutFile, legacy, _folder, ScenarioFolder);
                 opened.WindowStartupLocation = WindowStartupLocation.Manual;
                 opened.Left = -5000;
                 opened.Top = -5000;
@@ -1366,7 +1366,7 @@ namespace NexaSimulator.Tests
 
         private SecsWindow Open(LayoutStore? layout = null)
         {
-            var window = new SecsWindow(layout ?? new LayoutStore(), _folder, new[] { TestSupport.Sample("secs", "log-formats") })
+            var window = new SecsWindow(layout ?? new LayoutStore(), _folder, new[] { TestSupport.Sample("secs", "log-formats") }, scenarioFolder: ScenarioFolder)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual,
                 Left = -5000,
@@ -1379,6 +1379,9 @@ namespace NexaSimulator.Tests
             WpfThread.Settle();
             return window;
         }
+
+        /// <summary>시험의 시나리오 폴더. 이 PC의 사용자 폴더를 읽지 않게 따로 둔다.</summary>
+        private string ScenarioFolder => Path.Combine(_folder, "scenarios");
 
         private static string SampleSmd() => TestSupport.Sample("secs", "example.smd");
 
