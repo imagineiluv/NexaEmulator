@@ -141,7 +141,8 @@ namespace NexaSimulator.Desktop
         /// <summary>이름·Stream처럼 칸을 떠날 때 적용하는 값을 지금 적용한다(단축키는 칸을 떠나지 않는다).</summary>
         private void CommitFocusedEdit()
         {
-            if (Keyboard.FocusedElement is TextBox box && (ReferenceEquals(box, NameBox) || ReferenceEquals(box, StreamBox) || ReferenceEquals(box, FunctionBox) || ReferenceEquals(box, DescriptionBox)))
+            if (KindBox.IsKeyboardFocusWithin) KindBox.Commit();
+            if (Keyboard.FocusedElement is TextBox box && (ReferenceEquals(box, NameBox) || ReferenceEquals(box, DescriptionBox)))
                 OnHeaderEdited(box, new RoutedEventArgs());
         }
 

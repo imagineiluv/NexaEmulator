@@ -14,6 +14,7 @@ using NexaGEM.Abstractions.Exceptions;
 using NexaOps.Common;
 using NexaOps.Common.Wpf;
 using NexaSimulator.Desktop;
+using NexaSimulator.Desktop.Controls;
 using NexaSimulator.Desktop.ViewModels;
 using NexaSimulator.Secs;
 using Xunit;
@@ -63,7 +64,7 @@ namespace NexaSimulator.Tests
                 var alarm = window.Smd.Messages.First(m => m.Name == "S5F1_AlarmReport");
                 messages.SelectedItem = alarm;
                 Assert.Equal("S5F1_AlarmReport", Box(window, "NameBox").Text);
-                Assert.Equal("5", Box(window, "StreamBox").Text);
+                Assert.Equal("S5F1  알람 알림", Kind(window).Input.Text);
                 var items = Grid(window, "ItemGrid");
                 Assert.Equal(4, items.Items.Count); // 리스트와 그 안의 셋
 
@@ -106,6 +107,61 @@ namespace NexaSimulator.Tests
                 Press(window, "DeleteItemButton");
                 Assert.Equal(new[] { "B", "U4", "A" }, alarm.Body.Children.Select(c => c.Format));
                 Assert.Equal(4, items.Items.Count);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        private static KindPicker Kind(SecsWindow window) => (KindPicker)window.FindName("KindBox");
+
+        private static void PressIn(KindPicker picker, Key key) =>
+            picker.Input.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(picker)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+        /// <summary>빈 메시지에 종류를 고르면 이름·설명·본문 예시까지 채운다. 이미 만든 메시지는 종류, W, 방향만 바꾼다.</summary>
+        [Fact]
+        public void Picking_a_kind_by_name_fills_a_new_message() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Press(window, "AddMessageButton");
+                var message = Assert.Single(window.Smd.Messages);
+                Assert.Equal("NewMessage", message.Name);
+                var picker = Kind(window);
+                picker.Input.Text = "이벤트 리포트";
+                picker.Open(true);
+                Assert.Equal("S6F11", picker.Matches.First(k => k.Wait && k.Name == "이벤트 리포트").SxFy);
+                while (((ListBox)picker.FindName("Rows")).SelectedItem is SecsKind row && row.SxFy != "S6F11") PressIn(picker, Key.Down);
+                PressIn(picker, Key.Enter);
+                Assert.False(picker.IsOpen);
+                Assert.Equal("S6F11 W", message.SxFyW);
+                Assert.Equal("H<-E", message.Direction);
+                Assert.Equal("S6F11_EventReport", Box(window, "NameBox").Text);
+                Assert.Equal("이벤트 리포트", Box(window, "DescriptionBox").Text);
+                Assert.NotEmpty(Grid(window, "ItemGrid").Items);
+
+                // 이미 내용이 있는 메시지: 이름과 본문은 그대로다.
+                var body = message.Body!.ToItem();
+                picker.Input.Text = "s5f2";
+                Assert.True(picker.Commit());
+                Assert.Equal("S5F2", message.SxFyW);
+                Assert.Equal("H->E", message.Direction);
+                Assert.Equal("S6F11_EventReport", message.Name);
+                Assert.Equal(body, message.Body!.ToItem());
+
+                // 목록에 없는 종류도 받는다. 읽지 못하는 글은 까닭을 보이고 메시지를 건드리지 않는다.
+                picker.Input.Text = "S16F1";
+                picker.Open(true);
+                PressIn(picker, Key.Enter);
+                Assert.Equal("S16F1", message.SxFy);
+                picker.Input.Text = "S200F1";
+                Assert.False(picker.Commit());
+                Assert.Equal("S16F1", message.SxFy);
+                Assert.Contains("S200F1", ((TextBlock)window.FindName("EditorErrorText")).Text);
+                PressIn(picker, Key.Escape);
+                Assert.Equal("S16F1", picker.Input.Text);
             }
             finally
             {
