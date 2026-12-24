@@ -37,8 +37,21 @@ namespace NexaEmulator.Workflows
         /// <summary>노드 자체의 키. 나머지는 속성이라 properties 안에 적는다.</summary>
         private static readonly string[] NodeKeys = { "id", "type", "typeId", "joinPolicy", "properties", "ports", "label" };
 
+        /// <summary>연결 객체의 키.</summary>
+        private static readonly string[] EdgeKeys = { "id", "from", "to" };
+
         /// <summary>틀린 모양의 트리거를 알릴 때 붙이는 예.</summary>
         internal const string TriggerExample = "{ \"on\": \"write\", \"tag\": \"블록\", \"item\": \"항목\", \"value\": \"1\" }";
+
+        /// <summary>
+        /// 읽히는 가장 짧은 모양 하나(요청에 답하고 요청을 내린다). 모양이 틀린 파일을 알릴 때 붙인다:
+        /// 작은 모델은 쓰는 법을 따로 부르지 않고 형식을 지어내므로, 오류 글만 보고 고칠 수 있어야 한다.
+        /// </summary>
+        internal const string Example =
+            "{ \"id\": \"reply\", \"trigger\": " + TriggerExample + ", \"nodes\": [ " +
+            "{ \"id\": \"answer\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"블록.항목 = 1\" } }, " +
+            "{ \"id\": \"clear\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"블록.항목 = 0\" } } ], " +
+            "\"edges\": [ \"answer -> clear\" ] }";
 
         /// <summary>
         /// 축약형이면 채운 JSON을, 아니면 <paramref name="content"/>를 그대로 돌려준다. JSON이 아니면 그대로 돌려준다(코덱이 이유를 알린다).
@@ -88,7 +101,13 @@ namespace NexaEmulator.Workflows
             if (root["graph"] is JsonObject graph)
                 changed |= FillGraph(root, graph, errors);
 
-            if (errors.Count > 0) throw new InvalidDataException(source + "을 읽지 못했다: " + string.Join(" / ", errors));
+            if (errors.Count > 0)
+            {
+                // 노드·연결에 잘못 적은 키도 함께 알린다. 하나씩 알리면 고칠 때마다 다음 것이 나온다.
+                if (KeyHint(root, null) is { } hint) errors.Add(hint);
+                throw new InvalidDataException(source + "을 읽지 못했다: " + string.Join(" / ", errors));
+            }
+
             if (!changed) return content;
 
             using var stream = new MemoryStream();
@@ -124,36 +143,49 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>
-        /// 코덱이 모른다고 한 키(<paramref name="unknown"/>)가 노드에 바로 적혀 있으면, 노드마다 그 형식의 속성 이름과 노드를 적는 법을 알려 주는 말.
-        /// 그런 노드가 없으면 null. 오류 글만 보고도 다음에 맞게 고치게 한다.
+        /// 코덱이 모른다고 한 키(<paramref name="unknown"/>)가 노드나 연결에 바로 적혀 있으면, 노드마다 그 형식의 속성 이름과 노드·연결을 적는 법을 알려 주는 말.
+        /// 그런 것이 없으면 null. 오류 글만 보고도 다음에 맞게 고치게 한다.
         /// </summary>
-        internal static string? NodeKeyHint(byte[] content, ICollection<string> unknown)
+        internal static string? KeyHint(byte[] content, ICollection<string> unknown)
         {
             if (content is null || unknown is null || unknown.Count == 0) return null;
-            JsonObject? root;
             try
             {
-                root = JsonNode.Parse(WithoutBom(content)) as JsonObject;
+                return JsonNode.Parse(WithoutBom(content)) is JsonObject root ? KeyHint(root, unknown) : null;
             }
             catch (JsonException)
             {
                 return null;
             }
+        }
 
-            var nodes = (root?["graph"] as JsonObject)?["nodes"] as JsonArray ?? root?["nodes"] as JsonArray;
-            if (nodes is null) return null;
+        /// <summary><paramref name="unknown"/>이 null이면 노드·연결의 키가 아닌 것을 모두 본다.</summary>
+        private static string? KeyHint(JsonObject root, ICollection<string>? unknown)
+        {
+            bool Wrong(string key, string[] known) => !known.Contains(key, StringComparer.Ordinal) && (unknown is null || unknown.Contains(key));
+
+            var graph = root["graph"] as JsonObject ?? root;
             var lines = new List<string>();
-            foreach (var node in nodes.OfType<JsonObject>())
+            var trigger = false;
+            foreach (var node in (graph["nodes"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
             {
-                var keys = node.Select(p => p.Key).Where(k => !NodeKeys.Contains(k, StringComparer.Ordinal) && unknown.Contains(k)).ToList();
+                var keys = node.Select(p => p.Key).Where(k => Wrong(k, NodeKeys)).ToList();
                 if (keys.Count == 0) continue;
+                trigger |= keys.Contains("trigger", StringComparer.Ordinal);
                 var type = EmulatorNodeTypes.Find(Text(node["typeId"]) ?? Text(node["type"]));
                 lines.Add("노드 '" + (Text(node["id"]) ?? "?") + "'에 적은 " + string.Join(", ", keys) + ": 노드의 키가 아니다" +
                           (type is null ? "." : "(" + type.TypeId + "의 속성: " + string.Join(", ", type.Properties.Select(p => p.Name)) + ")."));
             }
 
-            if (lines.Count == 0) return null;
-            return string.Join(" ", lines) + " 노드는 { \"id\": …, \"type\": …, \"properties\": { 속성 } }으로 적고(joinPolicy, label은 골라서), 속성의 뜻은 emu_nodes type으로 본다.";
+            if (lines.Count > 0)
+                lines.Add("노드는 { \"id\": …, \"type\": …, \"properties\": { 속성 } }으로 적고(joinPolicy, label은 골라서), 속성의 뜻은 emu_nodes type으로 본다.");
+            if (trigger) lines.Add("trigger는 노드가 아니라 맨 위(nodes 옆)에 하나 적는다: \"trigger\": " + TriggerExample + ".");
+
+            var extra = (graph["edges"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+                .SelectMany(e => e.Select(p => p.Key)).Where(k => Wrong(k, EdgeKeys)).Distinct(StringComparer.Ordinal).ToList();
+            if (extra.Count > 0)
+                lines.Add("연결에 적은 " + string.Join(", ", extra) + ": 연결의 키가 아니다. 연결은 \"보내는노드.포트 -> 받는노드\"로만 적고, 조건은 trigger의 value나 plc.check·plc.wait 노드로 건다.");
+            return lines.Count == 0 ? null : string.Join(" ", lines);
         }
 
         /// <summary>모르는 키나 on 값을 알린다. 그냥 두면 트리거가 소리 없이 수동(manual)이 된다.</summary>
@@ -409,19 +441,23 @@ namespace NexaEmulator.Workflows
                 case JsonValue value when value.TryGetValue<string>(out var text):
                 {
                     var (node, port) = SplitEnd(text, outputs);
-                    edge[side] = End(node, from ? FromPort(node, port, where, outputs, errors) : ToPort(node, port, where, outputs, errors));
+                    edge[side] = End(node, from ? FromPort(node, port, Target(edge, outputs), where, outputs, errors) : ToPort(node, port, where, outputs, errors));
                     return true;
                 }
                 case JsonObject end when !end.ContainsKey("portId"):
                 {
                     var node = Text(end["nodeId"]) ?? string.Empty;
-                    end["portId"] = from ? FromPort(node, null, where, outputs, errors) : ToPort(node, null, where, outputs, errors);
+                    end["portId"] = from ? FromPort(node, null, Target(edge, outputs), where, outputs, errors) : ToPort(node, null, where, outputs, errors);
                     return true;
                 }
                 default:
                     return false;
             }
         }
+
+        /// <summary>연결 객체가 가리키는 받는 노드(오류 글에 쓸 이름). 적지 않았으면 "받는노드".</summary>
+        private static string Target(JsonObject edge, Dictionary<string, IReadOnlyList<string>?> outputs) =>
+            (Text(edge["to"]) is { } text ? SplitEnd(text, outputs).Node : Text((edge["to"] as JsonObject)?["nodeId"])) ?? "받는노드";
 
         /// <summary>"a -> b.in", "a.true -> b -> c": 이어진 두 노드마다 연결 하나. 가운데 노드의 ".포트"는 거기서 나가는 포트다.</summary>
         private static IEnumerable<JsonObject> FromText(string text, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
@@ -443,7 +479,7 @@ namespace NexaEmulator.Workflows
                 var last = i + 1 == ends.Count - 1;
                 yield return new JsonObject
                 {
-                    ["from"] = End(fromNode, FromPort(fromNode, fromPort, where, outputs, errors)),
+                    ["from"] = End(fromNode, FromPort(fromNode, fromPort, toNode, where, outputs, errors)),
                     ["to"] = End(toNode, ToPort(toNode, last ? toPort : null, where, outputs, errors)),
                 };
             }
@@ -460,7 +496,7 @@ namespace NexaEmulator.Workflows
             return (text, null);
         }
 
-        private static string FromPort(string node, string? port, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
+        private static string FromPort(string node, string? port, string to, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
         {
             if (!outputs.TryGetValue(node, out var ports))
             {
@@ -476,8 +512,9 @@ namespace NexaEmulator.Workflows
             }
 
             if (ports != null && ports.Count == 1) return ports[0];
+            // 어디에 적는지까지 말한다. "포트를 적는다"만 보고 8K 모델은 노드에 matched, port를 여섯 번 적었다.
             errors.Add(where + ": 노드 '" + node + "'는 나가는 포트가 " + (ports is null ? "무엇인지 몰라" : string.Join(", ", ports) + "라") +
-                       " '" + node + "." + (ports?.FirstOrDefault() ?? "포트") + "'처럼 포트를 적는다.");
+                       " edges에 \"" + node + "." + (ports?.FirstOrDefault() ?? "포트") + " " + Arrow + " " + to + "\"처럼 포트를 골라 적는다(노드에 적는 것이 아니다).");
             return "out";
         }
 
