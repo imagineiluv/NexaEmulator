@@ -9,37 +9,6 @@
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
   <Window.Resources>
-    <!-- 칸 사이 끌기 손잡이. 테두리 선 위에 반씩 걸쳐 놓고 투명하게 둔다. 마우스를 올리거나 끌거나 키보드로 고르면 강조색 선. -->
-    <Style x:Key="ColumnSplitter" TargetType="GridSplitter">
-      <Setter Property="Width" Value="6" />
-      <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="ResizeDirection" Value="Columns" />
-      <Setter Property="ResizeBehavior" Value="BasedOnAlignment" />
-      <Setter Property="KeyboardIncrement" Value="16" />
-      <Setter Property="Panel.ZIndex" Value="10" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="GridSplitter">
-            <Border Background="Transparent">
-              <Border x:Name="Line" Width="2" HorizontalAlignment="Center" Background="Transparent" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-              <Trigger Property="IsDragging" Value="True">
-                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <!-- 상태 표시: 색만으로 구분하지 않도록 모양(✓ ⏸ ✕ ! ▶)을 같이 쓰고, 읽어 주는 이름과 풍선 도움말을 단다. -->
     <Style x:Key="StatusGlyph" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
@@ -347,8 +316,7 @@
 
   <DockPanel>
     <!-- ───────── 머리 ───────── -->
-    <Border DockPanel.Dock="Top" Height="60" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
-            BorderThickness="0,0,0,1" Padding="20,0,16,0">
+    <Border DockPanel.Dock="Top" Style="{StaticResource Nx.HeaderBar}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <!-- 로고. 앱 아이콘(Assets\NexaEmulator.svg)과 같은 그림이다. 색은 테마를 따른다. -->
@@ -435,8 +403,7 @@
     <common:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
 
     <!-- ───────── 상태 줄 ───────── -->
-    <Border DockPanel.Dock="Bottom" Height="32" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
-            BorderThickness="0,1,0,0" Padding="16,0">
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Nx.StatusBar}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource Nx.TextSubtle}" Margin="0,0,8,0" />
@@ -525,7 +492,7 @@
       </Grid.ColumnDefinitions>
 
       <!-- ───────── 옆 칸 ───────── -->
-      <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,1,0">
+      <Border Style="{StaticResource Nx.SideColumn}">
         <DockPanel Margin="16,18,16,12">
           <TextBlock DockPanel.Dock="Top" Text="장치" Style="{StaticResource Nx.H2}" Margin="0,0,0,10" />
           <ListBox DockPanel.Dock="Top" x:Name="DeviceList" Style="{StaticResource Nx.CardList}" MaxHeight="300"
@@ -676,7 +643,7 @@
           </Grid>
         </DockPanel>
       </Border>
-      <GridSplitter Grid.Column="0" Style="{StaticResource ColumnSplitter}" HorizontalAlignment="Right" Margin="0,0,-3,0"
+      <GridSplitter Grid.Column="0" Style="{StaticResource Nx.ColumnSplitter}" HorizontalAlignment="Right" Margin="0,0,-3,0"
                     MouseDoubleClick="OnSideSplitterReset" AutomationProperties.Name="옆 칸 너비"
                     ToolTip="끌어서 옆 칸 너비를 바꾼다(두 번 누르면 처음 너비)" />
 
@@ -1062,7 +1029,7 @@
                 </TabItem>
               </TabControl>
             </Border>
-            <GridSplitter Grid.Column="1" Style="{StaticResource ColumnSplitter}" HorizontalAlignment="Left" Margin="-3,0,0,0"
+            <GridSplitter Grid.Column="1" Style="{StaticResource Nx.ColumnSplitter}" HorizontalAlignment="Left" Margin="-3,0,0,0"
                           MouseDoubleClick="OnInspectorSplitterReset" AutomationProperties.Name="속성 칸 너비"
                           ToolTip="끌어서 속성 칸 너비를 바꾼다(두 번 누르면 처음 너비)" />
           </Grid>

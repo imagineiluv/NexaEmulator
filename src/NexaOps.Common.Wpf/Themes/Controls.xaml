@@ -91,6 +91,57 @@
     <Setter Property="CornerRadius" Value="8" />
   </Style>
 
+  <!-- 창의 틀. 두 제품의 메인 창이 같은 것을 쓴다: 머리(60), 옆 칸, 상태 줄(32). -->
+  <Style x:Key="Nx.HeaderBar" TargetType="Border">
+    <Setter Property="Height" Value="60" />
+    <Setter Property="Padding" Value="20,0,16,0" />
+    <Setter Property="Background" Value="{DynamicResource Nx.Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Nx.Border}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+  </Style>
+  <Style x:Key="Nx.StatusBar" TargetType="Border">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="Background" Value="{DynamicResource Nx.Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Nx.Border}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+  <Style x:Key="Nx.SideColumn" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Nx.Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Nx.Border}" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+  </Style>
+  <!-- 칸 사이 끌기 손잡이. 테두리 선 위에 반씩 걸쳐 놓고 투명하게 둔다. 마우스를 올리거나 끌거나 키보드로 고르면 강조색 선. -->
+  <Style x:Key="Nx.ColumnSplitter" TargetType="GridSplitter">
+    <Setter Property="Width" Value="6" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="ResizeDirection" Value="Columns" />
+    <Setter Property="ResizeBehavior" Value="BasedOnAlignment" />
+    <Setter Property="KeyboardIncrement" Value="16" />
+    <Setter Property="Panel.ZIndex" Value="10" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="GridSplitter">
+          <Border Background="Transparent">
+            <Border x:Name="Line" Width="2" HorizontalAlignment="Center" Background="Transparent" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="Nx.Pill" TargetType="Border">
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="Padding" Value="8,2" />

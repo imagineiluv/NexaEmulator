@@ -67,10 +67,16 @@ namespace NexaSimulator.Desktop
             ReplyFaultBox.SelectedIndex = int.TryParse(_layout["secs.replyfault"], NumberStyles.None, CultureInfo.InvariantCulture, out var fault) && fault < ReplyFaultBox.Items.Count ? fault : 0;
             HoldSelectBox.IsChecked = _layout["secs.holdselect"] == "1";
             MoreBox.IsChecked = _layout["secs.more"] == "1";
+            _linkOpen = _layout["secs.link"] is string link ? link == "1" : (bool?)null;
             ShowMore();
             ShowFaultChips();
-            if (double.TryParse(_layout["secs.live"], NumberStyles.Float, CultureInfo.InvariantCulture, out var height) && height >= LiveRow.MinHeight)
-                LiveRow.Height = new GridLength(Math.Min(height, 600));
+            // 두 칸의 비율로 기억한다. 높이로 기억하면 창을 줄였을 때 아래가 잘린다. 0.4.x가 적은 높이(secs.live)는 쓰지 않는다.
+            if (double.TryParse(_layout["secs.liveshare"], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) && share > 0.05 && share < 0.95)
+            {
+                EditorRow.Height = new GridLength(1 - share, GridUnitType.Star);
+                LiveRow.Height = new GridLength(share, GridUnitType.Star);
+            }
+
             if (double.TryParse(_layout["secs.livebody"], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) && width >= LiveBodyColumn.MinWidth)
                 LiveBodyColumn.Width = new GridLength(Math.Min(width, 900));
 
@@ -98,7 +104,9 @@ namespace NexaSimulator.Desktop
             _layout["secs.replyfault"] = Text(Math.Max(ReplyFaultBox.SelectedIndex, 0));
             _layout["secs.holdselect"] = HoldSelectBox.IsChecked == true ? "1" : "0";
             _layout["secs.more"] = MoreBox.IsChecked == true ? "1" : "0";
-            _layout["secs.live"] = Math.Round(LiveRow.ActualHeight).ToString(CultureInfo.InvariantCulture);
+            _layout["secs.link"] = _linkOpen is bool open ? open ? "1" : "0" : null;
+            var rows = EditorRow.ActualHeight + LiveRow.ActualHeight;
+            if (rows > 0) _layout["secs.liveshare"] = Math.Round(LiveRow.ActualHeight / rows, 3).ToString(CultureInfo.InvariantCulture);
             _layout["secs.livebody"] = Math.Round(LiveBodyColumn.ActualWidth).ToString(CultureInfo.InvariantCulture);
         }
 
@@ -241,13 +249,63 @@ namespace NexaSimulator.Desktop
             StateDot.SetResourceReference(Shape.FillProperty, !started ? "Nx.TextSubtle" : _connected ? "Nx.Success" : "Nx.Warning");
             DropButton.IsEnabled = started && _connected;
             ShowLiveTools();
-            StateDetailText.Text = started ? _stateText : "역할과 주소를 정하고 '연결 시작'을 누른다. 같은 PC의 다른 프로그램과는 127.0.0.1로 붙는다.";
+            StateDetailText.ToolTip = started && _stateText.Length > 0 ? _stateText : null;
+            ShowLinkFields();
+            ShowLinkSummary();
             ShowSendHint();
+        }
+
+        /// <summary>옆 칸이 이보다 낮으면 연결 설정을 스스로 접어 메시지 목록에 자리를 준다.</summary>
+        private const double RoomySideHeight = 560;
+
+        /// <summary>사람이 연결 설정을 펴거나 접은 것. 건드리지 않았으면 null이고 창 높이를 따른다.</summary>
+        private bool? _linkOpen;
+
+        /// <summary>연결 설정 칸을 펴고 접는다. 연결하는 동안에는 바꿀 수 없으므로 늘 접는다(위의 요약 두 줄이 대신 보인다).</summary>
+        private void ShowLinkFields()
+        {
+            var open = _session is null && (_linkOpen ?? (SidePanel.ActualHeight <= 0 || SidePanel.ActualHeight >= RoomySideHeight));
+            LinkFoldBox.IsChecked = open;
+            LinkFoldBox.Visibility = _session is null ? Visibility.Visible : Visibility.Collapsed;
+            ConnectionFields.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnLinkFoldChanged(object sender, RoutedEventArgs e)
+        {
+            _linkOpen = LinkFoldBox.IsChecked == true;
+            ShowLinkFields();
+        }
+
+        private void OnSideSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // 칸에 적는 중에는 접지 않는다.
+            if (e.HeightChanged && !ConnectionFields.IsKeyboardFocusWithin) ShowLinkFields();
+        }
+
+        /// <summary>연결 요약: 역할과 방식, 주소·포트·Device ID. 옆 칸과 상태 줄에 보인다.</summary>
+        private void ShowLinkSummary()
+        {
+            var title = (SelectedRole() == EquipmentRole.Host ? "호스트" : "장비") + " · " + (ModeBox.SelectedIndex == 1 ? "Active" : "Passive");
+            var endpoint = AddressBox.Text.Trim() + ":" + PortBox.Text.Trim();
+            LinkTitleText.Text = title;
+            LinkEndpointText.Text = endpoint + " · ID " + DeviceIdBox.Text.Trim();
+            StateDetailText.Text = StateText.Text + " · " + title + " (" + endpoint + ")";
+        }
+
+        private void OnModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_loading) ShowLinkSummary();
+        }
+
+        private void OnEndpointChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_loading) ShowLinkSummary();
         }
 
         private void OnRoleChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_loading) return;
+            ShowLinkSummary();
             RefreshMessages(null);
         }
 

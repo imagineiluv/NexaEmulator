@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
-        Title="SECS 시뮬레이터" Height="900" Width="1360" MinWidth="1000" MinHeight="640"
+        Title="SECS 시뮬레이터" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
         Icon="/Assets/NexaSimulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
@@ -171,282 +171,339 @@
   </Window.Resources>
 
   <DockPanel>
+    <!-- ───────── 머리(NexaEmulator와 같은 틀) ───────── -->
+    <Border DockPanel.Dock="Top" Style="{StaticResource Nx.HeaderBar}">
+      <DockPanel>
+        <!-- 오른쪽을 먼저 놓는다. 파일 이름이 길면 단추가 밀리지 않고 이름이 줄어든다. -->
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Button x:Name="OpenSmdButton" Click="OnOpenSmd" AutomationProperties.Name="SMD 열기" ToolTip="SMD 파일 열기 (Ctrl+O)">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+              <TextBlock Text="SMD 열기" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="SaveSmdButton" Click="OnSaveSmd" Margin="8,0,0,0" AutomationProperties.Name="SMD 저장" ToolTip="SMD 저장 (Ctrl+S)">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74E;" />
+              <TextBlock Text="저장" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="CheckSmdButton" Click="OnCheckSmd" Margin="8,0,0,0" AutomationProperties.Name="SMD 검사"
+                  ToolTip="SMD 검사: 개수, 값의 길이, W와 응답 정의, 방향, 겹치는 이름">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE9D5;" />
+              <TextBlock Text="검사" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="NewSmdButton" Style="{StaticResource Nx.IconButton}" Margin="8,0,0,0" Content="&#xE7C3;" Click="OnNewSmd" ToolTip="새 SMD (Ctrl+N)" />
+          <Button x:Name="SaveSmdAsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE792;" Click="OnSaveSmdAs" ToolTip="다른 이름으로 저장 (Ctrl+Shift+S)" />
+          <Border Margin="14,0,0,0" Padding="2" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Nx.Border}"
+                  Background="{DynamicResource Nx.SurfaceAlt}">
+            <StackPanel Orientation="Horizontal">
+              <RadioButton x:Name="LightThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE706;" AutomationProperties.Name="밝은 화면" GroupName="Theme"
+                           ToolTip="밝은 화면" Checked="OnThemeChecked" />
+              <RadioButton x:Name="DarkThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE708;" AutomationProperties.Name="어두운 화면" GroupName="Theme"
+                           ToolTip="어두운 화면" Checked="OnThemeChecked" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <DockPanel VerticalAlignment="Center">
+          <!-- 로고. 앱 아이콘(Assets\NexaSimulator.svg)과 같은 그림, 같은 색이다. -->
+          <Viewbox Width="30" Height="30" Margin="0,0,12,0">
+            <Canvas Width="96" Height="96">
+              <Rectangle Width="96" Height="96" RadiusX="20" RadiusY="20" Fill="#0D9488" />
+              <Path Data="M20,34 H74 M60,20 L74,34 L60,48 M76,62 H22 M36,48 L22,62 L36,76" Stroke="#FFFFFF" StrokeThickness="7"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+            </Canvas>
+          </Viewbox>
+          <TextBlock Text="NexaSimulator" FontSize="{StaticResource Nx.FontTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock x:Name="VersionText" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" Margin="8,4,0,0"
+                     VerticalAlignment="Center" />
+          <Border x:Name="SmdChip" Style="{StaticResource Nx.Pill}" Margin="16,0,0,0" Padding="10,3" HorizontalAlignment="Left">
+            <DockPanel>
+              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="{StaticResource Nx.FontSmall}" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
+              <TextBlock x:Name="SmdNameText" Text="새 SMD" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" MaxWidth="420"
+                         TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+          </Border>
+        </DockPanel>
+      </DockPanel>
+    </Border>
+
     <!-- ───────── 알림 막대(메시지 상자 대신) ───────── -->
     <common:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
 
     <!-- ───────── 상태 줄 ───────── -->
-    <Border DockPanel.Dock="Bottom" Height="32" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
-            BorderThickness="0,1,0,0" Padding="16,0">
-      <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextMuted}" FontSize="{StaticResource Nx.FontSmall}"
-                 TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" AutomationProperties.LiveSetting="Polite" />
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Nx.StatusBar}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+          <Ellipse Width="8" Height="8" Fill="{Binding Fill, ElementName=StateDot}" Margin="0,0,8,0" />
+          <TextBlock x:Name="StateDetailText" FontSize="{StaticResource Nx.FontSmall}" MaxWidth="520" TextTrimming="CharacterEllipsis"
+                     common:TrimmedToolTip.IsEnabled="True" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="24,0,0,0" Foreground="{DynamicResource Nx.TextMuted}" FontSize="{StaticResource Nx.FontSmall}"
+                   TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
     </Border>
 
     <Grid>
-    <TabControl x:Name="Tabs" Style="{StaticResource Nx.Tabs}" Margin="8,0,8,0">
-      <!-- ═════════ 시뮬레이터 ═════════ -->
-      <TabItem x:Name="SimulatorTab" Header="시뮬레이터">
-        <Grid Margin="8,10,8,10">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-          </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="MessageColumn" Width="340" MinWidth="264" MaxWidth="560" />
+        <ColumnDefinition Width="*" MinWidth="640" />
+      </Grid.ColumnDefinitions>
 
-          <!-- ───────── 연결 ───────── -->
-          <Border Style="{StaticResource Nx.Card}" Padding="14,10,14,8" Margin="0,0,0,10">
+      <!-- ───────── 옆 칸: 연결, 메시지 목록 ───────── -->
+      <Border Style="{StaticResource Nx.SideColumn}">
+        <DockPanel x:Name="SidePanel" Margin="16,18,16,12" SizeChanged="OnSideSizeChanged">
+          <TextBlock DockPanel.Dock="Top" Text="연결" Style="{StaticResource Nx.H2}" Margin="0,0,0,10" />
+          <Border DockPanel.Dock="Top" Style="{StaticResource Nx.Card}" Padding="12,10,12,10">
             <StackPanel>
-              <!-- 늘 쓰는 것: 누구로, 어디에 붙는지와 연결 단추 -->
               <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="12,0,0,6">
-                  <Border Style="{StaticResource Nx.Pill}" Padding="10,4" Margin="0,0,4,0">
-                    <StackPanel Orientation="Horizontal">
-                      <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{DynamicResource Nx.TextSubtle}" Margin="0,0,6,0" VerticalAlignment="Center" />
-                      <TextBlock x:Name="StateText" Text="연결 안 함" FontSize="{StaticResource Nx.FontSmall}" FontWeight="SemiBold" />
-                    </StackPanel>
-                  </Border>
-                  <Button x:Name="DropButton" Style="{StaticResource Nx.GhostButton}" Content="끊기" Margin="0,0,8,0" IsEnabled="False" Click="OnDrop"
-                          ToolTip="지금 연결을 끊는다. 멈추지는 않아서 곧 다시 기다리거나 접속한다. 상대가 끊김을 어떻게 다루는지 볼 때 쓴다" />
-                  <Button x:Name="ConnectButton" Style="{StaticResource Nx.PrimaryButton}" Click="OnConnect" MinWidth="112"
-                          AutomationProperties.Name="연결 시작" ToolTip="HSMS 연결을 시작하거나 멈춘다. 끊기면 멈출 때까지 스스로 다시 붙는다">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock x:Name="ConnectIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE768;" />
-                      <TextBlock x:Name="ConnectText" Text="연결 시작" />
-                    </StackPanel>
-                  </Button>
+                <Border DockPanel.Dock="Right" Style="{StaticResource Nx.Pill}" Padding="10,3" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal">
+                    <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{DynamicResource Nx.TextSubtle}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StateText" Text="연결 안 함" FontSize="{StaticResource Nx.FontSmall}" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="LinkTitleText" FontSize="{StaticResource Nx.FontSubtitle}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <DockPanel Margin="0,2,0,0">
+                <CheckBox x:Name="LinkFoldBox" DockPanel.Dock="Right" Style="{StaticResource Disclosure}" Content="설정" Margin="0,0,-10,0" Click="OnLinkFoldChanged"
+                          AutomationProperties.Name="연결 설정 펴기" ToolTip="역할, 방식, 주소, 포트, Device ID 펴기·접기" />
+                <TextBlock x:Name="LinkEndpointText" FontFamily="{StaticResource Nx.MonoFont}" FontSize="{StaticResource Nx.FontSmall}"
+                           Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           common:TrimmedToolTip.IsEnabled="True" />
+              </DockPanel>
+
+              <!-- 연결하는 동안에는 바꿀 수 없으므로 접는다. 위의 두 줄이 대신 보인다. -->
+              <Grid x:Name="ConnectionFields" Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="8" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel Margin="0,0,0,6">
+                  <TextBlock Style="{StaticResource Caption}" Text="역할" />
+                  <ComboBox x:Name="RoleBox" AutomationProperties.Name="역할" SelectionChanged="OnRoleChanged"
+                            ToolTip="시뮬레이터가 맡을 쪽. 상대(클라이언트)가 호스트면 장비">
+                    <ComboBoxItem Content="장비" />
+                    <ComboBoxItem Content="호스트" />
+                  </ComboBox>
                 </StackPanel>
-                <WrapPanel x:Name="ConnectionFields">
-                  <StackPanel Style="{StaticResource Field}">
-                    <TextBlock Style="{StaticResource Caption}" Text="역할" />
-                    <ComboBox x:Name="RoleBox" Width="88" AutomationProperties.Name="역할" SelectionChanged="OnRoleChanged"
-                              ToolTip="시뮬레이터가 맡을 쪽. 상대(클라이언트)가 호스트면 장비를 고른다">
-                      <ComboBoxItem Content="장비" />
-                      <ComboBoxItem Content="호스트" />
-                    </ComboBox>
-                  </StackPanel>
-                  <StackPanel Style="{StaticResource Field}">
-                    <TextBlock Style="{StaticResource Caption}" Text="방식" />
-                    <ComboBox x:Name="ModeBox" Width="96" AutomationProperties.Name="연결 방식"
-                              ToolTip="Passive는 포트를 열고 접속을 기다린다. Active는 적은 주소로 접속한다. 상대와 반대로 고른다">
-                      <ComboBoxItem Content="Passive" />
-                      <ComboBoxItem Content="Active" />
-                    </ComboBox>
-                  </StackPanel>
-                  <StackPanel Style="{StaticResource Field}">
+                <StackPanel Grid.Column="2" Margin="0,0,0,6">
+                  <TextBlock Style="{StaticResource Caption}" Text="방식" />
+                  <ComboBox x:Name="ModeBox" AutomationProperties.Name="연결 방식" SelectionChanged="OnModeChanged"
+                            ToolTip="Passive: 포트를 열고 접속 대기. Active: 적은 주소로 접속. 상대와 반대로 선택">
+                    <ComboBoxItem Content="Passive" />
+                    <ComboBoxItem Content="Active" />
+                  </ComboBox>
+                </StackPanel>
+                <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,0,0,6">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="58" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="58" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="주소" />
-                    <TextBox x:Name="AddressBox" Width="124" AutomationProperties.Name="주소" FontFamily="{StaticResource Nx.MonoFont}"
+                    <TextBox x:Name="AddressBox" AutomationProperties.Name="주소" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnEndpointChanged"
                              ToolTip="Passive면 받을 주소(모든 주소는 0.0.0.0), Active면 상대 주소" />
                   </StackPanel>
-                  <StackPanel Style="{StaticResource Field}">
+                  <StackPanel Grid.Column="2">
                     <TextBlock Style="{StaticResource Caption}" Text="포트" />
-                    <TextBox x:Name="PortBox" Width="68" AutomationProperties.Name="포트" FontFamily="{StaticResource Nx.MonoFont}" />
+                    <TextBox x:Name="PortBox" AutomationProperties.Name="포트" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnEndpointChanged" />
                   </StackPanel>
-                  <StackPanel Style="{StaticResource Field}">
+                  <StackPanel Grid.Column="4">
                     <TextBlock Style="{StaticResource Caption}" Text="Device ID" />
-                    <TextBox x:Name="DeviceIdBox" Width="68" AutomationProperties.Name="Device ID" FontFamily="{StaticResource Nx.MonoFont}" />
+                    <TextBox x:Name="DeviceIdBox" AutomationProperties.Name="Device ID" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnEndpointChanged" />
                   </StackPanel>
-                  <StackPanel Style="{StaticResource Field}">
-                    <TextBlock Style="{StaticResource Caption}" Text="받은 요청에 자동 응답" />
-                    <ComboBox x:Name="AutoReplyBox" Width="172" AutomationProperties.Name="자동 응답" SelectionChanged="OnAutoReplyChanged"
-                              ToolTip="받은 요청(W)에 SMD의 응답 메시지를 스스로 보낼지. 끄면 응답 메시지를 골라 손으로 보낸다">
-                      <ComboBoxItem Content="정의가 있으면 모두" />
-                      <ComboBoxItem Content="자동 응답을 켠 메시지만" />
-                      <ComboBoxItem Content="하지 않음" />
-                    </ComboBox>
-                  </StackPanel>
-                </WrapPanel>
+                </Grid>
+              </Grid>
+
+              <DockPanel Margin="0,4,0,8">
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" Text="자동 응답" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ComboBox x:Name="AutoReplyBox" AutomationProperties.Name="자동 응답" SelectionChanged="OnAutoReplyChanged"
+                          ToolTip="받은 요청(W)에 SMD의 응답 메시지를 스스로 보낼지. 끄면 응답 메시지를 골라 손으로 보낸다">
+                  <ComboBoxItem Content="정의가 있으면 모두" />
+                  <ComboBoxItem Content="자동 응답을 켠 메시지만" />
+                  <ComboBoxItem Content="하지 않음" />
+                </ComboBox>
               </DockPanel>
 
-              <!-- 덜 쓰는 것은 접어 둔다. 켜 둔 통신 이상은 접혀 있어도 칩으로 보인다. -->
-              <DockPanel Margin="-6,0,0,0">
-                <CheckBox x:Name="MoreBox" Style="{StaticResource Disclosure}" Content="타이머 · 통신 이상 흉내" Click="OnMoreChanged" VerticalAlignment="Center"
-                          ToolTip="T3~T8, 링크 테스트, S1F13 먼저 보내기와 응답 지연, 틀린 응답, Select 안 함을 펴고 접는다" />
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
-                  <Border x:Name="DelayChip" Style="{StaticResource TonePill}" Tag="warning" Margin="0,0,6,0" Visibility="Collapsed"
-                          ToolTip="자동 응답을 늦추고 있다. '타이머 · 통신 이상 흉내'에서 바꾼다">
-                    <TextBlock x:Name="DelayChipText" />
-                  </Border>
-                  <Border x:Name="FaultChip" Style="{StaticResource TonePill}" Tag="warning" Margin="0,0,6,0" Visibility="Collapsed"
-                          ToolTip="자동 응답을 일부러 틀리게 보내고 있다. '타이머 · 통신 이상 흉내'에서 바꾼다">
-                    <TextBlock x:Name="FaultChipText" />
-                  </Border>
-                  <Border x:Name="HoldChip" Style="{StaticResource TonePill}" Tag="warning" Margin="0,0,6,0" Visibility="Collapsed"
-                          ToolTip="다음 연결부터 Select를 하지 않는다. '타이머 · 통신 이상 흉내'에서 바꾼다">
-                    <TextBlock Text="Select 안 함" />
-                  </Border>
-                </StackPanel>
-                <TextBlock x:Name="StateDetailText" Style="{StaticResource Nx.Muted}" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                           common:TrimmedToolTip.IsEnabled="True" AutomationProperties.LiveSetting="Polite" />
+              <DockPanel>
+                <Button x:Name="DropButton" DockPanel.Dock="Right" Content="끊기" Margin="8,0,0,0" IsEnabled="False" Click="OnDrop"
+                        ToolTip="지금 연결 한 번 끊기. 중지가 아니라서 곧 다시 기다리거나 접속" />
+                <Button x:Name="ConnectButton" Style="{StaticResource Nx.PrimaryButton}" Click="OnConnect"
+                        AutomationProperties.Name="연결 시작" ToolTip="HSMS 연결 시작·중지. 끊기면 중지할 때까지 스스로 재접속">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ConnectIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE768;" />
+                    <TextBlock x:Name="ConnectText" Text="연결 시작" />
+                  </StackPanel>
+                </Button>
               </DockPanel>
 
-              <Border x:Name="MorePanel" Visibility="Collapsed" Margin="0,6,0,2" Padding="12,10,2,4" CornerRadius="6" Background="{DynamicResource Nx.SurfaceAlt}">
-                <WrapPanel>
-                  <StackPanel Margin="0,0,24,0">
-                    <TextBlock Style="{StaticResource GroupLabel}" Text="타이머(초)" />
-                    <WrapPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="T3 응답" />
-                        <TextBox x:Name="T3Box" Width="56" AutomationProperties.Name="T3" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="응답 제한(초)" />
-                      </StackPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="T5 재접속" />
-                        <TextBox x:Name="T5Box" Width="56" AutomationProperties.Name="T5" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="다시 접속하는 간격(초)" />
-                      </StackPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="T6 제어" />
-                        <TextBox x:Name="T6Box" Width="56" AutomationProperties.Name="T6" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="제어 메시지 응답 제한(초)" />
-                      </StackPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="T7 Select" />
-                        <TextBox x:Name="T7Box" Width="56" AutomationProperties.Name="T7" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="접속 뒤 Select까지의 제한(초)" />
-                      </StackPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="T8 글자 사이" />
-                        <TextBox x:Name="T8Box" Width="56" AutomationProperties.Name="T8" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="글자 사이 제한(초)" />
-                      </StackPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="링크 테스트" />
-                        <TextBox x:Name="LinkTestBox" Width="64" AutomationProperties.Name="링크 테스트 간격" FontFamily="{StaticResource Nx.MonoFont}"
-                                 ToolTip="링크 테스트를 보내는 간격(초). 0이면 보내지 않는다" />
-                      </StackPanel>
-                      <CheckBox x:Name="S1F13Box" Content="S1F13 먼저 보내기" VerticalAlignment="Bottom" Margin="4,0,10,12"
-                                ToolTip="연결되자마자 통신 시작 요청(S1F13)을 먼저 보낸다" />
-                    </WrapPanel>
-                  </StackPanel>
-                  <StackPanel>
-                    <TextBlock Style="{StaticResource GroupLabel}" Text="통신 이상 흉내(연결 중에도 바꾼다)" />
-                    <WrapPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="응답 지연(ms)" />
-                        <TextBox x:Name="ReplyDelayBox" Width="72" AutomationProperties.Name="응답 지연" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnReplyDelayChanged"
-                                 ToolTip="자동 응답을 이만큼 늦춘다(밀리초). 상대의 T3 시간 초과를 볼 때 쓴다. 연결 중에도 바꿀 수 있다. 0이면 바로 답한다" />
-                      </StackPanel>
-                      <StackPanel Style="{StaticResource Field}">
-                        <TextBlock Style="{StaticResource Caption}" Text="틀린 응답" />
-                        <ComboBox x:Name="ReplyFaultBox" Width="172" AutomationProperties.Name="틀린 응답" SelectionChanged="OnReplyFaultChanged"
-                                  ToolTip="자동 응답을 일부러 틀리게 보낸다. 상대가 틀린 응답을 어떻게 다루는지 볼 때 쓴다. 연결 중에도 바꿀 수 있다">
-                          <ComboBoxItem Content="없음" />
-                          <ComboBoxItem Content="틀린 SystemBytes" ToolTip="요청과 다른 SystemBytes로 답한다. 상대는 답을 못 받은 것으로 보고 T3이 지난다" />
-                          <ComboBoxItem Content="S9F1 모르는 Device ID" />
-                          <ComboBoxItem Content="S9F3 모르는 Stream" />
-                          <ComboBoxItem Content="S9F5 모르는 Function" />
-                          <ComboBoxItem Content="S9F7 틀린 데이터" />
-                          <ComboBoxItem Content="S9F11 너무 긴 데이터" />
-                        </ComboBox>
-                      </StackPanel>
-                      <CheckBox x:Name="HoldSelectBox" Content="Select 안 함" VerticalAlignment="Bottom" Margin="4,0,10,12" Click="OnHoldSelectChanged"
-                                ToolTip="다음 연결부터 TCP만 붙이고 Select를 하지 않는다(Passive면 Select 요청에 답하지 않고, Active면 보내지 않는다). 상대의 T7 시간 초과를 볼 때 쓴다" />
-                    </WrapPanel>
-                  </StackPanel>
-                </WrapPanel>
-              </Border>
+              <!-- 덜 쓰는 것은 오른쪽 위에 펴고 접는다. 켜 둔 통신 이상은 접혀 있어도 칩으로 보인다. -->
+              <CheckBox x:Name="MoreBox" Style="{StaticResource Disclosure}" Content="타이머 · 통신 이상 흉내" Click="OnMoreChanged" HorizontalAlignment="Left" Margin="-6,6,0,0"
+                        ToolTip="T3~T8, 링크 테스트, S1F13 먼저 보내기, 응답 지연, 틀린 응답, Select 안 함. 오른쪽 위에 펴기·접기" />
+              <WrapPanel>
+                <Border x:Name="DelayChip" Style="{StaticResource TonePill}" Tag="warning" Margin="0,4,6,0" Visibility="Collapsed"
+                        ToolTip="자동 응답을 늦추는 중. '타이머 · 통신 이상 흉내'에서 변경">
+                  <TextBlock x:Name="DelayChipText" />
+                </Border>
+                <Border x:Name="FaultChip" Style="{StaticResource TonePill}" Tag="warning" Margin="0,4,6,0" Visibility="Collapsed"
+                        ToolTip="자동 응답을 일부러 틀리게 보내는 중. '타이머 · 통신 이상 흉내'에서 변경">
+                  <TextBlock x:Name="FaultChipText" />
+                </Border>
+                <Border x:Name="HoldChip" Style="{StaticResource TonePill}" Tag="warning" Margin="0,4,6,0" Visibility="Collapsed"
+                        ToolTip="다음 연결부터 Select 안 함. '타이머 · 통신 이상 흉내'에서 변경">
+                  <TextBlock Text="Select 안 함" />
+                </Border>
+              </WrapPanel>
             </StackPanel>
           </Border>
 
-          <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition x:Name="MessageColumn" Width="340" MinWidth="240" MaxWidth="640" />
-              <ColumnDefinition Width="10" />
-              <ColumnDefinition Width="*" MinWidth="420" />
-            </Grid.ColumnDefinitions>
+          <DockPanel DockPanel.Dock="Top" Margin="0,16,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button x:Name="AddMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE710;" Click="OnAddMessage" ToolTip="빈 메시지 추가" />
+              <Button x:Name="CopyMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8C8;" Click="OnCopyMessage" ToolTip="고른 메시지 복사 (Ctrl+D)" />
+              <Button x:Name="DeleteMessageButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteMessage"
+                      ToolTip="고른 메시지 삭제 (Delete). Ctrl·Shift로 여러 줄 선택" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="메시지" Style="{StaticResource Nx.H2}" />
+              <CheckBox x:Name="OnlyMineBox" Style="{StaticResource FilterChip}" Margin="10,0,0,0" Content="보낼 것만" Click="OnMessageFilterChanged"
+                        ToolTip="이 역할(장비 또는 호스트)이 보내는 방향의 메시지만 표시" />
+            </StackPanel>
+          </DockPanel>
+          <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBox x:Name="MessageSearchBox" AutomationProperties.Name="메시지 찾기" Padding="28,6,8,6" TextChanged="OnMessageFilterChanged"
+                     ToolTip="이름, 설명, SxFy로 찾기 (Ctrl+F)" />
+            <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="10,0,0,0" HorizontalAlignment="Left"
+                       Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+            <TextBlock x:Name="MessageSearchHint" Text="이름, S6F11로 찾기…" Margin="29,0,0,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+          </Grid>
 
-            <!-- ───────── SMD의 메시지 목록(창 높이를 다 쓴다) ───────── -->
-            <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Margin="14,10,8,4">
-                  <TextBlock x:Name="SmdNameText" Style="{StaticResource Nx.H2}" Text="새 SMD" TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
-                  <!-- 자주 쓰는 것은 글자를 붙이고, 가끔 쓰는 것은 그림만 둔다. -->
-                  <WrapPanel Margin="-9,4,0,0">
-                    <Button x:Name="OpenSmdButton" Style="{StaticResource Nx.GhostButton}" Click="OnOpenSmd" AutomationProperties.Name="SMD 열기" ToolTip="SMD 파일을 연다">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
-                        <TextBlock Text="열기" />
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="SaveSmdButton" Style="{StaticResource Nx.GhostButton}" Click="OnSaveSmd" AutomationProperties.Name="SMD 저장" ToolTip="SMD 저장(Ctrl+S)">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74E;" />
-                        <TextBlock Text="저장" />
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="CheckSmdButton" Style="{StaticResource Nx.GhostButton}" Click="OnCheckSmd" AutomationProperties.Name="SMD 검사"
-                            ToolTip="SMD 검사: 정의가 앞뒤가 맞는지 본다(적힌 개수와 항목 수, 값의 길이와 개수, W와 응답 정의, 방향, 겹치는 이름)">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE9D5;" />
-                        <TextBlock Text="검사" />
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="NewSmdButton" Style="{StaticResource Nx.IconButton}" Content="&#xE7C3;" Click="OnNewSmd" ToolTip="새 SMD" />
-                    <Button x:Name="SaveSmdAsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE792;" Click="OnSaveSmdAs" ToolTip="다른 이름으로 저장" />
+          <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <ComboBox x:Name="PresetBox" AutomationProperties.Name="표준 메시지 넣기" DisplayMemberPath="Label" SelectionChanged="OnPresetPicked"
+                      MaxDropDownHeight="420" ToolTip="자주 쓰는 표준 메시지(S1F13, S2F41, S6F11 등)를 SMD에 넣는다. 본문 값은 예시다" />
+            <TextBlock Text="표준 메시지 넣기…" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+          </Grid>
+          <Border Style="{StaticResource Nx.Card}" ClipToBounds="True">
+            <Grid>
+              <DataGrid x:Name="MessageGrid" AutomationProperties.Name="메시지 목록" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="30"
+                        SelectionMode="Extended" SelectionChanged="OnMessageSelected" MouseDoubleClick="OnMessageDoubleClick"
+                        PreviewMouseRightButtonDown="OnGridRightButtonDown">
+                <DataGrid.ContextMenu>
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}" Opened="OnMessageMenuOpened">
+                    <MenuItem x:Name="SendMessageMenuItem" Header="보내기" InputGestureText="F5" Click="OnSend">
+                      <MenuItem.Icon>
+                        <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE724;" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="CopyMessageMenuItem" Header="복사" InputGestureText="Ctrl+D" Click="OnCopyMessage">
+                      <MenuItem.Icon>
+                        <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem x:Name="DeleteMessageMenuItem" Header="삭제" InputGestureText="Delete" Click="OnDeleteMessage">
+                      <MenuItem.Icon>
+                        <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" />
+                      </MenuItem.Icon>
+                    </MenuItem>
+                  </ContextMenu>
+                </DataGrid.ContextMenu>
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="SxFy" Binding="{Binding SxFyW}" Width="82" ElementStyle="{StaticResource MonoCell}" />
+                  <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
+                  <DataGridTextColumn Header="방향" Binding="{Binding Direction}" Width="64" ElementStyle="{StaticResource MutedCell}" />
+                </DataGrid.Columns>
+              </DataGrid>
+              <TextBlock x:Name="MessageEmptyText" Style="{StaticResource Nx.Muted}" Margin="20,60,20,8" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20"
+                         VerticalAlignment="Top" IsHitTestVisible="False" />
+            </Grid>
+          </Border>
+        </DockPanel>
+      </Border>
+      <GridSplitter Grid.Column="0" Style="{StaticResource Nx.ColumnSplitter}" HorizontalAlignment="Right" Margin="0,0,-3,0" AutomationProperties.Name="옆 칸 너비" />
+
+      <TabControl Grid.Column="1" x:Name="Tabs" Style="{StaticResource Nx.Tabs}">
+        <!-- ═════════ 시뮬레이터 ═════════ -->
+        <TabItem x:Name="SimulatorTab" Header="시뮬레이터">
+          <DockPanel Margin="20,16,20,16">
+            <Border x:Name="MorePanel" Visibility="Collapsed" DockPanel.Dock="Top" Margin="0,0,0,10" Padding="12,10,2,4" CornerRadius="8" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1">
+              <WrapPanel>
+                <StackPanel Margin="0,0,24,0">
+                  <TextBlock Style="{StaticResource GroupLabel}" Text="타이머(초)" />
+                  <WrapPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="T3 응답" />
+                      <TextBox x:Name="T3Box" Width="56" AutomationProperties.Name="T3" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="응답 제한(초)" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="T5 재접속" />
+                      <TextBox x:Name="T5Box" Width="56" AutomationProperties.Name="T5" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="다시 접속하는 간격(초)" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="T6 제어" />
+                      <TextBox x:Name="T6Box" Width="56" AutomationProperties.Name="T6" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="제어 메시지 응답 제한(초)" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="T7 Select" />
+                      <TextBox x:Name="T7Box" Width="56" AutomationProperties.Name="T7" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="접속 뒤 Select까지의 제한(초)" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="T8 글자 사이" />
+                      <TextBox x:Name="T8Box" Width="56" AutomationProperties.Name="T8" FontFamily="{StaticResource Nx.MonoFont}" ToolTip="글자 사이 제한(초)" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="링크 테스트" />
+                      <TextBox x:Name="LinkTestBox" Width="64" AutomationProperties.Name="링크 테스트 간격" FontFamily="{StaticResource Nx.MonoFont}"
+                               ToolTip="링크 테스트를 보내는 간격(초). 0이면 보내지 않는다" />
+                    </StackPanel>
+                    <CheckBox x:Name="S1F13Box" Content="S1F13 먼저 보내기" VerticalAlignment="Bottom" Margin="4,0,10,12"
+                              ToolTip="연결되자마자 통신 시작 요청(S1F13)을 먼저 보낸다" />
                   </WrapPanel>
                 </StackPanel>
-                <Grid DockPanel.Dock="Top" Margin="12,0,12,6">
-                  <TextBox x:Name="MessageSearchBox" AutomationProperties.Name="메시지 찾기" Padding="28,6,8,6" TextChanged="OnMessageFilterChanged"
-                           ToolTip="이름, 설명, SxFy로 찾는다" />
-                  <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="10,0,0,0" HorizontalAlignment="Left"
-                             Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                  <TextBlock x:Name="MessageSearchHint" Text="이름, S6F11로 찾기…" Margin="29,0,0,0" VerticalAlignment="Center"
-                             Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                </Grid>
-                <CheckBox x:Name="OnlyMineBox" DockPanel.Dock="Top" Style="{StaticResource FilterChip}" HorizontalAlignment="Left" Margin="12,0,12,8"
-                          Content="이 역할이 보내는 메시지만" Click="OnMessageFilterChanged"
-                          ToolTip="방향이 이 역할(장비 또는 호스트)이 보내는 쪽인 메시지만 보인다" />
-                <DockPanel DockPanel.Dock="Bottom" Margin="10,6,8,8">
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button x:Name="AddMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE710;" Click="OnAddMessage" ToolTip="빈 메시지 추가" />
-                    <Button x:Name="CopyMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8C8;" Click="OnCopyMessage" ToolTip="고른 메시지 복사 (Ctrl+D)" />
-                    <Button x:Name="DeleteMessageButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteMessage"
-                            ToolTip="고른 메시지 삭제 (Delete). Ctrl·Shift로 여러 줄 선택" />
-                  </StackPanel>
-                  <Grid Margin="0,0,6,0">
-                    <ComboBox x:Name="PresetBox" AutomationProperties.Name="표준 메시지 넣기" DisplayMemberPath="Label" SelectionChanged="OnPresetPicked"
-                              MaxDropDownHeight="420" ToolTip="자주 쓰는 표준 메시지(S1F13, S2F41, S6F11 등)를 SMD에 넣는다. 본문 값은 예시다" />
-                    <TextBlock Text="표준 메시지 넣기…" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                  </Grid>
-                </DockPanel>
-                <Border BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,1,0,1">
-                  <Grid>
-                    <DataGrid x:Name="MessageGrid" AutomationProperties.Name="메시지 목록" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="30"
-                              SelectionMode="Extended" SelectionChanged="OnMessageSelected" MouseDoubleClick="OnMessageDoubleClick"
-                              PreviewMouseRightButtonDown="OnGridRightButtonDown">
-                      <DataGrid.ContextMenu>
-                        <ContextMenu Style="{StaticResource Nx.ContextMenu}" Opened="OnMessageMenuOpened">
-                          <MenuItem x:Name="SendMessageMenuItem" Header="보내기" InputGestureText="F5" Click="OnSend">
-                            <MenuItem.Icon>
-                              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE724;" />
-                            </MenuItem.Icon>
-                          </MenuItem>
-                          <MenuItem x:Name="CopyMessageMenuItem" Header="복사" InputGestureText="Ctrl+D" Click="OnCopyMessage">
-                            <MenuItem.Icon>
-                              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" />
-                            </MenuItem.Icon>
-                          </MenuItem>
-                          <Separator />
-                          <MenuItem x:Name="DeleteMessageMenuItem" Header="삭제" InputGestureText="Delete" Click="OnDeleteMessage">
-                            <MenuItem.Icon>
-                              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" />
-                            </MenuItem.Icon>
-                          </MenuItem>
-                        </ContextMenu>
-                      </DataGrid.ContextMenu>
-                      <DataGrid.Columns>
-                        <DataGridTextColumn Header="SxFy" Binding="{Binding SxFyW}" Width="82" ElementStyle="{StaticResource MonoCell}" />
-                        <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
-                        <DataGridTextColumn Header="방향" Binding="{Binding Direction}" Width="64" ElementStyle="{StaticResource MutedCell}" />
-                      </DataGrid.Columns>
-                    </DataGrid>
-                    <TextBlock x:Name="MessageEmptyText" Style="{StaticResource Nx.Muted}" Margin="20,60,20,8" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20"
-                               VerticalAlignment="Top" IsHitTestVisible="False" />
-                  </Grid>
-                </Border>
-              </DockPanel>
+                <StackPanel>
+                  <TextBlock Style="{StaticResource GroupLabel}" Text="통신 이상 흉내(연결 중에도 바꾼다)" />
+                  <WrapPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="응답 지연(ms)" />
+                      <TextBox x:Name="ReplyDelayBox" Width="72" AutomationProperties.Name="응답 지연" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnReplyDelayChanged"
+                               ToolTip="자동 응답을 이만큼 늦춘다(밀리초). 상대의 T3 시간 초과를 볼 때 쓴다. 연결 중에도 바꿀 수 있다. 0이면 바로 답한다" />
+                    </StackPanel>
+                    <StackPanel Style="{StaticResource Field}">
+                      <TextBlock Style="{StaticResource Caption}" Text="틀린 응답" />
+                      <ComboBox x:Name="ReplyFaultBox" Width="172" AutomationProperties.Name="틀린 응답" SelectionChanged="OnReplyFaultChanged"
+                                ToolTip="자동 응답을 일부러 틀리게 보낸다. 상대가 틀린 응답을 어떻게 다루는지 볼 때 쓴다. 연결 중에도 바꿀 수 있다">
+                        <ComboBoxItem Content="없음" />
+                        <ComboBoxItem Content="틀린 SystemBytes" ToolTip="요청과 다른 SystemBytes로 답한다. 상대는 답을 못 받은 것으로 보고 T3이 지난다" />
+                        <ComboBoxItem Content="S9F1 모르는 Device ID" />
+                        <ComboBoxItem Content="S9F3 모르는 Stream" />
+                        <ComboBoxItem Content="S9F5 모르는 Function" />
+                        <ComboBoxItem Content="S9F7 틀린 데이터" />
+                        <ComboBoxItem Content="S9F11 너무 긴 데이터" />
+                      </ComboBox>
+                    </StackPanel>
+                    <CheckBox x:Name="HoldSelectBox" Content="Select 안 함" VerticalAlignment="Bottom" Margin="4,0,10,12" Click="OnHoldSelectChanged"
+                              ToolTip="다음 연결부터 TCP만 붙이고 Select를 하지 않는다(Passive면 Select 요청에 답하지 않고, Active면 보내지 않는다). 상대의 T7 시간 초과를 볼 때 쓴다" />
+                  </WrapPanel>
+                </StackPanel>
+              </WrapPanel>
             </Border>
-
-            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" AutomationProperties.Name="메시지 목록 너비" />
-
-            <Grid Grid.Column="2">
+            <Grid>
               <Grid.RowDefinitions>
-                <RowDefinition Height="*" MinHeight="230" />
+                <RowDefinition x:Name="EditorRow" Height="3*" MinHeight="230" />
                 <RowDefinition Height="10" />
-                <RowDefinition x:Name="LiveRow" Height="240" MinHeight="120" />
+                <RowDefinition x:Name="LiveRow" Height="2*" MinHeight="120" />
               </Grid.RowDefinitions>
 
               <!-- ───────── 메시지 편집 ───────── -->
@@ -754,139 +811,127 @@
                 </DockPanel>
               </Border>
             </Grid>
-          </Grid>
-        </Grid>
-      </TabItem>
+          </DockPanel>
+        </TabItem>
 
-      <!-- ═════════ 로그 뷰어 ═════════ -->
-      <TabItem x:Name="ViewerTab" Header="로그 뷰어">
-        <DockPanel x:Name="ViewerPanel" Margin="8,10,8,10" AllowDrop="True" Drop="OnViewerDrop" DragOver="OnViewerDragOver" Background="Transparent">
-          <Border DockPanel.Dock="Top" Style="{StaticResource Nx.Card}" Padding="14,10,14,6" Margin="0,0,0,10">
-            <DockPanel>
-              <Button x:Name="MakeSmdButton" DockPanel.Dock="Right" Style="{StaticResource Nx.PrimaryButton}" Click="OnMakeSmd" VerticalAlignment="Bottom" Margin="12,0,0,6"
-                      ToolTip="목록의 메시지에서 SMD 정의를 만들어 시뮬레이터 탭에 연다. 지금 SMD에 구조가 같은 정의가 있으면 이름을 가져온다">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8F4;" />
-                  <TextBlock Text="SMD 만들기" />
-                </StackPanel>
-              </Button>
-              <WrapPanel>
-                <Button x:Name="OpenLogButton" Click="OnOpenLog" VerticalAlignment="Bottom" Margin="0,0,10,6" ToolTip="로그 파일을 연다. 창에 끌어다 놓아도 된다">
+        <!-- ═════════ 로그 뷰어 ═════════ -->
+        <TabItem x:Name="ViewerTab" Header="로그 뷰어">
+          <DockPanel x:Name="ViewerPanel" Margin="20,16,20,16" AllowDrop="True" Drop="OnViewerDrop" DragOver="OnViewerDragOver" Background="Transparent">
+            <Border DockPanel.Dock="Top" Style="{StaticResource Nx.Card}" Padding="14,10,14,6" Margin="0,0,0,10">
+              <DockPanel>
+                <Button x:Name="MakeSmdButton" DockPanel.Dock="Right" Style="{StaticResource Nx.PrimaryButton}" Click="OnMakeSmd" VerticalAlignment="Bottom" Margin="12,0,0,6"
+                        ToolTip="목록의 메시지에서 SMD 정의를 만들어 시뮬레이터 탭에 연다. 지금 SMD에 구조가 같은 정의가 있으면 이름을 가져온다">
                   <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
-                    <TextBlock Text="로그 열기" />
+                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8F4;" />
+                    <TextBlock Text="SMD 만들기" />
                   </StackPanel>
                 </Button>
-                <StackPanel Style="{StaticResource Field}">
-                  <TextBlock Style="{StaticResource Caption}" Text="로그 형식" />
-                  <ComboBox x:Name="FormatBox" Width="170" AutomationProperties.Name="로그 형식" DisplayMemberPath="Name" SelectionChanged="OnFormatChanged"
-                            ToolTip="파일을 열면 가장 잘 읽히는 형식을 고른다. 다른 형식으로 다시 읽으려면 여기서 바꾼다" />
-                </StackPanel>
-                <StackPanel Style="{StaticResource Field}">
-                  <TextBlock Style="{StaticResource Caption}" Text="로그를 남긴 쪽" />
-                  <ComboBox x:Name="WriterBox" Width="96" AutomationProperties.Name="로그를 남긴 쪽" SelectionChanged="OnWriterChanged"
-                            ToolTip="로그의 보냄·받음이 누구 기준인지. SMD의 방향(H->E, H&lt;-E)과 맞출 때 쓴다">
-                    <ComboBoxItem Content="장비" />
-                    <ComboBoxItem Content="호스트" />
-                  </ComboBox>
-                </StackPanel>
-                <StackPanel Style="{StaticResource Field}">
-                  <TextBlock Style="{StaticResource Caption}" Text="찾기" />
-                  <Grid>
-                    <TextBox x:Name="ViewerSearchBox" Width="230" AutomationProperties.Name="로그 찾기" Padding="28,6,8,6" TextChanged="OnViewerFilterChanged"
-                             ToolTip="SxFy, 이름, 본문의 글로 찾는다. 낱말을 띄어 쓰면 모두 맞는 것만 보인다" />
-                    <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="10,0,0,0" HorizontalAlignment="Left"
-                               VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                  </Grid>
-                </StackPanel>
-                <CheckBox x:Name="ProblemsOnlyBox" Style="{StaticResource FilterChip}" Content="SMD와 다른 것만" VerticalAlignment="Bottom" Margin="0,0,6,6" Click="OnViewerFilterChanged"
-                          ToolTip="정의와 다르거나, 정의가 없거나, 읽지 못한 메시지만 보인다" />
-                <CheckBox x:Name="UnpairedOnlyBox" Style="{StaticResource FilterChip}" Content="짝 없는 것만" VerticalAlignment="Bottom" Margin="0,0,6,6" Click="OnViewerFilterChanged"
-                          ToolTip="응답이 없는 요청(W)과 요청이 없는 응답만 보인다" />
-                <CheckBox x:Name="ValuesBox" Style="{StaticResource FilterChip}" Content="값도 비교" VerticalAlignment="Bottom" Margin="0,0,6,6" Click="OnViewerValuesChanged"
-                          ToolTip="SMD와 비교할 때 정의에 적힌 값과도 견준다(예: 응답의 ACK가 0인지). 값이 비었거나 자리표시인 항목, 되풀이되는 리스트 안의 항목은 보지 않는다" />
-              </WrapPanel>
-            </DockPanel>
-          </Border>
-          <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-           <DockPanel>
-            <!-- 요약: 표 아래에 붙여 둔다. 열어 둔 로그가 없으면 숨긴다. -->
-            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,1,0,0" Background="{DynamicResource Nx.SurfaceAlt}"
-                    CornerRadius="0,0,7,7" Padding="14,7">
-              <Border.Style>
-                <Style TargetType="Border">
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding Text, ElementName=ViewerSummaryText}" Value="">
-                      <Setter Property="Visibility" Value="Collapsed" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </Border.Style>
-              <TextBlock x:Name="ViewerSummaryText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <WrapPanel>
+                  <Button x:Name="OpenLogButton" Click="OnOpenLog" VerticalAlignment="Bottom" Margin="0,0,10,6" ToolTip="로그 파일을 연다. 창에 끌어다 놓아도 된다">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+                      <TextBlock Text="로그 열기" />
+                    </StackPanel>
+                  </Button>
+                  <StackPanel Style="{StaticResource Field}">
+                    <TextBlock Style="{StaticResource Caption}" Text="로그 형식" />
+                    <ComboBox x:Name="FormatBox" Width="170" AutomationProperties.Name="로그 형식" DisplayMemberPath="Name" SelectionChanged="OnFormatChanged"
+                              ToolTip="파일을 열면 가장 잘 읽히는 형식을 고른다. 다른 형식으로 다시 읽으려면 여기서 바꾼다" />
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource Field}">
+                    <TextBlock Style="{StaticResource Caption}" Text="로그를 남긴 쪽" />
+                    <ComboBox x:Name="WriterBox" Width="96" AutomationProperties.Name="로그를 남긴 쪽" SelectionChanged="OnWriterChanged"
+                              ToolTip="로그의 보냄·받음이 누구 기준인지. SMD의 방향(H->E, H&lt;-E)과 맞출 때 쓴다">
+                      <ComboBoxItem Content="장비" />
+                      <ComboBoxItem Content="호스트" />
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Style="{StaticResource Field}">
+                    <TextBlock Style="{StaticResource Caption}" Text="찾기" />
+                    <Grid>
+                      <TextBox x:Name="ViewerSearchBox" Width="230" AutomationProperties.Name="로그 찾기" Padding="28,6,8,6" TextChanged="OnViewerFilterChanged"
+                               ToolTip="SxFy, 이름, 본문의 글로 찾는다. 낱말을 띄어 쓰면 모두 맞는 것만 보인다" />
+                      <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="10,0,0,0" HorizontalAlignment="Left"
+                                 VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+                    </Grid>
+                  </StackPanel>
+                  <CheckBox x:Name="ProblemsOnlyBox" Style="{StaticResource FilterChip}" Content="SMD와 다른 것만" VerticalAlignment="Bottom" Margin="0,0,6,6" Click="OnViewerFilterChanged"
+                            ToolTip="정의와 다르거나, 정의가 없거나, 읽지 못한 메시지만 보인다" />
+                  <CheckBox x:Name="UnpairedOnlyBox" Style="{StaticResource FilterChip}" Content="짝 없는 것만" VerticalAlignment="Bottom" Margin="0,0,6,6" Click="OnViewerFilterChanged"
+                            ToolTip="응답이 없는 요청(W)과 요청이 없는 응답만 보인다" />
+                  <CheckBox x:Name="ValuesBox" Style="{StaticResource FilterChip}" Content="값도 비교" VerticalAlignment="Bottom" Margin="0,0,6,6" Click="OnViewerValuesChanged"
+                            ToolTip="SMD와 비교할 때 정의에 적힌 값과도 견준다(예: 응답의 ACK가 0인지). 값이 비었거나 자리표시인 항목, 되풀이되는 리스트 안의 항목은 보지 않는다" />
+                </WrapPanel>
+              </DockPanel>
             </Border>
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MinWidth="320" />
-                <ColumnDefinition Width="10" />
-                <ColumnDefinition x:Name="ViewerBodyColumn" Width="400" MinWidth="160" />
-              </Grid.ColumnDefinitions>
-              <DataGrid x:Name="ViewerGrid" AutomationProperties.Name="로그" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnViewerSelected">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="시각" Binding="{Binding TimeText}" SortMemberPath="Time" Width="150" ElementStyle="{StaticResource MutedCell}" />
-                  <DataGridTemplateColumn Header="방향" Width="70" SortMemberPath="DirectionText">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                          <TextBlock Style="{StaticResource DirectionIcon}" Text="{Binding DirectionGlyph}" />
-                          <TextBlock Text="{Binding DirectionText}" Style="{StaticResource DirectionCell}" />
-                        </StackPanel>
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTextColumn Header="SxFy" Binding="{Binding SxFy}" Width="84" ElementStyle="{StaticResource MonoCell}" />
-                  <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="170" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="SystemBytes" Binding="{Binding SystemBytes}" Width="96" ElementStyle="{StaticResource MutedCell}" />
-                  <DataGridTemplateColumn Header="SMD와 비교" Width="96" SortMemberPath="CheckText">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <Border Style="{StaticResource TonePill}" Tag="{Binding CheckTone}" ToolTip="{Binding CheckTip}">
-                          <TextBlock Text="{Binding CheckText}" />
-                        </Border>
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="응답" Width="84" SortMemberPath="Pair.Elapsed">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding PairText}" ToolTip="{Binding PairTip}" Style="{StaticResource PairCell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTextColumn Header="본문" Binding="{Binding Preview}" Width="*" MinWidth="120" ElementStyle="{StaticResource MutedCell}" />
-                </DataGrid.Columns>
-              </DataGrid>
-              <TextBlock x:Name="ViewerEmptyText" Style="{StaticResource Nx.Muted}" Margin="24,70,24,8" HorizontalAlignment="Center" VerticalAlignment="Top"
-                         TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" IsHitTestVisible="False"
-                         Text="로그 파일을 여기에 끌어다 놓거나 '로그 열기'를 누른다.&#x0a;줄에 SxFy가 있고 본문이 &lt;L …&gt; 꼴이면 업체가 달라도 읽는다. 첫 줄이 다르게 생긴 로그는 형식 파일(JSON)을 더한다." />
-              <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" AutomationProperties.Name="본문 너비" />
-              <TextBox Grid.Column="2" x:Name="ViewerBodyBox" Style="{StaticResource BodyBox}" IsReadOnly="True" BorderThickness="1,0,0,0" AutomationProperties.Name="고른 메시지의 본문" />
-            </Grid>
-           </DockPanel>
-          </Border>
-        </DockPanel>
-      </TabItem>
-    </TabControl>
-
-    <!-- ───────── 밝게·어둡게(탭 이름 줄의 오른쪽 끝) ───────── -->
-    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,16,0" Padding="2" CornerRadius="7" BorderThickness="1"
-            BorderBrush="{DynamicResource Nx.Border}" Background="{DynamicResource Nx.SurfaceAlt}">
-      <StackPanel Orientation="Horizontal">
-        <RadioButton x:Name="LightThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE706;" AutomationProperties.Name="밝은 화면" GroupName="Theme"
-                     ToolTip="밝은 화면" Checked="OnThemeChecked" />
-        <RadioButton x:Name="DarkThemeButton" Style="{StaticResource Nx.Segment}" Content="&#xE708;" AutomationProperties.Name="어두운 화면" GroupName="Theme"
-                     ToolTip="어두운 화면" Checked="OnThemeChecked" />
-      </StackPanel>
-    </Border>
+            <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
+             <DockPanel>
+              <!-- 요약: 표 아래에 붙여 둔다. 열어 둔 로그가 없으면 숨긴다. -->
+              <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,1,0,0" Background="{DynamicResource Nx.SurfaceAlt}"
+                      CornerRadius="0,0,7,7" Padding="14,7">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=ViewerSummaryText}" Value="">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+                <TextBlock x:Name="ViewerSummaryText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              </Border>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" MinWidth="320" />
+                  <ColumnDefinition Width="10" />
+                  <ColumnDefinition x:Name="ViewerBodyColumn" Width="400" MinWidth="160" />
+                </Grid.ColumnDefinitions>
+                <DataGrid x:Name="ViewerGrid" AutomationProperties.Name="로그" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnViewerSelected">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="시각" Binding="{Binding TimeText}" SortMemberPath="Time" Width="150" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTemplateColumn Header="방향" Width="70" SortMemberPath="DirectionText">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource DirectionIcon}" Text="{Binding DirectionGlyph}" />
+                            <TextBlock Text="{Binding DirectionText}" Style="{StaticResource DirectionCell}" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="SxFy" Binding="{Binding SxFy}" Width="84" ElementStyle="{StaticResource MonoCell}" />
+                    <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="170" ElementStyle="{StaticResource Cell}" />
+                    <DataGridTextColumn Header="SystemBytes" Binding="{Binding SystemBytes}" Width="96" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTemplateColumn Header="SMD와 비교" Width="96" SortMemberPath="CheckText">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                          <Border Style="{StaticResource TonePill}" Tag="{Binding CheckTone}" ToolTip="{Binding CheckTip}">
+                            <TextBlock Text="{Binding CheckText}" />
+                          </Border>
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="응답" Width="84" SortMemberPath="Pair.Elapsed">
+                      <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                          <TextBlock Text="{Binding PairText}" ToolTip="{Binding PairTip}" Style="{StaticResource PairCell}" />
+                        </DataTemplate>
+                      </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="본문" Binding="{Binding Preview}" Width="*" MinWidth="120" ElementStyle="{StaticResource MutedCell}" />
+                  </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="ViewerEmptyText" Style="{StaticResource Nx.Muted}" Margin="24,70,24,8" HorizontalAlignment="Center" VerticalAlignment="Top"
+                           TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" IsHitTestVisible="False"
+                           Text="로그 파일을 여기에 끌어다 놓거나 '로그 열기'를 누른다.&#x0a;줄에 SxFy가 있고 본문이 &lt;L …&gt; 꼴이면 업체가 달라도 읽는다. 첫 줄이 다르게 생긴 로그는 형식 파일(JSON)을 더한다." />
+                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" AutomationProperties.Name="본문 너비" />
+                <TextBox Grid.Column="2" x:Name="ViewerBodyBox" Style="{StaticResource BodyBox}" IsReadOnly="True" BorderThickness="1,0,0,0" AutomationProperties.Name="고른 메시지의 본문" />
+              </Grid>
+             </DockPanel>
+            </Border>
+          </DockPanel>
+        </TabItem>
+      </TabControl>
     </Grid>
   </DockPanel>
 </Window>
