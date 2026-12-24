@@ -27,8 +27,9 @@ namespace NexaOps.Common
     public sealed class ExpectationResult
     {
         public ExpectationResult(string name, string device, ExpectationKind kind, bool passed, int occurred, int satisfied, TimeSpan elapsed,
-            IReadOnlyList<string> failures, IReadOnlyList<string> log)
+            IReadOnlyList<string> failures, IReadOnlyList<string> log, string? note = null)
         {
+            Note = note;
             Name = name;
             Device = device;
             Kind = kind;
@@ -62,10 +63,13 @@ namespace NexaOps.Common
         /// <summary>일어난 일(시각 순).</summary>
         public IReadOnlyList<string> Log { get; }
 
+        /// <summary>통과했지만 살펴볼 것(then이 when보다 먼저 참이었다). 없으면 null.</summary>
+        public string? Note { get; }
+
         /// <summary>한 줄 요약. 예: "통과: REQ 뒤 3초 안에 REPLY 1 (1/1)".</summary>
         public string Summary => (Passed ? "통과" : "실패") + ": " + Name +
                                  (Kind == ExpectationKind.Never ? string.Empty : " (" + Satisfied + "/" + Occurred + ")") +
-                                 (Passed ? string.Empty : " — " + Failures[0]);
+                                 (Passed ? Note is null ? string.Empty : " — " + Note : " — " + Failures[0]);
     }
 
     /// <summary>기대 파일 하나를 돌린 결과.</summary>
