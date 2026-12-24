@@ -47,7 +47,7 @@ namespace NexaEmulator.Tests
             Assert.Contains("- LOADER: 포트 5001, MAP `LOADER_MAP.xml`, 워크플로우 `workflows/LOADER/`", text);
             Assert.Contains("- UNLOADER: 포트 5003, MAP `UNLOADER_MAP.xml`, 워크플로우 `workflows/UNLOADER/`", text);
             Assert.Contains("`emulator.yaml`", text);
-            Assert.Contains("- 기대 파일은 설정 파일과 같은 폴더에 `이름.expect.yaml`로 둔다. 요청이 끝나면 NexaCoder가 거기 있는 기대 파일을 모두 저절로 돌린다(`--expect *.expect.yaml --free-ports`, 새로 만든 것도).", text);
+            Assert.Contains("- 기대 파일은 설정 파일과 같은 폴더에 `이름.expect.yaml`로 둔다. 요청이 끝나면 NexaCoder가 이 폴더와 하위 폴더의 기대 파일을 모두 저절로 돌린다(`--expect **/*.expect.yaml --free-ports`, 새로 만든 것도).", text);
 
             await using var tools = new EmulatorTools(path);
             var names = tools.All.Select(t => AgentKit.ToolName(t.Name)).ToList();
@@ -109,7 +109,7 @@ namespace NexaEmulator.Tests
             // 검사 하나가 폴더의 기대 파일을 모두 빈 포트에 따로 띄워 돌린다. 제한 시간은 (30s + 15) + 60이 짧아 가장 짧은 300초.
             var expect = checks[1];
             Assert.Equal("expect", expect.GetProperty("name").GetString());
-            Assert.Equal("\"" + ConsoleExe + "\" emulator.yaml --expect *.expect.yaml --free-ports", expect.GetProperty("command").GetString());
+            Assert.Equal("\"" + ConsoleExe + "\" emulator.yaml --expect **/*.expect.yaml --free-ports", expect.GetProperty("command").GetString());
             Assert.Equal(files.Concat(new[] { "*.expect.yaml" }), expect.GetProperty("files").EnumerateArray().Select(f => f.GetString()).ToArray());
             Assert.Equal(AgentKit.MinimumExpectSeconds, expect.GetProperty("timeoutSeconds").GetInt32());
 
@@ -189,9 +189,9 @@ namespace NexaEmulator.Tests
             Assert.Contains("썼다: " + instructions, output.ToString());
             Assert.Contains("썼다: " + config, output.ToString());
             Assert.Contains("자동 검사가 볼 파일: *.workflow, emulator.yaml, EQ01_PLC_MAP.xml", output.ToString());
-            Assert.Contains("기대 시험도 자동 검사로 돈다(폴더의 *.expect.yaml 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): 지금은 없다(만들면 들어간다)", output.ToString());
+            Assert.Contains("기대 시험도 자동 검사로 돈다(이 폴더와 하위 폴더의 *.expect.yaml 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): 지금은 없다(만들면 들어간다)", output.ToString());
             Assert.Contains("경고: 지금 --check --strict가 실패한다(오류 0개, 경고 1개)", output.ToString());
-            Assert.Contains("--expect *.expect.yaml --free-ports", File.ReadAllText(config));
+            Assert.Contains("--expect **/*.expect.yaml --free-ports", File.ReadAllText(config));
             Assert.Contains("\r\n", File.ReadAllText(instructions));
             Assert.DoesNotContain("\r\r", File.ReadAllText(config));
             Assert.Contains(JsonSerializer.Serialize(ConsoleExe), File.ReadAllText(config));
@@ -273,7 +273,7 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>
-        /// 검사 하나가 폴더 바로 안의 *.expect.yaml을 모두 돌린다. 제한 시간은 지금 기대 파일마다 timeout + 15초에 60초를 더한 것(적어도 300초).
+        /// 검사 하나가 폴더와 하위 폴더의 *.expect.yaml을 모두 돌린다(숨은 폴더와 다른 설정 파일이 있는 폴더는 빼고). 화면의 목록은 폴더 바로 안의 것만이다. 제한 시간은 지금 기대 파일마다 timeout + 15초에 60초를 더한 것(적어도 300초).
         /// 읽지 못하는 기대 파일은 기본 timeout(60s)으로 잡는다(검사가 그 오류를 알린다).
         /// </summary>
         [Fact]
@@ -286,16 +286,24 @@ namespace NexaEmulator.Tests
             File.WriteAllText(Path.Combine(folder.Path, "a.expect.yaml"), "timeout: [\n");
             File.WriteAllText(Path.Combine(folder.Path, "z.expect.yaml"), "timeout: 10m\nexpectations:\n  - name: x\n    then: A.B = 1\n");
             File.WriteAllText(Path.Combine(folder.Path, "notes.yaml"), "x: 1\n");
-            Directory.CreateDirectory(Path.Combine(folder.Path, "old"));
-            File.WriteAllText(Path.Combine(folder.Path, "old", "c.expect.yaml"), "timeout: 1s\n");
+            // 모델이 기대 파일을 워크플로우 폴더에 써도 자동 검사가 돌린다(8K 모델이 실제로 그랬고, 돌리지 않아 통과로 끝났다).
+            Directory.CreateDirectory(Path.Combine(folder.Path, "workflows", "EQ01"));
+            File.WriteAllText(Path.Combine(folder.Path, "workflows", "EQ01", "c.expect.yaml"), "timeout: 1s\nexpectations:\n  - name: x\n    then: A.B = 1\n");
+            // 다른 설정 파일이 있는 폴더(다른 설비)와 숨은 폴더는 보지 않는다.
+            Directory.CreateDirectory(Path.Combine(folder.Path, "other"));
+            File.WriteAllText(Path.Combine(folder.Path, "other", "emulator.yaml"), "devices: []\n");
+            File.WriteAllText(Path.Combine(folder.Path, "other", "d.expect.yaml"), "timeout: 9m\n");
+            Directory.CreateDirectory(Path.Combine(folder.Path, ".nexacoder"));
+            File.WriteAllText(Path.Combine(folder.Path, ".nexacoder", "e.expect.yaml"), "timeout: 9m\n");
             var settings = EmulatorSettings.Load(settingsPath);
 
             Assert.Equal(new[] { "a.expect.yaml", "b.expect.yaml", "z.expect.yaml" }, AgentKit.ExpectFiles(settingsPath));
+            Assert.Equal(new[] { "a.expect.yaml", "b.expect.yaml", "z.expect.yaml", "workflows/EQ01/c.expect.yaml" }, AgentKit.CheckedExpectFiles(settingsPath));
             using var json = JsonDocument.Parse(AgentKit.Config(settings, settingsPath, ConsoleExe),
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
             var checks = json.RootElement.GetProperty("build").GetProperty("checks").EnumerateArray().ToList();
             Assert.Equal(new[] { "emulator", "expect" }, checks.Select(c => c.GetProperty("name").GetString()));
-            Assert.Equal(60 + (60 + 15) + (120 + 15) + (600 + 15), checks[1].GetProperty("timeoutSeconds").GetInt32());
+            Assert.Equal(60 + (60 + 15) + (120 + 15) + (600 + 15) + (1 + 15), checks[1].GetProperty("timeoutSeconds").GetInt32());
 
             // 기대 파일이 하나뿐이고 짧으면 가장 짧은 제한 시간.
             File.Delete(Path.Combine(folder.Path, "z.expect.yaml"));
@@ -306,7 +314,7 @@ namespace NexaEmulator.Tests
             options.ConsolePath = ConsoleExe;
             var output = new StringWriter();
             Assert.Equal(HeadlessExitCode.Ok, await HeadlessRunner.RunAsync(options, output, CancellationToken.None));
-            Assert.Contains("기대 시험도 자동 검사로 돈다(폴더의 *.expect.yaml 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): 지금 2개(a.expect.yaml, b.expect.yaml)", output.ToString());
+            Assert.Contains("기대 시험도 자동 검사로 돈다(이 폴더와 하위 폴더의 *.expect.yaml 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): 지금 3개(a.expect.yaml, b.expect.yaml, workflows/EQ01/c.expect.yaml)", output.ToString());
         }
 
         /// <summary>키트가 시나리오 샘플에 적는 기대 시험 검사는 그대로 돌려 통과한다(빈 포트라 화면이 같은 설정을 띄워 둬도 된다).</summary>
@@ -319,7 +327,7 @@ namespace NexaEmulator.Tests
             var command = json.RootElement.GetProperty("build").GetProperty("checks")[1].GetProperty("command").GetString()!;
             var args = command.Substring(command.IndexOf("\" ", StringComparison.Ordinal) + 2).Split(' ')
                 .Select(a => a.EndsWith(".yaml", StringComparison.Ordinal) ? TestSupport.Sample("scenario", a) : a).ToArray();
-            Assert.Equal(new[] { path, "--expect", TestSupport.Sample("scenario", "*.expect.yaml"), "--free-ports" }, args);
+            Assert.Equal(new[] { path, "--expect", TestSupport.Sample("scenario", "**/*.expect.yaml"), "--free-ports" }, args);
 
             var output = new StringWriter();
             var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(args), output, CancellationToken.None);

@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
+using NexaEmulator.Workflows;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -127,6 +130,49 @@ namespace NexaEmulator.Tests
                 // 설정 편집 화면의 검사는 워크플로우 오류로 저장을 막지 않는다.
                 Assert.DoesNotContain(SettingsChecker.Check(EmulatorSettings.Load(yaml)), f => f.Level == CheckLevel.Error);
                 Assert.Contains("--check와 같이", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { yaml, "--strict" })).Message);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
+        /// 읽고 돌 수는 있지만 뜻대로 돌지 않는 모양은 경고다: 트리거를 적지 않은 파일(손으로만 돈다), 다른 노드와 이어지지 않은 노드.
+        /// 8K 모델이 쓴 파일이 둘 다 그랬는데 검사는 "문제 없음"이었다. 다른 워크플로우가 부르는 것은 트리거가 없어도 된다.
+        /// </summary>
+        [Fact]
+        public async Task Check_warns_on_a_missing_trigger_and_unconnected_nodes()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var workflows = Path.Combine(folder, "workflows");
+                Directory.CreateDirectory(workflows);
+                var yaml = Path.Combine(folder, "a.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: P\n    listenAddress: 127.0.0.1\n    port: 5999\n    mapFile: '" + TestSupport.Sample("EQ01_PLC_MAP.xml") + "'\n    workflowFolder: workflows\n");
+                File.WriteAllText(Path.Combine(workflows, "reply.workflow"),
+                    "{ \"id\": \"reply\", \"nodes\": [ { \"id\": \"wait\", \"type\": \"plc.wait\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" } },\n" +
+                    "  { \"id\": \"ok\", \"type\": \"plc.write\", \"properties\": { \"tag\": \"LOT_START_REPLY\", \"item\": \"REPLY\", \"value\": \"1\" } },\n" +
+                    "  { \"id\": \"hold\", \"type\": \"delay\", \"properties\": { \"ms\": 100 } } ],\n  \"edges\": [ \"wait.matched -> ok\" ] }");
+                File.WriteAllText(Path.Combine(workflows, "called.workflow"), "{ \"id\": \"called\", \"nodes\": [ { \"id\": \"x\", \"type\": \"delay\", \"properties\": { \"ms\": 1 } } ] }");
+                File.WriteAllText(Path.Combine(workflows, "caller.workflow"),
+                    "{ \"id\": \"caller\", \"trigger\": { \"on\": \"manual\" }, \"nodes\": [ { \"id\": \"call\", \"type\": \"flow.call\", \"properties\": { \"workflow\": \"called\" } } ] }");
+
+                var output = new SafeWriter();
+                var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--check", "--strict" }), output, CancellationToken.None);
+                var text = output.ToString();
+                Assert.True(code == HeadlessExitCode.Settings, text);
+                Assert.Contains("[P] 경고: reply.workflow: 트리거가 없어 손으로 돌릴 때만 돈다. 클라이언트가 쓸 때 돌게 하려면 trigger를 { \"on\": \"write\", \"tag\": \"블록\"", text);
+                Assert.Contains("[P] 경고: reply.workflow: 노드 'hold'가 다른 노드와 이어지지 않았다(차례 없이 따로 돈다). 차례는 edges에 [\"a -> b -> c\"]처럼 적는다", text);
+                Assert.DoesNotContain("called.workflow", text);
+                Assert.DoesNotContain("caller.workflow", text);
+                Assert.Contains("오류 0개, 경고 2개.", text);
+
+                // 노드가 모두 떨어져 있으면 그렇게 말한다.
+                var alone = WorkflowChecker.ShapeWarnings(WorkflowModel.Parse(Encoding.UTF8.GetBytes(
+                    "{ \"trigger\": { \"on\": \"startup\" }, \"nodes\": [ { \"id\": \"a\", \"type\": \"delay\" }, { \"id\": \"b\", \"type\": \"delay\" } ] }"), "x.workflow"), new HashSet<string>());
+                Assert.Equal("노드 'a', 'b'가 하나도 이어지지 않았다(차례 없이 따로 돈다). 차례는 edges에 [\"a -> b -> c\"]처럼 적는다(포트를 고르면 \"wait.timeout -> alarm\").", Assert.Single(alone));
             }
             finally
             {
