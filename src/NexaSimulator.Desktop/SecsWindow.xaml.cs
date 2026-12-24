@@ -40,6 +40,9 @@ namespace NexaSimulator.Desktop
             _layout = layout ?? throw new ArgumentNullException(nameof(layout));
             _logWriter = new SecsLogWriter(logFolder, keepDays ?? LogSettings.DefaultKeepDays);
             InitializeComponent();
+            VersionText.Text = BuildInfo.Display;
+            System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
+            VersionText.ToolTip = SimulatorProduct.Line;
             SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
             _logWriter.Failed += text => Dispatcher.BeginInvoke(new Action(() => Notify(NoticeLevel.Warning, text)));
 

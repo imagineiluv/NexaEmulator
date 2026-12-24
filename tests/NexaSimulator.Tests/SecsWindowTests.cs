@@ -776,6 +776,49 @@ namespace NexaSimulator.Tests
             }
         });
 
+        /// <summary>작은 창에서도 메시지 목록이 보이고 아래 칸이 잘리지 않는다. 연결 설정은 스스로 접히고, 사람이 펴면 그대로 둔다.</summary>
+        [Fact]
+        public void The_message_list_and_the_live_list_stay_visible_in_the_smallest_window() => _wpf.Run(() =>
+        {
+            var layout = new LayoutStore();
+            var window = Open(layout);
+            FrameworkElement Part(string name) => (FrameworkElement)window.FindName(name);
+            try
+            {
+                Assert.True(window.OpenSmd(SampleSmd()));
+                window.Width = 1500;
+                window.Height = 900;
+                window.UpdateLayout();
+                Assert.Equal(Visibility.Visible, Part("ConnectionFields").Visibility);
+
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                window.UpdateLayout();
+                Assert.Equal(Visibility.Collapsed, Part("ConnectionFields").Visibility);
+                // 머리글(34)과 세 줄(30씩)은 온전히 보인다.
+                Assert.True(Part("MessageGrid").ActualHeight >= 124, "메시지 목록 높이 " + Part("MessageGrid").ActualHeight);
+
+                // 아래 칸의 바닥이 탭의 바닥을 넘지 않는다.
+                var tabs = Part("Tabs");
+                var live = Part("LiveGrid");
+                var bottom = live.TranslatePoint(new Point(0, live.ActualHeight), tabs).Y;
+                Assert.True(bottom <= tabs.ActualHeight, "아래 칸 바닥 " + bottom + ", 탭 높이 " + tabs.ActualHeight);
+
+                // 사람이 펴면 창이 작아도 펴 두고, 다음 창도 그대로다.
+                var fold = (CheckBox)window.FindName("LinkFoldBox");
+                fold.IsChecked = true;
+                fold.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.UpdateLayout();
+                Assert.Equal(Visibility.Visible, Part("ConnectionFields").Visibility);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            Assert.Equal("1", layout["secs.link"]);
+        });
+
         /// <summary>덜 쓰는 설정은 접혀 있고, 켜 둔 통신 이상은 접혀 있어도 칩으로 보인다. 펴 둔 것과 켜 둔 것은 다음 창에서도 같다.</summary>
         [Fact]
         public void Rarely_used_settings_fold_away_and_faults_left_on_stay_in_sight() => _wpf.Run(() =>

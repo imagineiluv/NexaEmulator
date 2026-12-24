@@ -97,7 +97,7 @@ namespace NexaSimulator.Desktop
         private void ShowSmdName()
         {
             SmdNameText.Text = (_smdPath is null ? "새 SMD" : Path.GetFileName(_smdPath)) + (_smdDirty ? " *" : string.Empty);
-            SmdNameText.ToolTip = _smdPath;
+            SmdChip.ToolTip = _smdPath;
         }
 
         /// <summary>SMD를 고쳤다고 적는다.</summary>

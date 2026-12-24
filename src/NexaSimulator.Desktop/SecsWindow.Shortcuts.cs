@@ -39,6 +39,13 @@ namespace NexaSimulator.Desktop
                         CommitFocusedEdit();
                         SaveSmd(_smdPath);
                         return true;
+                    case Key.O:
+                        OnOpenSmd(this, click);
+                        return true;
+                    case Key.N:
+                        CommitFocusedEdit();
+                        OnNewSmd(this, click);
+                        return true;
                     // 글 보기 안에서는 Ctrl+Enter가 "글을 본문에 적용"이다.
                     case Key.Enter when !ReferenceEquals(focus, BodyTextBox):
                         SendByKey();
@@ -58,6 +65,14 @@ namespace NexaSimulator.Desktop
                 }
 
                 return false;
+            }
+
+            if (modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                if (key != Key.S) return false;
+                CommitFocusedEdit();
+                SaveSmd(null);
+                return true;
             }
 
             if (modifiers == ModifierKeys.Alt)
