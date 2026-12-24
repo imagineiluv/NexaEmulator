@@ -72,11 +72,7 @@ namespace NexaEmulator.Desktop
         public Func<string, MessageBoxResult>? AskOverride { get; set; }
 
         /// <summary>사용자 형식 폴더(%LOCALAPPDATA%\NexaEmulator\secs\log-formats)와 프로그램 옆 예제 폴더.</summary>
-        public static string[] DefaultFormatFolders() => new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexaEmulator", "secs", "log-formats"),
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "samples", "secs", "log-formats"),
-        };
+        public static string[] DefaultFormatFolders() => SecsCommands.DefaultFormatFolders();
 
         /// <summary>알린다(메시지 상자 대신). 상태 줄에 보이고, 성공·경고·오류는 창 위 알림 막대에도 띄운다.</summary>
         private void Notify(NoticeLevel level, string title, string? detail = null)

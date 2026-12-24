@@ -96,6 +96,7 @@ namespace NexaEmulator.Runtime
             "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>] [--free-ports]\n" +
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
+            "        NexaEmulator.Console.exe --smd-from-log <SECS 로그> [--out <파일.smd>] [--log-format 이름] [--log-writer host] [--names <기존.smd>] [--formats 폴더]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --init-agent [--update]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --install-service [--service-name 이름] [--remote 포트] [--verbose]\n" +
@@ -134,6 +135,15 @@ namespace NexaEmulator.Runtime
             "  --requests N  모든 연결을 합친 요청 수. --requests·--seconds가 없으면 1000.\n" +
             "  --interval ms 연결마다 요청 사이에 쉬는 시간. 기본 0(응답을 받으면 바로 다음).\n" +
             "  --ascii       ASCII 3E 프레임으로 보낸다(기본 바이너리).  --timeout S  응답 하나를 기다리는 초. 기본 5.\n" +
+            "\n" +
+            "  SECS 도구(설정 파일 없이):\n" +
+            "  --smd-from-log F  SECS 로그 F의 메시지에서 SMD 정의를 만들어 파일로 쓴다(SECS 창의 로그 뷰어 \"SMD 만들기\"와 같다).\n" +
+            "                    같은 구조는 정의 하나로 합치고, 요청과 응답이 로그에 다 있으면 그 SMD로 자동 응답이 된다.\n" +
+            "  --out F           만들 SMD 파일. 없으면 로그 옆에 같은 이름의 .smd. 있는 파일은 덮어쓰지 않는다(종료 코드 2).\n" +
+            "  --log-format N    로그 형식을 이름으로 고른다. 없으면 가장 잘 읽히는 형식을 고른다.\n" +
+            "  --log-writer W    로그를 남긴 쪽: equipment(기본) 또는 host. 보냄·받음을 H->E, H<-E로 바꿀 때 쓴다.\n" +
+            "  --names F         메시지와 항목 이름을 가져올 SMD(구조가 같은 정의의 이름을 쓴다).\n" +
+            "  --formats D       로그 형식 파일(*.json)이 있는 폴더. 사용자 폴더와 프로그램 옆 예제 폴더보다 먼저 본다.\n" +
             "\n" +
             "  Windows 서비스(관리자 권한):\n" +
             "  --install-service    이 설정 파일로 도는 서비스를 만든다(LocalService 계정, 자동 시작, 지연, 실패하면 다시 띄움). 콘솔 줄은 기록 폴더의 service-날짜.log.\n" +
@@ -260,6 +270,24 @@ namespace NexaEmulator.Runtime
 
         /// <summary>설정 파일 없이 클라이언트로 붙는 일(재생·부하 시험)인지.</summary>
         public bool IsClientMode => ReplayPath != null || IsBench;
+
+        /// <summary><c>--smd-from-log</c>: SMD를 만들 SECS 로그 파일.</summary>
+        public string? SmdFromLogPath { get; set; }
+
+        /// <summary><c>--out</c>: 만들 SMD 파일. 없으면 로그 옆에 같은 이름의 .smd.</summary>
+        public string? SmdOutPath { get; set; }
+
+        /// <summary><c>--log-format</c>: 로그 형식 이름. 없으면 가장 잘 읽히는 형식.</summary>
+        public string? LogFormatName { get; set; }
+
+        /// <summary><c>--log-writer host</c>: 로그를 남긴 쪽이 호스트다(기본은 장비).</summary>
+        public bool LogWriterIsHost { get; set; }
+
+        /// <summary><c>--names</c>: 이름을 가져올 SMD.</summary>
+        public string? SmdNamesPath { get; set; }
+
+        /// <summary><c>--formats</c>: 로그 형식 파일 폴더.</summary>
+        public string? LogFormatFolder { get; set; }
 
         /// <summary>명령줄 인자를 읽는다. 틀리면 이유를 담은 <see cref="ArgumentException"/>.</summary>
         public static HeadlessOptions Parse(IReadOnlyList<string> args)
@@ -412,6 +440,29 @@ namespace NexaEmulator.Runtime
                     case "--free-ports":
                         options.FreePorts = true;
                         break;
+                    case "--smd-from-log":
+                        options.SmdFromLogPath = Value(ref i, arg, "equipment.log");
+                        break;
+                    case "--out":
+                        options.SmdOutPath = Value(ref i, arg, "equipment.smd");
+                        break;
+                    case "--log-format":
+                        options.LogFormatName = Value(ref i, arg, "\"예제 업체\"");
+                        break;
+                    case "--log-writer":
+                    {
+                        var writer = Value(ref i, arg, "host").ToLowerInvariant();
+                        if (writer != "host" && writer != "equipment") throw new ArgumentException("--log-writer는 equipment 또는 host다('" + args[i] + "').");
+                        options.LogWriterIsHost = writer == "host";
+                        break;
+                    }
+
+                    case "--names":
+                        options.SmdNamesPath = Value(ref i, arg, "equipment.smd");
+                        break;
+                    case "--formats":
+                        options.LogFormatFolder = Value(ref i, arg, "log-formats");
+                        break;
                     case "--report":
                         if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
                         options.ReportPath = args[++i];
@@ -422,6 +473,17 @@ namespace NexaEmulator.Runtime
                         options.SettingsPath = arg;
                         break;
                 }
+            }
+
+            var smdOptions = new[] { "--smd-from-log", "--out", "--log-format", "--log-writer", "--names", "--formats" };
+            foreach (var option in smdOptions)
+                if (given.Contains(option) && options.SmdFromLogPath is null) throw new ArgumentException(option + "는 --smd-from-log와 같이 쓴다.");
+            if (options.SmdFromLogPath != null)
+            {
+                if (options.SettingsPath.Length > 0) throw new ArgumentException("--smd-from-log는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 뺀다).");
+                var other = given.FirstOrDefault(o => !smdOptions.Contains(o));
+                if (other != null) throw new ArgumentException(other + "는 --smd-from-log와 같이 쓰지 않는다.");
+                return options;
             }
 
             if (given.Contains("--update") && !options.InitAgent) throw new ArgumentException("--update는 --init-agent와 같이 쓴다(이미 쓴 키트를 새 내용으로 바꾼다).");
@@ -493,6 +555,7 @@ namespace NexaEmulator.Runtime
         {
             if (options is null) throw new ArgumentNullException(nameof(options));
             if (output is null) throw new ArgumentNullException(nameof(output));
+            if (options.SmdFromLogPath != null) return NexaEmulator.Secs.SecsCommands.SmdFromLog(options, TextWriter.Synchronized(output));
             if (options.ReplayPath != null) return await CommLogReplayer.RunConsoleAsync(options, TextWriter.Synchronized(output), stop).ConfigureAwait(false);
             if (options.IsBench) return await McBench.RunConsoleAsync(options, TextWriter.Synchronized(output), stop).ConfigureAwait(false);
             var console = new Lines(output);

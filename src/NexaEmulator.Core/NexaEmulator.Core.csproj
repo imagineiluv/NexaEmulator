@@ -102,6 +102,7 @@
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Runtime\RemoteControlServer.cs" />
     <Compile Include="Runtime\ServiceAccess.cs" />
+    <Compile Include="Secs\SecsCommands.cs" />
     <Compile Include="Secs\SecsLog.cs" />
     <Compile Include="Secs\SecsLogWriter.cs" />
     <Compile Include="Secs\SecsPairs.cs" />

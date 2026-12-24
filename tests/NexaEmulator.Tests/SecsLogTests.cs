@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using NexaEmulator.Desktop.ViewModels;
+using NexaEmulator.Runtime;
 using NexaEmulator.Secs;
 using NexaGEM.Abstractions;
 using NexaGEM.SecsCore.Diagnostics;
@@ -335,6 +339,62 @@ namespace NexaEmulator.Tests
                 File.Delete(path);
             }
         }
+
+        /// <summary>창 없이 로그로 SMD를 만든다(--smd-from-log). 만든 SMD로 그 로그를 비교하면 모두 맞고, 있는 파일은 덮어쓰지 않는다.</summary>
+        [Fact]
+        public void The_console_makes_an_smd_from_a_log() => WithFolder(folder =>
+        {
+            var log = Path.Combine(folder, "vendor.log");
+            File.Copy(TestSupport.Sample("secs", "example-vendor.log"), log);
+            var formats = TestSupport.Sample("secs", "log-formats");
+            (int Code, string Text) Run(params string[] args)
+            {
+                var output = new StringWriter();
+                var code = HeadlessRunner.RunAsync(HeadlessOptions.Parse(args), output, CancellationToken.None).GetAwaiter().GetResult();
+                return (code, output.ToString());
+            }
+
+            var made = Run("--smd-from-log", log, "--formats", formats);
+            var smdPath = Path.Combine(folder, "vendor.smd");
+            Assert.Equal(HeadlessExitCode.Ok, made.Code);
+            Assert.Contains("형식 예제 업체, 메시지 4개", made.Text);
+            Assert.Contains("정의 4개를 만들었다: " + smdPath, made.Text);
+            var smd = SmdFile.Load(smdPath);
+            Assert.Equal(new[] { "S2F41 H->E", "S2F42 H<-E", "S6F11 H<-E", "S6F12 H->E" }, smd.Messages.Select(m => m.SxFy + " " + m.Direction));
+            var entries = SecsLog.Open(log, LogFormat.LoadFolder(formats, new List<string>())).Entries;
+            Assert.All(entries, entry => Assert.Equal(SecsCheck.Same, new SecsLogRow(entry, smd, EquipmentRole.Equipment).Check));
+
+            // 있는 파일은 덮어쓰지 않는다.
+            var again = Run("--smd-from-log", log, "--formats", formats);
+            Assert.Equal(HeadlessExitCode.Settings, again.Code);
+            Assert.Contains("이미 있다", again.Text);
+
+            // 다른 이름으로, 형식을 이름으로 고르고, 호스트가 남긴 로그로 읽으면 방향이 뒤집힌다.
+            var other = Path.Combine(folder, "out", "host.smd");
+            var host = Run("--smd-from-log", log, "--formats", formats, "--out", other, "--log-format", "예제 업체", "--log-writer", "host", "--names", smdPath);
+            Assert.Equal(HeadlessExitCode.Ok, host.Code);
+            Assert.Equal(new[] { "S2F41 H<-E", "S2F42 H->E", "S6F11 H->E", "S6F12 H<-E" }, SmdFile.Load(other).Messages.Select(m => m.SxFy + " " + m.Direction));
+
+            // 없는 형식 이름은 있는 형식을 알려 준다. 메시지가 없는 파일로는 만들지 않는다.
+            var unknown = Run("--smd-from-log", log, "--formats", formats, "--out", Path.Combine(folder, "x.smd"), "--log-format", "없는 형식");
+            Assert.Equal(HeadlessExitCode.Settings, unknown.Code);
+            Assert.Contains("있는 형식: ", unknown.Text);
+            Assert.Contains("예제 업체", unknown.Text);
+            var empty = Path.Combine(folder, "empty.log");
+            File.WriteAllText(empty, "아무 메시지도 없는 글\n");
+            var none = Run("--smd-from-log", empty, "--formats", formats);
+            Assert.Equal(HeadlessExitCode.Settings, none.Code);
+            Assert.Contains("메시지를 찾지 못했다", none.Text);
+            Assert.False(File.Exists(Path.Combine(folder, "empty.smd")));
+            Assert.Equal(HeadlessExitCode.Settings, Run("--smd-from-log", Path.Combine(folder, "missing.log")).Code);
+
+            // 인자: 딸린 옵션은 --smd-from-log와 같이 쓰고, 설정 파일이나 다른 일과는 같이 쓰지 않는다.
+            Assert.Contains("--out는 --smd-from-log와 같이 쓴다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--out", "b.smd" })).Message);
+            Assert.Contains("설정 파일 없이", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "a.yaml", "--smd-from-log", log })).Message);
+            Assert.Contains("--check는 --smd-from-log와 같이 쓰지 않는다", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "--smd-from-log", log, "--check" })).Message);
+            Assert.Contains("equipment 또는 host", Assert.Throws<ArgumentException>(() => HeadlessOptions.Parse(new[] { "--smd-from-log", log, "--log-writer", "both" })).Message);
+            Assert.Contains("--smd-from-log", HeadlessOptions.Usage);
+        });
 
         private static void WithFolder(Action<string> test)
         {
