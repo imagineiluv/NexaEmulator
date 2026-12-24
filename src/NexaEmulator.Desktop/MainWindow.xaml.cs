@@ -514,29 +514,6 @@ namespace NexaEmulator.Desktop
             await RestartAsync(_settingsPath);
         }
 
-        private void OnWindowKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control && _editing != null)
-            {
-                SaveEditing();
-                e.Handled = true;
-                return;
-            }
-
-            // 글 칸 안에서는 글 칸의 되돌리기·복사를 쓴다. 워크플로우 탭에서 편집 중일 때만 노드에 쓴다.
-            if (_editing is null || Tabs.SelectedIndex != WorkflowTab || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
-            if (Keyboard.FocusedElement is ComboBox combo && combo.IsEditable) return;
-            var key = e.Key == Key.System ? e.SystemKey : e.Key;
-            var modifiers = Keyboard.Modifiers;
-            if (modifiers == ModifierKeys.Control && key == Key.Z) UndoRedo(redo: false);
-            else if ((modifiers == ModifierKeys.Control && key == Key.Y) || (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Z)) UndoRedo(redo: true);
-            else if (modifiers == ModifierKeys.Control && key == Key.C && _shownNode != null) CopyNode();
-            else if (modifiers == ModifierKeys.Control && key == Key.V && s_copiedNode != null) PasteNode();
-            else if (modifiers == ModifierKeys.Control && key == Key.D && _shownNode != null) DuplicateNode();
-            else return;
-            e.Handled = true;
-        }
-
         // ───────────────────────── 테마 ─────────────────────────
 
         private void OnThemeChecked(object sender, RoutedEventArgs e)

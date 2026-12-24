@@ -141,9 +141,7 @@ namespace NexaEmulator.Desktop
         {
             var device = _device?.Device;
             if (device is null) return;
-            var count = device.ConnectedClientCount;
-            device.DisconnectClients();
-            SetStatus(device.Name + " 클라이언트 연결 " + count + "개를 끊었다(새 접속은 받는다).");
+            DropClients(device);
         }
 
         private void OnSuspendResume(object sender, RoutedEventArgs e)

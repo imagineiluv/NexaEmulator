@@ -285,6 +285,23 @@
       <Setter Property="Background" Value="{DynamicResource Nx.Border}" />
     </Style>
 
+    <!-- 장치 카드의 오른쪽 단추 메뉴. -->
+    <ContextMenu x:Key="DeviceMenu" x:Shared="False" Style="{StaticResource Nx.ContextMenu}">
+      <MenuItem Header="주소 복사" Click="OnCopyDeviceAddress" IsEnabled="{Binding CanSuspend}">
+        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="클라이언트 연결 한 번 끊기" Click="OnDropDeviceClients" IsEnabled="{Binding CanSuspend}" ToolTip="지금 연결만 끊기. 새 접속은 허용">
+        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE711;" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="{Binding SuspendText}" Click="OnSuspendResume" IsEnabled="{Binding CanSuspend}" ToolTip="{Binding SuspendTip}">
+        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="{Binding SuspendGlyph}" /></MenuItem.Icon>
+      </MenuItem>
+    </ContextMenu>
+
+    <Style x:Key="DeviceCardItem" TargetType="ListBoxItem" BasedOn="{StaticResource Nx.CardItem}">
+      <Setter Property="ContextMenu" Value="{StaticResource DeviceMenu}" />
+    </Style>
+
     <!-- 워크플로우 카드의 오른쪽 단추 메뉴. 카드마다 따로 만든다(x:Shared). -->
     <ContextMenu x:Key="WorkflowMenu" x:Shared="False" Style="{StaticResource Nx.ContextMenu}">
       <MenuItem Header="열기" Click="OnOpenWorkflowMenu">
@@ -356,7 +373,7 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="OpenSettingsButton" AutomationProperties.Name="설정 열기" Click="OnOpenSettings" ToolTip="에뮬레이터 설정(emulator.yaml)을 골라 장치를 다시 띄운다">
+          <Button x:Name="OpenSettingsButton" AutomationProperties.Name="설정 열기" Click="OnOpenSettings" ToolTip="에뮬레이터 설정(emulator.yaml)을 골라 장치를 다시 띄운다 (Ctrl+O)">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8A5;" />
               <TextBlock Text="설정 열기" />
@@ -495,8 +512,8 @@
       <Border Style="{StaticResource Nx.SideColumn}">
         <DockPanel Margin="16,18,16,12">
           <TextBlock DockPanel.Dock="Top" Text="장치" Style="{StaticResource Nx.H2}" Margin="0,0,0,10" />
-          <ListBox DockPanel.Dock="Top" x:Name="DeviceList" Style="{StaticResource Nx.CardList}" MaxHeight="300"
-                   SelectionChanged="OnDeviceSelected">
+          <ListBox DockPanel.Dock="Top" x:Name="DeviceList" Style="{StaticResource Nx.CardList}" ItemContainerStyle="{StaticResource DeviceCardItem}" MaxHeight="300"
+                   SelectionChanged="OnDeviceSelected" PreviewMouseRightButtonDown="OnDeviceListRightButtonDown">
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid>
@@ -530,7 +547,7 @@
             <DockPanel x:Name="WorkflowSidePanel">
               <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <Button Style="{StaticResource Nx.IconButton}" Content="&#xE710;" ToolTip="새 워크플로우" Click="OnNewWorkflow" />
+                  <Button Style="{StaticResource Nx.IconButton}" Content="&#xE710;" ToolTip="새 워크플로우 (Ctrl+N)" Click="OnNewWorkflow" />
                   <Button Style="{StaticResource Nx.IconButton}" Content="&#xE72C;" ToolTip="워크플로우 폴더를 다시 읽는다" Click="OnReloadWorkflows" />
                   <Button x:Name="WorkflowToolsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE712;" ToolTip="여러 워크플로우 한꺼번에 고치기"
                           Click="OnWorkflowTools">
@@ -1061,7 +1078,22 @@
               </DockPanel>
             </Border>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected">
+              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected"
+                        ContextMenuOpening="OnLogMenuOpening">
+                <DataGrid.ContextMenu>
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                    <MenuItem Header="워크플로우 열기" Click="OnOpenRunWorkflow">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyRunRow">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="모두 지우기" Click="OnClearRuns">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                    </MenuItem>
+                  </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
@@ -1250,7 +1282,22 @@
                   <TextBlock x:Name="WatchSummary" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="12,0,12,0" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
                 <DataGrid x:Name="WatchGrid" AutomationProperties.Name="값 기록" AutoGenerateColumns="False" CanUserAddRows="False"
-                          CanUserDeleteRows="False" IsReadOnly="True" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}">
+                          CanUserDeleteRows="False" IsReadOnly="True" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
+                          ContextMenuOpening="OnLogMenuOpening">
+                  <DataGrid.ContextMenu>
+                    <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                      <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyWatchRow">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                      </MenuItem>
+                      <Separator />
+                      <MenuItem Header="CSV로 저장…" Click="OnExportWatch">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="모두 지우기" Click="OnClearWatch">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                      </MenuItem>
+                    </ContextMenu>
+                  </DataGrid.ContextMenu>
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" ElementStyle="{StaticResource MonoCell}" />
                     <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" ElementStyle="{StaticResource MutedCell}" />
@@ -1438,7 +1485,32 @@
             <TextBlock Grid.Row="2" x:Name="CommEmptyText" Panel.ZIndex="1" Style="{StaticResource Nx.Muted}" Margin="24,50,24,8" HorizontalAlignment="Center"
                        VerticalAlignment="Top" TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" IsHitTestVisible="False" />
             <Border Grid.Row="2" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="CommGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected">
+              <DataGrid x:Name="CommGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected"
+                        ContextMenuOpening="OnLogMenuOpening">
+                <DataGrid.ContextMenu>
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                    <MenuItem x:Name="FindCommAddressItem" Header="이 주소로 찾기" Click="OnFindCommAddress">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="ShowCommTagItem" Header="태그 탭에서 보기" Click="OnShowCommTag">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8EC;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyCommRow">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="CopyCommDataItem" Header="데이터 복사" Click="OnCopyCommData">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="CSV로 저장…" Click="OnExportComm">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="모두 지우기" Click="OnClearComm">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                    </MenuItem>
+                  </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
