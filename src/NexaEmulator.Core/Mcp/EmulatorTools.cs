@@ -158,8 +158,8 @@ namespace NexaEmulator.Mcp
                 new McpTool("emu_tags", "MAP에서 태그 찾기",
                     "MAP에서 블록(태그)과 항목을 찾는다. 사양서의 신호가 MAP에서 어느 이름인지 찾을 때 쓴다. 띄어 쓴 낱말이 모두 맞는 것을 가까운 순서로 주소·형식과 함께 보인다. " +
                     "낱말은 이름의 일부, 밑줄 낱말의 머리글자, 주소(D2000)에 맞추고, 하나도 없으면 줄임말(status→STATE, req→REQUEST)과 MAP 주석의 설명(한글도)으로 다시 찾는다. 블록 이름을 주면 그 항목이 모두 나온다.",
-                    Schema(device, P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
-                        P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50.")), true, TagsAsync),
+                    Schema(P("device", "string", "장치 이름. 비우면 모든 장치에서 찾는다."), P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
+                        P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50, 장치 여럿에서 찾으면 장치마다 10.")), true, TagsAsync),
                 new McpTool("emu_nodes", "쓰는 법과 노드 목록",
                     "쓰는 법을 보인다. 워크플로우(.workflow)를 쓰기 전에는 part: workflow(축약형 JSON과 노드 목록), 기대 파일(.expect.yaml)을 쓰기 전에는 part: expect로 부른다. 노드 하나의 속성 뜻과 기본값은 type.",
                     Schema(P("type", "string", "노드 하나만 자세히 볼 때 그 typeId(예: plc.wait)."),
@@ -290,13 +290,41 @@ namespace NexaEmulator.Mcp
         private Task<McpToolResult> TagsAsync(JsonObject args, CancellationToken cancel)
         {
             var settings = LoadSettings();
-            var device = PickDevice(settings, Str(args, "device"));
-            var catalog = new EditorCatalog().Get(settings, device)
-                          ?? throw new InvalidDataException("장치 " + device.Name + "의 MAP(" + settings.Resolve(device.MapFile) + ")을 읽지 못했다. emu_check가 까닭을 보인다.");
             var query = Str(args, "query");
-            var max = Number(args, "max", 50, 1, TagSearch.MaxCount);
-            var found = TagSearch.Find(catalog, query, max + 1);
+            // 신호가 어느 장치의 것인지 모르고 찾는 일이 많다. 장치를 적으라고 하면 작은 모델은 다시 부르지 않고 사용자에게 되묻는다.
+            var everywhere = string.IsNullOrWhiteSpace(Str(args, "device")) && settings.Devices.Count > 1 && !string.IsNullOrWhiteSpace(query);
+            var max = Number(args, "max", everywhere ? 10 : 50, 1, TagSearch.MaxCount);
+            if (!everywhere)
+            {
+                var device = PickDevice(settings, Str(args, "device"));
+                return Done(AppendTags(new StringBuilder(), device, Catalog(settings, device), query, max));
+            }
+
             var text = new StringBuilder();
+            var without = new List<string>();
+            var unread = new List<string>();
+            foreach (var device in settings.Devices)
+            {
+                if (new EditorCatalog().Get(settings, device) is not { } catalog) unread.Add(device.Name);
+                else if (TagSearch.Find(catalog, query, 1).Count == 0) without.Add(device.Name);
+                else AppendTags(text, device, catalog, query, max);
+            }
+
+            if (text.Length == 0)
+                text.AppendLine("어느 장치(" + string.Join(", ", without) + ")의 MAP에도 '" + query!.Trim() + "'에 맞는 것이 없다. 낱말을 줄이거나(앞 글자만, 하나만) 주소(D2000)로 찾는다.");
+            else if (without.Count > 0)
+                text.AppendLine("맞는 것이 없는 장치: " + string.Join(", ", without) + ".");
+            if (unread.Count > 0) text.AppendLine("MAP을 읽지 못한 장치: " + string.Join(", ", unread) + "(emu_check가 까닭을 보인다).");
+            return Done(text);
+        }
+
+        private static TagCatalog Catalog(EmulatorSettings settings, DeviceSettings device) =>
+            new EditorCatalog().Get(settings, device)
+            ?? throw new InvalidDataException("장치 " + device.Name + "의 MAP(" + settings.Resolve(device.MapFile) + ")을 읽지 못했다. emu_check가 까닭을 보인다.");
+
+        private static StringBuilder AppendTags(StringBuilder text, DeviceSettings device, TagCatalog catalog, string? query, int max)
+        {
+            var found = TagSearch.Find(catalog, query, max + 1);
             text.AppendLine(string.IsNullOrWhiteSpace(query)
                 ? device.Name + " MAP 블록 " + catalog.Blocks.Count + "개(이름, 주소, 항목 수):"
                 : device.Name + " MAP에서 '" + query!.Trim() + "': " + (found.Count > max ? max + "개 넘게" : found.Count + "개") + "(이름, 주소, 형식):");
@@ -306,7 +334,7 @@ namespace NexaEmulator.Mcp
                                 (match.ByNote ? "  설명: " + match.Block.Note : string.Empty));
             if (found.Count == 0) text.AppendLine("맞는 것이 없다. 낱말을 줄이거나(앞 글자만, 하나만) 주소(D2000)로 찾는다.");
             if (found.Count > max) text.AppendLine("더 있다. 낱말을 더 적거나 max를 늘린다.");
-            return Done(text);
+            return text;
         }
 
         private Task<McpToolResult> NodesAsync(JsonObject args, CancellationToken cancel)

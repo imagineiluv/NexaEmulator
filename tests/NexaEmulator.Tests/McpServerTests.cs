@@ -102,6 +102,39 @@ namespace NexaEmulator.Tests
             Assert.DoesNotContain("설명:", english);
         }
 
+        /// <summary>
+        /// 어느 장치의 신호인지 모르고 찾을 수 있다. "device를 적는다"는 오류를 받은 8B 모델은 다시 부르지 않고 사용자에게 장치를 물었다.
+        /// </summary>
+        [Fact]
+        public async Task Tags_are_looked_for_in_every_device_when_none_is_named()
+        {
+            await using var mcp = new Harness(TestSupport.Sample("scenario", "emulator.yaml"));
+
+            var (one, isError) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "port status req" });
+            Assert.False(isError);
+            Assert.Contains("UNLOADER MAP에서 'port status req': 2개(이름, 주소, 형식):\nREQUEST_PORT_STATE", one);
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개", one);
+            Assert.Contains("맞는 것이 없는 장치: LOADER, MAIN.", one);
+            Assert.DoesNotContain("LOADER MAP에서", one.Replace("UNLOADER MAP", string.Empty));
+
+            // 세 장치에 다 있으면 장치마다 보인다. 기본은 장치마다 10개까지다.
+            var (all, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "operator call event" });
+            foreach (var device in new[] { "\nMAIN", "\nUNLOADER" }) Assert.Contains(device + " MAP에서 'operator call event': 2개", all);
+            Assert.StartsWith("LOADER MAP에서 'operator call event': 2개", all);
+            Assert.DoesNotContain("맞는 것이 없는 장치", all);
+            var (many, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "BLOCK" });
+            Assert.Contains("MAIN MAP에서 'BLOCK': 10개 넘게", many);
+
+            var (none, noneIsError) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "zzzz" });
+            Assert.False(noneIsError);
+            Assert.StartsWith("어느 장치(LOADER, MAIN, UNLOADER)의 MAP에도 'zzzz'에 맞는 것이 없다.", none);
+
+            // 찾을 낱말이 없으면 목록이 너무 길다. 전처럼 장치를 적게 한다.
+            var (list, listIsError) = await mcp.CallAsync("emu_tags");
+            Assert.True(listIsError);
+            Assert.Contains("장치가 여럿이다. device를 적는다: LOADER, MAIN, UNLOADER.", list);
+        }
+
         [Fact]
         public async Task Authoring_tools_read_the_settings_without_starting_devices()
         {

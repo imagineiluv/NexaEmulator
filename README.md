@@ -366,7 +366,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 | 도구 | 하는 일 |
 | --- | --- |
 | `emu_devices` | 장치, MAP·IOConfig, 워크플로우 폴더(새 파일을 둘 곳)와 워크플로우(id·이름·트리거·오류 수), 띄운 상태. 경로는 설정 파일 폴더 기준. 워크플로우가 24개를 넘으면 장치마다 id만 보이고, `device`를 주면 그 장치만 자세히 |
-| `emu_tags` | MAP에서 블록·항목 찾기(이름 일부, 밑줄로 나눈 낱말의 앞 글자, 주소. 하나도 없으면 흔한 줄임말 `status` → STATE·`req` → REQUEST와 MAP 주석의 설명으로 다시 찾는다). 사양서의 신호를 MAP 이름으로 바꿀 때 쓴다. 설명으로 찾은 줄에는 그 설명을 붙인다 |
+| `emu_tags` | MAP에서 블록·항목 찾기(이름 일부, 밑줄로 나눈 낱말의 앞 글자, 주소. 하나도 없으면 흔한 줄임말 `status` → STATE·`req` → REQUEST와 MAP 주석의 설명으로 다시 찾는다). `device`를 비우면 모든 장치에서 찾는다. 사양서의 신호를 MAP 이름으로 바꿀 때 쓴다. 설명으로 찾은 줄에는 그 설명을 붙인다 |
 | `emu_nodes` | 쓰는 법. `part: workflow`(기본)는 워크플로우(축약형)와 노드 목록(노드마다 한 줄: 포트·속성), `part: expect`는 기대 파일, `part: all`은 일하는 순서와 노드 속성 설명까지 모두. 노드 하나의 속성 뜻·기본값은 `type`. 쓰기 전에 먼저 부른다 |
 | `emu_check` | `--check`와 같다(`strict`) |
 | `emu_expect` | `--expect`와 같다. 새로 띄워 기대 파일을 돌리고 결과와 진행 기록을 돌려준다(모두 통과하면 결과 줄만). `*.expect.yaml`처럼 고르면 맞는 파일을 이름 순으로 모두. `verbose`면 받은 쓰기와 노드 진행까지. 같은 설정이 화면·서비스에서 돌면 빈 포트에 따로 띄운다(`freePorts`로 직접 고를 수도 있다) |
