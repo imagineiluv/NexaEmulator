@@ -167,6 +167,116 @@ namespace NexaEmulator.Tests
         });
 
         [Fact]
+        public void Smd_check_points_at_counts_that_do_not_match_and_typed_counts_are_checked() => _wpf.Run(() =>
+        {
+            const string Broken =
+                "<SECSMessage>" +
+                "<Hello><Header><MessageName>Hello</MessageName><Stream>1</Stream><Function>1</Function><Direction>H&lt;-&gt;E</Direction><Wait>False</Wait></Header><DataItem /></Hello>" +
+                "<Event><Header><MessageName>Event</MessageName><Stream>6</Stream><Function>11</Function><Direction>H&lt;-E</Direction><Wait>False</Wait></Header>" +
+                "<DataItem><L ItemName=\"\" Count=\"3\" Fixed=\"True\"><U4 ItemName=\"CEID\" Count=\"1\" Fixed=\"True\">7</U4><A ItemName=\"LOTID\" Count=\"10\" Fixed=\"False\">LOT001</A></L></DataItem></Event>" +
+                "</SECSMessage>";
+            var smd = Path.Combine(_folder, "broken.smd");
+            File.WriteAllText(smd, Broken);
+
+            var window = Open();
+            try
+            {
+                var status = (TextBlock)window.FindName("StatusText");
+                var bar = (NexaEmulator.Desktop.Controls.NoticeBar)window.FindName("NoticeBar");
+
+                // 보기 파일에는 고칠 곳이 없다.
+                Assert.True(window.OpenSmd(SampleSmd()));
+                Assert.DoesNotContain("고칠 곳", status.Text);
+                Assert.DoesNotContain(window.CheckSmd(), p => !p.IsNote);
+                Assert.Contains("메시지 " + window.Smd.Messages.Count + "개를 검사했다", status.Text);
+
+                // 리스트는 3개라고 적혀 있는데 항목이 2개인 파일: 열 때 알린다.
+                Assert.True(window.OpenSmd(smd));
+                Assert.Contains("고칠 곳이 1군데 있다", status.Text);
+                Assert.Equal(NexaEmulator.Presentation.NoticeLevel.Warning, bar.Current!.Level);
+                Assert.Contains("S6F11 Event", bar.Current.Detail);
+                Assert.Contains("개수는 3로 적혀 있는데 항목이 2개다", bar.Current.Detail);
+
+                // 'SMD 검사'는 찾기에 가려져 있어도 그 메시지를 골라 준다.
+                var messages = Grid(window, "MessageGrid");
+                Box(window, "MessageSearchBox").Text = "hello";
+                Assert.Equal("Hello", ((SmdMessage)messages.SelectedItem).Name);
+                Press(window, "CheckSmdButton");
+                Assert.Equal(string.Empty, Box(window, "MessageSearchBox").Text);
+                Assert.Equal("Event", ((SmdMessage)messages.SelectedItem).Name);
+                Assert.Contains("메시지 2개를 검사했다. 고칠 곳이 1군데 있다.", status.Text);
+
+                // 항목을 하나 더 넣으면 개수가 맞는다.
+                var body = window.Smd.Messages[1].Body!;
+                Grid(window, "ItemGrid").SelectedItem = body;
+                Press(window, "AddItemButton");
+                Assert.Equal(3, body.Children.Count);
+                Assert.Empty(window.CheckSmd());
+                Assert.Contains("고칠 곳이 없다", status.Text);
+
+                // 글로 적은 본문: 개수 표기가 내용과 다르면 적용은 하되 알린다.
+                ((RadioButton)window.FindName("TextViewButton")).IsChecked = true;
+                Box(window, "BodyTextBox").Text = "<L [3] CEID=<U4 [1] 7> LOTID=<A [9] \"LOT001\">>";
+                Press(window, "ApplyBodyTextButton");
+                Assert.Equal(Item.L(Item.U4(7), Item.A("LOT001")), window.Smd.Messages[1].Body!.ToItem());
+                Assert.Contains("적힌 개수와 내용이 다른 곳이 2군데 있다", status.Text);
+                Assert.Contains("L: 개수 표기는 3인데 항목이 2개다.", bar.Current!.Detail);
+                Assert.Contains("L/LOTID: 개수 표기는 9인데 글자가 6개다.", bar.Current.Detail);
+
+                // 개수가 맞는 글이면 전처럼 조용히 적용한다.
+                Box(window, "BodyTextBox").Text = "<L [2] CEID=<U4 [1] 8> LOTID=<A [6] \"LOT002\">>";
+                Press(window, "ApplyBodyTextButton");
+                Assert.Contains("글을 본문에 적용했다.", status.Text);
+                Assert.DoesNotContain("다른 곳", status.Text);
+                Assert.Empty(window.CheckSmd().Where(p => !p.IsNote));
+            }
+            finally
+            {
+                window.AskOverride = _ => MessageBoxResult.No;
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public void Viewer_marks_a_log_whose_written_count_does_not_match_its_body() => _wpf.Run(() =>
+        {
+            var log = Path.Combine(_folder, "counts.log");
+            File.WriteAllLines(log, new[]
+            {
+                "10:00:00.000 RECV S6F11 W",
+                "  <L [3]",
+                "    <U4 [1] 7>",
+                "    <A [6] 'LOT001'>",
+                "  >.",
+                "10:00:00.050 SEND S6F12 <B [1] 0x00>",
+            });
+
+            var window = Open();
+            try
+            {
+                ((TabControl)window.FindName("Tabs")).SelectedItem = window.FindName("ViewerTab");
+                WpfThread.Settle();
+                Assert.True(window.OpenLog(log));
+                var rows = Grid(window, "ViewerGrid").Items.Cast<SecsLogRow>().ToArray();
+                Assert.Equal(new[] { "S6F11 W", "S6F12" }, rows.Select(r => r.SxFy));
+
+                // SMD가 없어도 적힌 개수와 내용이 다른 메시지는 다르다고 나온다.
+                Assert.Equal(new[] { SecsCheck.Different, SecsCheck.None }, rows.Select(r => r.Check));
+                Assert.Equal("L: 개수 표기는 3인데 항목이 2개다.", Assert.Single(rows[0].Differences));
+                Assert.Contains("적힌 개수와 내용이 다름 1", ((TextBlock)window.FindName("ViewerSummaryText")).Text);
+                Assert.Contains("! L: 개수 표기는 3인데 항목이 2개다.", Box(window, "ViewerBodyBox").Text);
+
+                ((CheckBox)window.FindName("ProblemsOnlyBox")).IsChecked = true;
+                ((CheckBox)window.FindName("ProblemsOnlyBox")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal("S6F11 W", Assert.Single(Grid(window, "ViewerGrid").Items.Cast<SecsLogRow>()).SxFy);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
         public void Typed_body_text_is_applied_on_leaving_it_and_an_unreadable_one_is_not_dropped_silently() => _wpf.Run(() =>
         {
             var layout = new LayoutStore();
@@ -294,6 +404,18 @@ namespace NexaEmulator.Tests
                 WpfThread.Settle();
                 Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.Same, r.Check));
 
+                // '값도 비교'를 켜면 정의에 적힌 값과 다른 메시지도 다르다고 나온다.
+                window.Smd.Messages.First(m => m.Stream == 6 && m.Function == 12).Body!.Value = "1";
+                var values = (CheckBox)window.FindName("ValuesBox");
+                values.IsChecked = true;
+                values.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var valueRow = grid.Items.Cast<SecsLogRow>().Single(r => r.Check == SecsCheck.Different);
+                Assert.Equal("S6F12", valueRow.SxFy);
+                Assert.Contains("정의는 1", valueRow.CheckTip);
+                values.IsChecked = false;
+                values.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.All(grid.Items.Cast<SecsLogRow>(), r => Assert.Equal(SecsCheck.Same, r.Check));
+
                 window.Smd.Messages.First(m => m.Stream == 6 && m.Function == 12).SetBody("U1");
                 window.Smd.Remove(window.Smd.Messages.First(m => m.Stream == 2 && m.Function == 42));
                 ((ComboBox)window.FindName("WriterBox")).SelectedIndex = 1; // 다시 비교하게 한다(호스트가 남긴 로그로 보면 방향이 뒤집힌다).
@@ -390,6 +512,29 @@ namespace NexaEmulator.Tests
                 await Within(send);
                 Assert.Equal(Item.A("2026010112000000"), (await Within(asked))!.Root);
                 await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 7, "손으로 보낸 답이 보이지 않는다");
+
+                // 형식 검사: 리스트의 항목 수가 정의와 다른 메시지를 받으면 알리고 센다. 같은 것을 또 받으면 세기만 한다.
+                await Within(host.SendAsync(2, 41, false, Item.L(Item.A("START"))));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 8, "형식이 다른 메시지가 보이지 않는다");
+                _wpf.Run(() =>
+                {
+                    var row = Grid(window, "LiveGrid").Items.Cast<SecsLogRow>().Last();
+                    Assert.Equal(SecsCheck.Different, row.Check);
+                    var bar = (NexaEmulator.Desktop.Controls.NoticeBar)window.FindName("NoticeBar");
+                    Assert.Equal(NexaEmulator.Presentation.NoticeLevel.Warning, bar.Current!.Level);
+                    Assert.StartsWith("받은 S2F41", bar.Current.Title);
+                    Assert.Contains("형식이 SMD 정의와 다르다", bar.Current.Title);
+                    Assert.Contains("개", bar.Current.Detail);
+                    Assert.EndsWith("형식 다름 1", ((TextBlock)window.FindName("LiveCountText")).Text);
+                    bar.Hide();
+                });
+                await Within(host.SendAsync(2, 41, false, Item.L(Item.A("START"))));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 9, "두 번째 메시지가 보이지 않는다");
+                _wpf.Run(() =>
+                {
+                    Assert.EndsWith("형식 다름 2", ((TextBlock)window.FindName("LiveCountText")).Text);
+                    Assert.Null(((NexaEmulator.Desktop.Controls.NoticeBar)window.FindName("NoticeBar")).Current);
+                });
             }
             finally
             {
@@ -406,7 +551,7 @@ namespace NexaEmulator.Tests
             // 창을 닫은 뒤의 기록 파일: 뷰어가 그대로 읽는다.
             var file = Assert.Single(Directory.GetFiles(_folder, "secs-*.log"));
             var entries = SecsLog.Open(file).Entries;
-            Assert.Equal(new[] { "S1F1 W", "S1F2", "S6F11 W", "S6F12", "S1F2", "S2F17 W", "S2F18" }, entries.Select(e => e.SxFy));
+            Assert.Equal(new[] { "S1F1 W", "S1F2", "S6F11 W", "S6F12", "S1F2", "S2F17 W", "S2F18", "S2F41", "S2F41" }, entries.Select(e => e.SxFy));
             Assert.All(entries, e => Assert.Null(e.Problem));
         }
 
@@ -551,6 +696,62 @@ namespace NexaEmulator.Tests
             Assert.Equal("7002", saved["secs.port"]);
             Assert.Equal("본문", saved["grid.SecsLive.@hidden"]);
             Assert.EndsWith("example.smd", saved["secs.smd"]);
+        });
+
+        [Fact]
+        public void Fault_choices_and_the_reply_delay_of_a_message_are_kept() => _wpf.Run(() =>
+        {
+            var layout = new LayoutStore();
+            var smd = Path.Combine(_folder, "faults.smd");
+            File.Copy(SampleSmd(), smd);
+            var window = Open(layout);
+            try
+            {
+                Assert.True(window.OpenSmd(smd));
+                var status = (TextBlock)window.FindName("StatusText");
+                var fault = (ComboBox)window.FindName("ReplyFaultBox");
+                var hold = (CheckBox)window.FindName("HoldSelectBox");
+                Assert.Equal(0, fault.SelectedIndex);
+                Assert.Equal(Enum.GetValues(typeof(ReplyFault)).Length, fault.Items.Count);
+                fault.SelectedIndex = (int)ReplyFault.S9F7;
+                Assert.Contains("S9F7", status.Text);
+                Assert.StartsWith("S9F7", (string)((ComboBoxItem)fault.SelectedItem).Content);
+                fault.SelectedIndex = (int)ReplyFault.WrongSystemBytes;
+                Assert.Contains("틀린 SystemBytes", status.Text);
+                hold.IsChecked = true;
+                hold.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Contains("Select를 하지 않는다", status.Text);
+
+                // 메시지마다 다른 응답 지연은 SMD에 적힌다.
+                var start = window.Smd.Messages.First(m => m.Name == "S2F41_Start");
+                Grid(window, "MessageGrid").SelectedItem = start;
+                var delay = Box(window, "MessageDelayBox");
+                Assert.Equal("0", delay.Text);
+                delay.Text = "250";
+                delay.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal(250, start.ReplyDelayMs);
+                Assert.True(window.IsSmdDirty);
+                delay.Text = "abc";
+                delay.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.Equal(250, start.ReplyDelayMs);
+                Assert.Contains("응답 지연", ((TextBlock)window.FindName("EditorErrorText")).Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            // 다음 창이 고른 것을 기억한다.
+            var next = Open(layout);
+            try
+            {
+                Assert.Equal((int)ReplyFault.WrongSystemBytes, ((ComboBox)next.FindName("ReplyFaultBox")).SelectedIndex);
+                Assert.True(((CheckBox)next.FindName("HoldSelectBox")).IsChecked);
+            }
+            finally
+            {
+                next.Close();
+            }
         });
 
         [Fact]

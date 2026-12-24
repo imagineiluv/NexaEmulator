@@ -26,6 +26,12 @@ namespace NexaEmulator.Desktop
         /// <summary>본문 글을 고치고 아직 본문에 적용하지 않았는지.</summary>
         private bool _bodyTextPending;
 
+        /// <summary>마지막으로 적용한 본문 글에서 적힌 개수와 내용이 달랐는지.</summary>
+        private bool _bodyTextCountsDiffered;
+
+        /// <summary>글 보기에 마지막으로 적어 준 본문 값(자리표시를 값으로 바꾼 것).</summary>
+        private Item? _shownBody;
+
         /// <summary>지금 열어 둔 SMD.</summary>
         public SmdFile Smd => _smd;
 
@@ -64,7 +70,11 @@ namespace NexaEmulator.Desktop
             try
             {
                 ShowSmd(SmdFile.Load(path), Path.GetFullPath(path), dirty: false);
-                if (!quiet) Notify(NoticeLevel.Info, "SMD를 열었다: " + Path.GetFileName(path) + " (메시지 " + _smd.Messages.Count + "개)");
+                if (quiet) return true;
+                var opened = "SMD를 열었다: " + Path.GetFileName(path) + " (메시지 " + _smd.Messages.Count + "개)";
+                var problems = SmdLint.Check(_smd).Where(p => !p.IsNote).ToList();
+                if (problems.Count == 0) Notify(NoticeLevel.Info, opened);
+                else Notify(NoticeLevel.Warning, opened + ". 정의에 고칠 곳이 " + problems.Count + "군데 있다.", ProblemLines(problems));
                 return true;
             }
             catch (Exception ex) when (ex is SmdException || ex is IOException || ex is UnauthorizedAccessException)
@@ -140,6 +150,62 @@ namespace NexaEmulator.Desktop
             ShowSmdName();
             Notify(NoticeLevel.Success, "SMD를 저장했다: " + Path.GetFileName(path));
             return true;
+        }
+
+        private void OnCheckSmd(object sender, RoutedEventArgs e) => CheckSmd();
+
+        /// <summary>SMD 정의가 앞뒤가 맞는지 보고 알린다. 고칠 곳이 있으면 그 첫 메시지를 고른다. 찾은 것을 돌려준다.</summary>
+        public IReadOnlyList<SmdProblem> CheckSmd()
+        {
+            if (!ApplyPendingBodyText())
+            {
+                Notify(NoticeLevel.Error, "SMD를 검사하지 못했다. 본문 글을 읽지 못했다.", EditorErrorText.Text);
+                return new SmdProblem[0];
+            }
+
+            var found = SmdLint.Check(_smd);
+            var problems = found.Where(p => !p.IsNote).ToList();
+            var notes = found.Where(p => p.IsNote).ToList();
+            var checkedText = "메시지 " + _smd.Messages.Count + "개를 검사했다. ";
+            if (found.Count == 0)
+            {
+                Notify(NoticeLevel.Success, checkedText + "고칠 곳이 없다.");
+                return found;
+            }
+
+            var title = checkedText + (problems.Count == 0 ? "고칠 곳은 없고 " : "고칠 곳이 " + problems.Count + "군데 있" + (notes.Count == 0 ? "다." : "고 ")) +
+                        (notes.Count == 0 ? string.Empty : "알아 둘 것이 " + notes.Count + "건 있다.");
+            var lines = ProblemLines(problems);
+            if (notes.Count > 0) lines += (lines.Length > 0 ? "\n" : string.Empty) + "알아 둘 것:\n" + ProblemLines(notes);
+            Notify(problems.Count == 0 ? NoticeLevel.Success : NoticeLevel.Warning, title, lines);
+
+            var first = (problems.Count > 0 ? problems : notes)[0].Message;
+            if (!MessageGrid.Items.Contains(first))
+            {
+                // 찾기에 걸러져 안 보이면 고를 수 없다.
+                var before = _loading;
+                _loading = true;
+                MessageSearchBox.Text = string.Empty;
+                OnlyMineBox.IsChecked = false;
+                _loading = before;
+                RefreshMessages(first);
+            }
+            else
+            {
+                MessageGrid.SelectedItem = first;
+                MessageGrid.ScrollIntoView(first);
+            }
+
+            return found;
+        }
+
+        /// <summary>검사에서 찾은 것을 알림에 보일 줄로 적는다. 많으면 앞의 것만 적는다.</summary>
+        private static string ProblemLines(IReadOnlyList<SmdProblem> problems)
+        {
+            const int Most = 12;
+            var lines = problems.Take(Most).Select(p => p.ToString());
+            if (problems.Count > Most) lines = lines.Concat(new[] { "… 외 " + (problems.Count - Most) + "건" });
+            return string.Join("\n", lines);
         }
 
         private void OnNewSmd(object sender, RoutedEventArgs e)
@@ -294,6 +360,7 @@ namespace NexaEmulator.Desktop
                 WaitBox.IsChecked = message.Wait;
                 AutoReplyCheck.IsChecked = message.AutoReply;
                 NoLoggingCheck.IsChecked = message.NoLogging;
+                MessageDelayBox.Text = Text(message.ReplyDelayMs);
             }
             finally
             {
@@ -347,6 +414,14 @@ namespace NexaEmulator.Desktop
                 changed |= SetFlag(WaitBox, message.Wait, v => message.Wait = v);
                 changed |= SetFlag(AutoReplyCheck, message.AutoReply, v => message.AutoReply = v);
                 changed |= SetFlag(NoLoggingCheck, message.NoLogging, v => message.NoLogging = v);
+                var delayText = MessageDelayBox.Text.Trim();
+                if (!int.TryParse(delayText.Length == 0 ? "0" : delayText, NumberStyles.None, CultureInfo.InvariantCulture, out var delay) || delay > SmdMessage.MaxReplyDelayMs)
+                    throw new SmdException("응답 지연은 0부터 " + SmdMessage.MaxReplyDelayMs + "까지의 수(밀리초)여야 한다.");
+                if (delay != message.ReplyDelayMs)
+                {
+                    message.ReplyDelayMs = delay;
+                    changed = true;
+                }
             });
             if (!changed) return;
 
@@ -601,7 +676,9 @@ namespace NexaEmulator.Desktop
                 {
                     try
                     {
-                        BodyTextBox.Text = SmlText.Write(body.ToItem(), body);
+                        var shown = body.ToItem();
+                        BodyTextBox.Text = SmlText.Write(shown, body);
+                        _shownBody = shown;
                     }
                     catch (SmdException)
                     {
@@ -634,7 +711,8 @@ namespace NexaEmulator.Desktop
 
         private void OnApplyBodyText(object sender, RoutedEventArgs e)
         {
-            if (ApplyBodyText()) Notify(NoticeLevel.Info, "글을 본문에 적용했다.");
+            // 개수 표기가 내용과 달랐으면 적용하면서 이미 알렸다.
+            if (ApplyBodyText() && !_bodyTextCountsDiffered) Notify(NoticeLevel.Info, "글을 본문에 적용했다.");
         }
 
         /// <summary>적용하지 않은 본문 글이 있으면 적용한다. 읽지 못하면 까닭을 보이고 거짓을 돌려준다.</summary>
@@ -645,6 +723,8 @@ namespace NexaEmulator.Desktop
         {
             if (_message is null) return false;
             var text = BodyTextBox.Text.Trim();
+            var countNotes = new List<string>();
+            _bodyTextCountsDiffered = false;
             if (!Apply(() =>
                 {
                     if (text.Length == 0)
@@ -656,20 +736,32 @@ namespace NexaEmulator.Desktop
                     NamedItem read;
                     try
                     {
-                        read = SmlText.Read(text);
+                        read = SmlText.Read(text, countNotes);
                     }
                     catch (FormatException ex)
                     {
                         throw new SmdException("본문 글을 읽지 못했다: " + ex.Message, ex);
                     }
 
-                    _message.SetBody(read.Item, read);
+                    // 글에는 자리표시가 값으로 보인다. 고치지 않은 자리는 자리표시를 되살린다.
+                    var before = _message.Body;
+                    var after = _message.SetBody(read.Item, read);
+                    SmdValues.KeepPlaceholders(before, _shownBody, after);
                 }))
                 return false;
 
             Changed();
             RefreshItems(_message.Body);
             RefreshBodyText();
+            if (countNotes.Count > 0)
+            {
+                // 사양서나 로그에서 옮겨 적은 글이 앞뒤가 안 맞는다. 어느 쪽이 맞는지는 사람이 본다.
+                _bodyTextCountsDiffered = true;
+                Notify(NoticeLevel.Warning,
+                    "글을 본문에 적용했다. 적힌 개수와 내용이 다른 곳이 " + countNotes.Count + "군데 있다(내용대로 읽었다).",
+                    string.Join("\n", countNotes.Take(12)));
+            }
+
             return true;
         }
 

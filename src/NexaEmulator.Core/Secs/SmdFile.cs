@@ -177,6 +177,22 @@ namespace NexaEmulator.Secs
         /// <summary>이 요청을 받으면 자동으로 응답한다는 표시.</summary>
         public bool AutoReply { get => IsTrue(Header("AutoReply")); set => SetHeader("AutoReply", Flag(value)); }
 
+        /// <summary>가장 크게 적을 수 있는 응답 지연(10분).</summary>
+        public const int MaxReplyDelayMs = 600000;
+
+        /// <summary>이 요청에는 자동 응답을 이만큼(ms) 늦춘다. 적혀 있지 않으면 0. 이 프로그램이 더한 항목이다.</summary>
+        public int ReplyDelayMs
+        {
+            get => int.TryParse(Header("ReplyDelay"), NumberStyles.None, CultureInfo.InvariantCulture, out var ms) ? Math.Min(ms, MaxReplyDelayMs) : 0;
+            set
+            {
+                if (value < 0 || value > MaxReplyDelayMs) throw new SmdException("응답 지연은 0~" + MaxReplyDelayMs + " 사이의 수(밀리초)여야 한다.");
+                // 0이면 항목을 두지 않는다(다른 도구가 만든 SMD를 건드리지 않는다).
+                Element.Element("Header")!.SetElementValue("ReplyDelay", value == 0 ? null : value.ToString(CultureInfo.InvariantCulture));
+                Changed(nameof(ReplyDelayMs));
+            }
+        }
+
         /// <summary>기록에 남기지 않는다는 표시.</summary>
         public bool NoLogging { get => IsTrue(Header("NoLogging")); set => SetHeader("NoLogging", Flag(value)); }
 
@@ -245,7 +261,7 @@ namespace NexaEmulator.Secs
         }
 
         /// <summary>적힌 값으로 보낼 메시지를 만든다.</summary>
-        public SecsMessage ToSecs() => new SecsMessage(Stream, Function, Wait && IsPrimary, Body?.ToItem(), Name);
+        public SecsMessage ToSecs() => new SecsMessage(Stream, Function, Wait && IsPrimary, Body?.ToItem(sending: true), Name);
 
         internal void Validate()
         {
@@ -416,14 +432,20 @@ namespace NexaEmulator.Secs
             return true;
         }
 
-        /// <summary>적힌 값으로 SECS 항목을 만든다.</summary>
-        public Item ToItem()
+        /// <summary>값에 자리표시(<c>{now}</c>, <c>{seq}</c>)가 있는지.</summary>
+        public bool HasPlaceholder => Format != "L" && SmdValues.HasPlaceholder(_element.Value);
+
+        /// <summary>
+        /// 적힌 값으로 SECS 항목을 만든다. 자리표시는 값으로 바꾼다. <paramref name="sending"/>이 참이면 <c>{seq}</c>의 번호를 쓰고 넘기고,
+        /// 거짓이면 다음에 나올 번호를 보기만 한다(미리 보기, 값 확인).
+        /// </summary>
+        public Item ToItem(bool sending = false)
         {
-            if (Format == "L") return Item.L(Children.Select(c => c.ToItem()));
+            if (Format == "L") return Item.L(Children.Select(c => c.ToItem(sending)).ToList());
             var format = SecsFormat ?? GemFormat.ASCII;
             try
             {
-                var text = Value;
+                var text = SmdValues.Resolve(Value, sending);
                 if (text.Length == 0 && format != GemFormat.ASCII && format != GemFormat.JIS8 && Fixed)
                     text = string.Join(" ", Enumerable.Repeat("0", Math.Max(Count ?? 1, 0)));
                 return SmlText.Build(format, text);
