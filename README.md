@@ -459,7 +459,7 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 
 - 맨 위에 `id`, `name`, `description`, `trigger`, `nodes`, `edges`만 적는다(`id`를 비우면 파일 이름). `trigger`는 아래 트리거 표와 같다.
 - 생략하면 채우는 것: `version`, `metadata`, 노드의 `joinPolicy`(`all`. `true`·`false`처럼 갈라진 길이 다시 만나는 노드는 `any`), `properties`, `ports`(노드 형식에서), 기본값이 있는 속성(비교 `eq`, `plc.wait`의 `timeoutMs` 5000), 연결 id(`e1`, `e2`…). 노드의 `type`은 `typeId`, `label`은 화면에 보이는 이름이다.
-- 연결은 `"보내는노드.포트 -> 받는노드"`로 적는다. 나가는 포트가 하나뿐인 노드(`plc.write`, `log` 등)는 포트를 생략하고, `"a -> b -> c"`처럼 이어 적을 수 있다(가운데 노드의 `.포트`는 나가는 포트). 받는 포트는 늘 `in`이다. `{ "from": "a.out", "to": "b" }` 객체로도 적는다.
+- 연결은 `"보내는노드.포트 -> 받는노드"`로 적는다. 나가는 포트가 하나뿐인 노드(`plc.write`, `log` 등)는 포트를 생략하고, `"a -> b -> c"`처럼 이어 적을 수 있다(가운데 노드의 `.포트`는 나가는 포트). 받는 포트는 늘 `in`이다. `{ "from": "a.out", "to": "b" }` 객체로도 적는다. 시작과 끝은 적지 않아도 된다. `"a -> end"`나 `"start -> a"`로 적으면 그런 id의 노드가 없을 때 거기서 시작하고 끝나는 것으로 읽는다.
 - 정수 속성은 `"3000"`처럼 글로, 비교는 `>=`처럼 적어도 된다.
 - 노드에 바로 적은 그 형식의 속성(`{ "id": "ok", "type": "plc.write", "tag": "LOT_START_REPLY", "value": "1" }`)은 `properties`로 옮겨 읽는다. 그 형식에 없는 키면 그 형식의 속성 이름을 알린다(예: `노드 'wait1'에 적은 duration: 노드의 키가 아니다(plc.wait의 속성: …).`).
 - `trigger`에 모르는 키나 `on` 값이 있으면 오류다(예: `{ "type": "signal" }`). 예전에는 수동 트리거로 읽혀 알아채기 어려웠다.

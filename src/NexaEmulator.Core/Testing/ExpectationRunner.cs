@@ -113,7 +113,7 @@ namespace NexaEmulator.Testing
                 foreach (var spec in _file.Expectations)
                 {
                     var device = FindDevice(spec.Device, string.Empty, new List<string>())!;
-                    _trackers.Add(new Tracker(spec, device, _startedAt, Strict));
+                    _trackers.Add(new Tracker(spec, device, _startedAt, Strict, nobodyWrites: _file.Client.Count == 0 && _file.Run.Count == 0));
                 }
 
                 foreach (var tracker in _trackers) tracker.Begin(_startedAt);
@@ -478,6 +478,7 @@ namespace NexaEmulator.Testing
             private readonly List<string> _log = new List<string>();
             private readonly DateTimeOffset _startedAt;
             private readonly bool _strict;
+            private readonly bool _nobodyWrites;
             private bool _lastWhen;
             private bool _thenBefore;
             private int _held;
@@ -486,9 +487,11 @@ namespace NexaEmulator.Testing
             private int _neverHits;
             private DateTimeOffset? _settledAt;
 
-            public Tracker(Expectation spec, PlcDevice device, DateTimeOffset startedAt, bool strict)
+            /// <param name="nobodyWrites">기대 파일에 client도 run도 없다: 붙은 클라이언트가 없으면 when이 참이 될 일이 없다.</param>
+            public Tracker(Expectation spec, PlcDevice device, DateTimeOffset startedAt, bool strict, bool nobodyWrites)
             {
                 _strict = strict;
+                _nobodyWrites = nobodyWrites;
                 Spec = spec;
                 Device = device;
                 _startedAt = startedAt;
@@ -582,7 +585,11 @@ namespace NexaEmulator.Testing
                     Fail(endedAt, Clock(pending.Since) + "부터 then을 기다리는 중에 끝났다(" + DurationText.Format(Spec.WithinValue) + "을 다 기다리지 못했다).");
                 _pending.Clear();
                 if (Spec.Kind == ExpectationKind.Response && _occurred < Spec.CountValue)
-                    Fail(endedAt, "when이 " + Spec.CountValue + "번 참이 돼야 하는데 " + _occurred + "번이었다.");
+                    Fail(endedAt, "when이 " + Spec.CountValue + "번 참이 돼야 하는데 " + _occurred + "번이었다." +
+                                  (_nobodyWrites && _occurred == 0
+                                      ? " 이 기대 파일에는 클라이언트처럼 쓰는 client 단계가 없다. 시험이 신호를 쓰게 하려면 expectations 옆에 적는다: client: [ { device: " +
+                                        Device.Name + ", write: \"" + Spec.When + "\" } ]"
+                                      : string.Empty));
                 if (Spec.Kind == ExpectationKind.Never && _neverHits > 1) _failures[0] += " (모두 " + _neverHits + "번)";
                 // 매번 then이 when보다 먼저 참이었으면 장치가 답하지 않아도 통과한다. 틀린 신호를 보는 기대가 흔히 이렇다.
                 var note = _failures.Count == 0 && _occurred > 0 && _held == _occurred

@@ -452,6 +452,49 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>
+        /// 읽지 못한 워크플로우를 두고 돌린 기대 시험이 그 말 없이 "when이 0번이었다"로만 실패해, 8B 모델은 워크플로우는 맞고 시험 환경이 잘못됐다고 보았다.
+        /// </summary>
+        [Fact]
+        public async Task A_failed_run_names_the_workflow_that_does_not_run_and_says_that_nobody_wrote()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(folder, "workflows"));
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows\nlogs:\n  enabled: false\n");
+                File.WriteAllText(Path.Combine(folder, "workflows", "reply.workflow"),
+                    "{ \"id\": \"reply\", \"trigger\": { \"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" }, \"nodes\": [ { \"id\": \"a\", \"type\": \"plc.none\" } ], \"edges\": [] }");
+                var expect = Path.Combine(folder, "reply.expect.yaml");
+                const string Reply = "expectations:\n  - when: LOT_START_REQ.REQ = 1\n    then: LOT_START_REPLY.REPLY = 1\n    within: 200ms\n";
+                async Task<string> RunAsync(string text)
+                {
+                    File.WriteAllText(expect, "timeout: 500ms\n" + text);
+                    var output = new StringWriter();
+                    var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", expect, "--free-ports" }), TextWriter.Synchronized(output), CancellationToken.None);
+                    Assert.True(code == HeadlessExitCode.ExpectationFailed, output.ToString());
+                    return output.ToString();
+                }
+
+                const string Hint = "client 단계가 없다. 시험이 신호를 쓰게 하려면 expectations 옆에 적는다: ";
+                const string Client = "client: [ { device: EQ01_PLC, write: \"LOT_START_REQ.REQ = 1\" } ]";
+                var failed = await RunAsync(Reply);
+                Assert.Contains("[EQ01_PLC] 오류: 돌지 않는 워크플로우 reply.workflow: ", failed);
+                Assert.Contains("'plc.none'", failed);
+                Assert.Contains("0번이었다. 이 기대 파일에는 클라이언트처럼 쓰는 " + Hint + Client, failed);
+
+                failed = await RunAsync(Reply + Client + "\n"); // 알려 준 글 그대로 읽힌다
+                Assert.DoesNotContain(Hint, failed);
+                Assert.Contains("안에 then이 참이 되지 않았다", failed);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
         /// 상대 경로의 고르기가 지금 폴더에서 맞는 것이 없으면 설정 파일 폴더에서 찾는다. 저장소 맨 위에서 돌린 CI가
         /// 아무것도 시험하지 않고 통과하지 않게 한다. 두 곳 다 없으면 두 곳을 적고 경고 뒤 0이다(키트의 자동 검사).
         /// </summary>

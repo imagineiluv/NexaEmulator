@@ -65,6 +65,36 @@ namespace NexaEmulator.Tests
             Assert.Empty(compact.CheckTags(SampleCatalog()));
         }
 
+        /// <summary>8B 모델은 노드 하나짜리에 "answer -> end"를 적고, 노드 'end'가 없다는 오류에 plc.end 노드를 넣었다 뺐다 하며 헤맸다.</summary>
+        [Theory]
+        [InlineData("\"answer -> end\"", "")]
+        [InlineData("\"start -> answer -> 끝\"", "")]
+        [InlineData("{ \"from\": \"answer\", \"to\": \"end\" }", "")]
+        [InlineData("\"trigger -> answer\", \"answer -> check\", \"check.true -> clear -> end\", \"check.false -> end\"", "answer.out -> check, check.true -> clear")]
+        public void Start_and_end_need_no_node(string edges, string expected)
+        {
+            var model = Parse(EndsWith(edges));
+            Assert.Equal(expected, string.Join(", ", model.Edges.Select(e => e.FromNode + "." + e.FromPort + " -> " + e.ToNode)));
+            var (compiled, errors) = Parse(EndsWith(edges, connected: expected.Length > 0)).Compile();
+            Assert.True(compiled != null, string.Join(" / ", errors));
+        }
+
+        [Theory]
+        [InlineData("\"answr -> end\"", "1번째 연결 'answr -> end': 노드 'answr'가 없다.")]
+        [InlineData("\"check.no -> end\"", "노드 'check'에 나가는 포트 'no'가 없다(있는 포트: true, false).")]
+        [InlineData("\"answer -> ending\"", "노드 'ending'가 없다.")]
+        [InlineData("\"end -> answer\"", "노드 'end'가 없다.")]
+        public void A_start_or_an_end_hides_no_mistake(string edges, string expected) => Assert.Contains(expected, ErrorOf(EndsWith(edges)));
+
+        private static string EndsWith(string edges, bool connected = true) =>
+            "{ \"id\": \"w\", \"trigger\": { \"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" }, \"nodes\": [" +
+            "{ \"id\": \"answer\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.REPLY = 1\" } }" +
+            (connected
+                ? ", { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"QTY\", \"op\": \"gt\", \"value\": \"0\" } }" +
+                  ", { \"id\": \"clear\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.REPLY = 0\" } }"
+                : string.Empty) +
+            " ], \"edges\": [ " + edges + " ] }";
+
         [Fact]
         public void Usual_form_may_leave_out_ports_join_policy_properties_edge_ids_and_port_ids()
         {

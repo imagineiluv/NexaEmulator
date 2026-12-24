@@ -425,6 +425,12 @@ namespace NexaEmulator.Workflows
                     continue;
                 }
 
+                if (IsOutside(Loose(item["to"]), Ends, outputs) || IsOutside(Loose(item["from"]), Starts, outputs))
+                {
+                    changed = true;
+                    continue;
+                }
+
                 changed |= FillEnd(item, "from", where, outputs, errors);
                 changed |= FillEnd(item, "to", where, outputs, errors);
                 result.Add(item);
@@ -451,6 +457,18 @@ namespace NexaEmulator.Workflows
             graph["edges"] = array;
             return true;
         }
+
+        // 끝과 시작을 노드처럼 적는 형식이 많아 작은 모델은 노드가 하나뿐이어도 "answer -> end"를 적는다. 그 한 줄로 파일 전체를 읽지 못하면,
+        // 이름이 틀렸다는 것 같은 다른 잘못은 나오지도 않는다. 그런 id의 노드가 없으면 적은 뜻 그대로 거기서 시작하고 끝난다.
+        private static readonly HashSet<string> Ends = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "end", "finish", "stop", "끝", "종료" };
+        private static readonly HashSet<string> Starts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "start", "begin", "trigger", "시작", "트리거" };
+
+        private static bool IsOutside(string? node, HashSet<string> words, Dictionary<string, IReadOnlyList<string>?> outputs) =>
+            node != null && words.Contains(node.Trim()) && !outputs.ContainsKey(node.Trim());
+
+        /// <summary>글로 적었거나 포트 없이 적은 한쪽의 노드. 포트까지 다 적은 연결은 고치지 않는다.</summary>
+        private static string? Loose(JsonNode? end) =>
+            end is JsonObject item ? (item.ContainsKey("portId") ? null : Text(item["nodeId"])) : Text(end);
 
         /// <summary>연결 객체의 from·to 한쪽: 글이면 {nodeId, portId}로, portId가 없으면 채운다.</summary>
         private static bool FillEnd(JsonObject edge, string side, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
@@ -490,13 +508,19 @@ namespace NexaEmulator.Workflows
                 yield break;
             }
 
+            var hasEnd = IsOutside(parts[parts.Count - 1], Ends, outputs);
+            if (hasEnd) parts.RemoveAt(parts.Count - 1);
+            if (parts.Count > 0 && IsOutside(parts[0], Starts, outputs)) parts.RemoveAt(0);
             var ends = parts.Select(p => SplitEnd(p, outputs)).ToList();
+            // 이어지는 곳이 없어도 적은 노드와 포트는 있어야 한다("check.no -> end"의 no).
+            if (hasEnd && ends.Count > 0 && ends[ends.Count - 1] is { Port: { } } final) FromPort(final.Node, final.Port, "end", where, outputs, errors);
+            else if (ends.Count == 1) ToPort(ends[0].Node, null, where, outputs, errors);
             for (var i = 0; i + 1 < ends.Count; i++)
             {
                 var (fromNode, fromPort) = ends[i];
                 var (toNode, toPort) = ends[i + 1];
                 // 가운데 노드의 포트는 다음 연결의 보내는 포트이므로 받는 쪽에서는 보지 않는다.
-                var last = i + 1 == ends.Count - 1;
+                var last = i + 1 == ends.Count - 1 && !hasEnd;
                 yield return new JsonObject
                 {
                     ["from"] = End(fromNode, FromPort(fromNode, fromPort, toNode, where, outputs, errors)),
