@@ -8,8 +8,11 @@ namespace NexaSimulator.Secs
     /// <summary>로그에서 만든 SMD와, 만들면서 알릴 것.</summary>
     public sealed class SmdFromLogResult
     {
-        public SmdFromLogResult(SmdFile file, int used, IReadOnlyList<string> notes)
+        private readonly IReadOnlyDictionary<SmdMessage, int> _counts;
+
+        public SmdFromLogResult(SmdFile file, int used, IReadOnlyList<string> notes, IReadOnlyDictionary<SmdMessage, int> counts)
         {
+            _counts = counts;
             File = file;
             Used = used;
             Notes = notes;
@@ -23,6 +26,9 @@ namespace NexaSimulator.Secs
 
         /// <summary>뺀 것, 따로 적은 것 같은 알림.</summary>
         public IReadOnlyList<string> Notes { get; }
+
+        /// <summary>이 정의 하나로 합친 로그 건수.</summary>
+        public int CountOf(SmdMessage message) => _counts.TryGetValue(message, out var count) ? count : 0;
     }
 
     /// <summary>로그에 지나간 메시지에서 SMD 정의를 만든다.</summary>
@@ -58,6 +64,7 @@ namespace NexaSimulator.Secs
                     if (!Shape.TryMerge(group.Body, shape, out var body)) continue;
                     group.Body = body;
                     group.Wait |= entry.Wait;
+                    group.Count++;
                     merged = true;
                     break;
                 }
@@ -66,20 +73,22 @@ namespace NexaSimulator.Secs
             }
 
             var file = SmdFile.Create();
+            var counts = new Dictionary<SmdMessage, int>();
             foreach (var group in groups.OrderBy(g => g.Stream).ThenBy(g => g.Function))
             {
                 var known = names?.Messages.FirstOrDefault(m =>
                     m.Stream == group.Stream && m.Function == group.Function && SmdCheck.Compare(group.Body?.Sample, m.Body).Count == 0);
                 var message = file.Add(
                     file.UniqueName(known?.Name ?? "S" + group.Stream + "F" + group.Function), group.Stream, group.Function, group.Wait, group.Direction);
-                message.Description = known?.Description ?? string.Empty;
+                message.Description = known?.Description ?? SecsKinds.Find(group.Stream, group.Function)?.NameFor(group.Direction) ?? string.Empty;
+                counts[message] = group.Count;
                 if (group.Body is not null) Fill(message.SetBody(SmlText.TagOf(group.Body.Format))!, group.Body, known?.Body);
             }
 
             foreach (var many in groups.GroupBy(g => (g.Stream, g.Function, g.Direction)).Where(g => g.Count() > 1))
                 notes.Add("S" + many.Key.Stream + "F" + many.Key.Function + " (" + many.Key.Direction + "): 구조가 다른 것이 " + many.Count() + "가지라 따로 적었다.");
             if (groups.Any(g => g.Direction == "H<->E")) notes.Add("로그에 방향이 없는 메시지는 H<->E로 적었다.");
-            return new SmdFromLogResult(file, used, notes);
+            return new SmdFromLogResult(file, used, notes, counts);
         }
 
         private static string DirectionOf(LogDirection direction, EquipmentRole writer)
@@ -114,6 +123,8 @@ namespace NexaSimulator.Secs
             public string Direction { get; }
 
             public bool Wait { get; set; }
+
+            public int Count { get; set; } = 1;
 
             public Shape? Body { get; set; }
         }

@@ -69,6 +69,14 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="ConvertWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Parts.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="SecsWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -80,6 +88,12 @@
     </Compile>
     <Compile Include="Controls\KindPicker.xaml.cs">
       <DependentUpon>KindPicker.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="ConvertWindow.xaml.cs">
+      <DependentUpon>ConvertWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SecsWindow.Convert.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="SecsWindow.Session.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>

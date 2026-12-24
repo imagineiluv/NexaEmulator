@@ -37,6 +37,13 @@ namespace NexaSimulator.Secs
 
         public string SxFy => SecsKinds.Format(Stream, Function);
 
+        /// <summary>이 방향으로 오간 메시지의 이름. 보통과 반대 방향이면 "(장비가 보냄)" 같은 말을 뺀다.</summary>
+        public string NameFor(string direction)
+        {
+            var side = Name.LastIndexOf("(", StringComparison.Ordinal);
+            return direction == Direction || side < 0 || !Name.EndsWith("가 보냄)", StringComparison.Ordinal) ? Name : Name.Substring(0, side);
+        }
+
         public override string ToString() => SxFy + "  " + Name;
     }
 
