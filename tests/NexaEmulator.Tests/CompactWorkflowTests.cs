@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -158,7 +159,7 @@ namespace NexaEmulator.Tests
         [InlineData(@"{ ""nodes"": [ { ""id"": ""a"" } ] }", "노드 'a'의 형식 (typeId)이 없어")]
         [InlineData(@"{ ""nodes"": [ { ""typeId"": ""log"" } ] }", "1번째 노드에 id가 없다.")]
         [InlineData(@"{ ""nodes"": [ { ""id"": ""c"", ""typeId"": ""plc.check"" }, { ""id"": ""d"", ""typeId"": ""log"" } ], ""edges"": [ ""c -> d"" ] }",
-            "1번째 연결 'c -> d': 노드 'c'는 나가는 포트가 true, false라 'c.true'처럼 포트를 적는다.")]
+            "1번째 연결 'c -> d': 노드 'c'는 나가는 포트가 true, false라 edges에 \"c.true -> d\"처럼 포트를 골라 적는다(노드에 적는 것이 아니다).")]
         [InlineData(@"{ ""nodes"": [ { ""id"": ""c"", ""typeId"": ""plc.check"" }, { ""id"": ""d"", ""typeId"": ""log"" } ], ""edges"": [ ""c.yes -> d"" ] }",
             "노드 'c'에 나가는 포트 'yes'가 없다(있는 포트: true, false).")]
         [InlineData(@"{ ""nodes"": [ { ""id"": ""a"", ""typeId"": ""log"" } ], ""edges"": [ ""a -> zz"" ] }", "1번째 연결 'a -> zz': 노드 'zz'가 없다.")]
@@ -201,6 +202,42 @@ namespace NexaEmulator.Tests
             Assert.Contains("\"properties\": { 속성 }", message);
             // tag는 plc.wait의 속성이라 옮겨졌다. 남은 모르는 키만 알린다.
             Assert.DoesNotContain("tag: 노드의 키가 아니다", message);
+        }
+
+        /// <summary>
+        /// 8K 모델이 실제로 쓴 모양. 전에는 첫 연결의 포트만 알려("포트를 적는다") 모델이 노드에 matched, port를 여섯 번 적다가 끝났다.
+        /// 고칠 곳(edges, trigger의 자리, 노드의 속성 이름)을 한 번에 알린다.
+        /// </summary>
+        [Fact]
+        public void A_made_up_shape_is_reported_at_once_with_what_to_write_where()
+        {
+            var message = ErrorOf(@"{ ""id"": ""p"", ""nodes"": [
+  { ""type"": ""plc.wait"", ""id"": ""wait_for_request"", ""trigger"": ""PORT_STATUS_REQUEST"", ""timeout"": 5, ""matched"": ""PORT_STATUS_REQUEST"" },
+  { ""type"": ""plc.write"", ""id"": ""send"", ""trigger"": ""PORT_STATUS_REQUEST"", ""target"": ""A.B"", ""value"": 1 } ],
+  ""edges"": [ { ""from"": ""wait_for_request"", ""to"": ""send"", ""condition"": ""PORT_STATUS_REQUEST == 3"" } ] }");
+
+            Assert.Contains("1번째 연결: 노드 'wait_for_request'는 나가는 포트가 matched, timeout라 edges에 \"wait_for_request.matched -> send\"처럼", message);
+            Assert.Contains("노드 'wait_for_request'에 적은 trigger, timeout, matched: 노드의 키가 아니다(plc.wait의 속성: tag, item,", message);
+            Assert.Contains("노드 'send'에 적은 trigger, target: 노드의 키가 아니다(plc.write의 속성: tag, item, value, writes)", message);
+            Assert.Contains("trigger는 노드가 아니라 맨 위(nodes 옆)에 하나 적는다: \"trigger\": { \"on\": \"write\"", message);
+            Assert.Contains("연결에 적은 condition: 연결의 키가 아니다.", message);
+
+            // 연결에 모르는 키만 있어도 적는 법을 알린다(그때는 코덱이 찾는다).
+            var edge = ErrorOf(@"{ ""nodes"": [ { ""id"": ""a"", ""type"": ""log"", ""message"": ""1"" }, { ""id"": ""b"", ""type"": ""log"", ""message"": ""2"" } ],
+  ""edges"": [ { ""from"": ""a"", ""to"": ""b"", ""condition"": ""x"" } ] }");
+            Assert.Contains("NFWF.SCHEMA", edge);
+            Assert.Contains("연결에 적은 condition: 연결의 키가 아니다.", edge);
+        }
+
+        /// <summary>오류에 붙이는 예는 그대로 읽히고 검사에도 걸리지 않는 모양이어야 한다.</summary>
+        [Fact]
+        public void The_example_shown_with_errors_is_a_valid_workflow()
+        {
+            var model = Parse(CompactWorkflow.Example);
+            Assert.Equal(new[] { "answer", "clear" }, model.Nodes.Select(n => n.Id));
+            Assert.Equal(("answer", "clear"), (Assert.Single(model.Edges).FromNode, model.Edges[0].ToNode));
+            Assert.Equal("write", model.Trigger.Kind.ToString(), ignoreCase: true);
+            Assert.Empty(WorkflowChecker.ShapeWarnings(model, new HashSet<string>()));
         }
 
         [Theory]

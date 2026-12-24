@@ -47,13 +47,15 @@ namespace NexaEmulator.Tests
             Assert.Contains("- LOADER: 포트 5001, MAP `LOADER_MAP.xml`, 워크플로우 `workflows/LOADER/`", text);
             Assert.Contains("- UNLOADER: 포트 5003, MAP `UNLOADER_MAP.xml`, 워크플로우 `workflows/UNLOADER/`", text);
             Assert.Contains("`emulator.yaml`", text);
-            Assert.Contains("- 기대 파일은 설정 파일과 같은 폴더에 `이름.expect.yaml`로 둔다. 요청이 끝나면 NexaCoder가 이 폴더와 하위 폴더의 기대 파일을 모두 저절로 돌린다(`--expect **/*.expect.yaml --free-ports`, 새로 만든 것도).", text);
+            Assert.Contains("- 기대 파일은 설정 파일과 같은 폴더에 `이름.expect.yaml`로 둔다. 요청이 끝나면 NexaCoder가 이 폴더와 하위 폴더의 기대 파일을 모두 저절로 돌린다(`--expect **/*.expect.yaml --strict --free-ports`, 새로 만든 것도).", text);
 
             await using var tools = new EmulatorTools(path);
             var names = tools.All.Select(t => AgentKit.ToolName(t.Name)).ToList();
             var named = Regex.Matches(text, AgentKit.ServerName + @"_emu_\w+").Cast<Match>().Select(m => m.Value).Distinct().ToList();
             Assert.NotEmpty(named);
             Assert.All(named, n => Assert.Contains(n, names));
+            // 모델은 순서에 적힌 인수를 그대로 부른다. 워크플로우 쪽에도 part를 적어 둔다.
+            Assert.Contains("3. `plc_emu_nodes` part: workflow로 쓰는 법을 보고", text);
             foreach (var needed in new[] { "emu_devices", "emu_tags", "emu_nodes", "emu_check", "emu_expect" })
                 Assert.Contains(AgentKit.ToolName(needed), named);
             // 키트는 이 도구들만 모델에게 보인다(nexacoder.json의 tools). AGENTS.md가 보이지 않는 도구를 시키면 안 된다.
@@ -109,7 +111,7 @@ namespace NexaEmulator.Tests
             // 검사 하나가 폴더의 기대 파일을 모두 빈 포트에 따로 띄워 돌린다. 제한 시간은 (30s + 15) + 60이 짧아 가장 짧은 300초.
             var expect = checks[1];
             Assert.Equal("expect", expect.GetProperty("name").GetString());
-            Assert.Equal("\"" + ConsoleExe + "\" emulator.yaml --expect **/*.expect.yaml --free-ports", expect.GetProperty("command").GetString());
+            Assert.Equal("\"" + ConsoleExe + "\" emulator.yaml --expect **/*.expect.yaml --strict --free-ports", expect.GetProperty("command").GetString());
             Assert.Equal(files.Concat(new[] { "*.expect.yaml" }), expect.GetProperty("files").EnumerateArray().Select(f => f.GetString()).ToArray());
             Assert.Equal(AgentKit.MinimumExpectSeconds, expect.GetProperty("timeoutSeconds").GetInt32());
 
@@ -191,7 +193,7 @@ namespace NexaEmulator.Tests
             Assert.Contains("자동 검사가 볼 파일: *.workflow, emulator.yaml, EQ01_PLC_MAP.xml", output.ToString());
             Assert.Contains("기대 시험도 자동 검사로 돈다(이 폴더와 하위 폴더의 *.expect.yaml 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): 지금은 없다(만들면 들어간다)", output.ToString());
             Assert.Contains("경고: 지금 --check --strict가 실패한다(오류 0개, 경고 1개)", output.ToString());
-            Assert.Contains("--expect **/*.expect.yaml --free-ports", File.ReadAllText(config));
+            Assert.Contains("--expect **/*.expect.yaml --strict --free-ports", File.ReadAllText(config));
             Assert.Contains("\r\n", File.ReadAllText(instructions));
             Assert.DoesNotContain("\r\r", File.ReadAllText(config));
             Assert.Contains(JsonSerializer.Serialize(ConsoleExe), File.ReadAllText(config));
@@ -327,7 +329,7 @@ namespace NexaEmulator.Tests
             var command = json.RootElement.GetProperty("build").GetProperty("checks")[1].GetProperty("command").GetString()!;
             var args = command.Substring(command.IndexOf("\" ", StringComparison.Ordinal) + 2).Split(' ')
                 .Select(a => a.EndsWith(".yaml", StringComparison.Ordinal) ? TestSupport.Sample("scenario", a) : a).ToArray();
-            Assert.Equal(new[] { path, "--expect", TestSupport.Sample("scenario", "**/*.expect.yaml"), "--free-ports" }, args);
+            Assert.Equal(new[] { path, "--expect", TestSupport.Sample("scenario", "**/*.expect.yaml"), "--strict", "--free-ports" }, args);
 
             var output = new StringWriter();
             var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(args), output, CancellationToken.None);
