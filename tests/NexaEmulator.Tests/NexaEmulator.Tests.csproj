@@ -101,6 +101,7 @@
     <Compile Include="RemoteControlTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="ScreenTextTests.cs" />
+    <Compile Include="SecsLinkTests.cs" />
     <Compile Include="SecsLogTests.cs" />
     <Compile Include="SecsSessionTests.cs" />
     <Compile Include="SecsSmdTests.cs" />

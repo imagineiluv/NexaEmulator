@@ -39,6 +39,9 @@ namespace NexaEmulator.Desktop
         private LogSettings? _logs;
         private RemoteSettings? _remote;
 
+        // 이 화면은 SECS 연결(secs:)을 고치지 않는다. 읽은 그대로 다시 적는다.
+        private List<SecsLinkSettings>? _secs;
+
         /// <param name="path">고칠 설정 파일. null이거나 읽지 못하면 새 설정으로 시작한다.</param>
         /// <param name="folder">새 설정을 저장할 때 처음 보일 폴더.</param>
         public SettingsWindow(string? path, string? folder = null)
@@ -95,6 +98,7 @@ namespace NexaEmulator.Desktop
             _hasComments = HasOwnComments(text);
             _logs = settings.Logs?.Clone();
             _remote = settings.Remote?.Clone();
+            _secs = settings.Secs?.Select(s => s.Clone()).ToList();
             SetRows(settings.Devices);
             return true;
         }
@@ -105,6 +109,7 @@ namespace NexaEmulator.Desktop
             _hasComments = false;
             _logs = null;
             _remote = null;
+            _secs = null;
             SetRows(new[] { NewDevice("EQ01_PLC", 5000, "0.0.0.0") });
         }
 
@@ -306,6 +311,7 @@ namespace NexaEmulator.Desktop
             Devices = _rows.Select(r => r.ToSettings()).ToList(),
             Logs = _logs?.Clone(),
             Remote = _remote?.Clone(),
+            Secs = _secs?.Select(s => s.Clone()).ToList(),
             BaseDirectory = baseDirectory ?? BaseDirectory,
         };
 
@@ -455,6 +461,8 @@ namespace NexaEmulator.Desktop
                 device.WorkflowFolder = Rebase(device.WorkflowFolder, target, moved) ?? "workflows";
             }
 
+            foreach (var link in settings.Secs ?? new List<SecsLinkSettings>()) link.SmdFile = Rebase(link.SmdFile, target, moved);
+
             try
             {
                 settings.Validate();
@@ -508,6 +516,7 @@ namespace NexaEmulator.Desktop
             _path = path;
             _folder = target;
             _hasComments = false;
+            _secs = settings.Secs?.Select(s => s.Clone()).ToList();
             SavedPath = path;
             for (var i = 0; i < _rows.Count; i++)
             {

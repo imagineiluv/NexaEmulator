@@ -712,7 +712,7 @@ namespace NexaEmulator.Runtime
                     {
                         logFiles?.Watch(engine.Device, engine);
                         Watch(engine, console, options.Verbose, options.AgentLog);
-                    }).ConfigureAwait(false);
+                    }, options.FreePorts ? null : (Action<SecsLink>)(link => WatchSecs(link, console, options.Verbose || options.AgentLog))).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -730,7 +730,9 @@ namespace NexaEmulator.Runtime
                 }
 
                 if (host.RemoteError != null) console.Write(null, "경고", host.RemoteError);
-                if (host.Devices.All(d => d.Device is null))
+                if (options.FreePorts && settings.Secs?.Any(s => s.Enabled) == true)
+                    console.Write(null, null, "빈 포트로 따로 띄울 때는 SECS 연결(secs:)을 띄우지 않는다.");
+                if (host.Devices.All(d => d.Device is null) && host.Secs.All(s => s.Link is null))
                 {
                     console.Write(null, "오류", "띄운 장치가 없어 끝낸다.");
                     return (HeadlessExitCode.Device, true);
@@ -964,7 +966,43 @@ namespace NexaEmulator.Runtime
                 foreach (var problem in runtime.InitValues.Problems.Concat(runtime.Snapshot.Problems)) console.Write(runtime.Name, "경고", problem);
             }
 
+            foreach (var runtime in host.Secs)
+            {
+                var settings = runtime.Settings;
+                if (runtime.Link is null)
+                {
+                    if (settings.Enabled) failed = true;
+                    console.Write(runtime.Name, settings.Enabled ? "오류" : null, "SECS " + (settings.Enabled ? "띄우지 못했다: " : "띄우지 않았다: ") + runtime.Error);
+                    continue;
+                }
+
+                var session = settings.ToSession();
+                console.Write(runtime.Name, null,
+                    "SECS " + (settings.IsHost ? "호스트" : "장비") + " · " +
+                    (session.Mode == NexaGEM.Abstractions.ConnectionMode.Active ? "접속할 곳 " : "받는 곳 ") + session.Address + ":" + session.Port.ToString(CultureInfo.InvariantCulture) +
+                    " · 정의 " + runtime.Link.Smd.Messages.Count + "개");
+                foreach (var warning in runtime.Warnings) console.Write(runtime.Name, "경고", warning);
+            }
+
             return failed;
+        }
+
+        /// <summary>SECS 연결의 상태와, 정의와 형식이 다른 메시지를 적는다. <paramref name="verbose"/>면 오간 메시지를 모두 적는다.</summary>
+        private static void WatchSecs(SecsLink link, Lines console, bool verbose)
+        {
+            var name = link.Name;
+            link.StateChanged += (l, connected, text) => console.Write(name, null, "SECS " + text);
+            link.Message += (l, message) =>
+            {
+                var entry = message.Entry;
+                var title = entry.DirectionText + " " + entry.SxFy + (message.Name.Length > 0 ? " " + message.Name : string.Empty);
+                if (message.Differences.Count > 0)
+                    console.Write(name, "경고", "SECS " + title + "의 형식이 SMD 정의와 다르다: " + string.Join(" / ", message.Differences));
+                else if (entry.Problem != null)
+                    console.Write(name, "경고", "SECS " + title + "의 본문을 읽지 못했다: " + entry.Problem);
+                else if (verbose)
+                    console.Write(name, null, "SECS " + title);
+            };
         }
 
         private static void Watch(WorkflowEngine engine, Lines console, bool verbose, bool agent)

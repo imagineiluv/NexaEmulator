@@ -1,0 +1,14 @@
+# 창 없이 띄우는 SECS 연결(지어낸 예제). 콘솔 모드에서 쓴다: NexaEmulator.Console.exe samples\secs\emulator-secs.yaml
+# 상대 경로는 이 파일이 있는 폴더 기준이다. PLC 장치(devices:)와 같이 적어도 된다.
+secs:
+  - name: EQ01
+    role: equipment                 # 맡을 쪽: equipment(장비) 또는 host(호스트). 클라이언트가 호스트면 equipment
+    mode: passive                   # passive(포트를 열고 기다림) 또는 active(접속함). 클라이언트와 반대로
+    address: 127.0.0.1              # passive면 받을 주소(모든 주소는 0.0.0.0), active면 상대 주소
+    port: 5000
+    deviceId: 0                     # 클라이언트와 같게
+    smdFile: example.smd            # 메시지 정의. 받은 요청에 여기 적힌 응답으로 답한다
+    autoReply: all                  # all(응답 정의가 있으면 모두), marked(자동 응답을 켠 메시지만), off(답하지 않음)
+    # t3: 45                        # 초. t5, t6, t7, t8도 적을 수 있다
+    # linkTest: 30                  # 링크 테스트 간격(초). 0이면 보내지 않는다
+    # sendS1F13: true               # 연결되자마자 S1F13을 먼저 보낸다

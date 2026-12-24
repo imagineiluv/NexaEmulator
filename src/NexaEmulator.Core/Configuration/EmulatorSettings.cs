@@ -63,6 +63,9 @@ namespace NexaEmulator.Configuration
         /// <summary>127.0.0.1 원격 제어(HTTP, JSON). 생략하면 켜지 않는다.</summary>
         public RemoteSettings? Remote { get; set; }
 
+        /// <summary>창 없이 띄우는 SECS 연결(HSMS). 생략하면 없다.</summary>
+        public List<SecsLinkSettings>? Secs { get; set; }
+
         /// <summary>이 설정을 읽은 파일의 폴더. 상대 경로를 풀 때 쓴다.</summary>
         [YamlIgnore]
         public string BaseDirectory { get; set; } = Environment.CurrentDirectory;
@@ -107,6 +110,13 @@ namespace NexaEmulator.Configuration
             Remote?.Validate();
             var twice = Devices.GroupBy(d => d.Name.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (twice != null) throw new InvalidDataException("장치 이름 '" + twice.Key + "'이 두 번 나온다.");
+            if (Secs is null) return;
+            if (Secs.Any(s => s is null)) throw new InvalidDataException("secs에 빈 항목(- 만 있는 줄)이 있다.");
+            foreach (var link in Secs) link.Validate();
+            var twiceSecs = Secs.GroupBy(s => s.Name.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (twiceSecs != null) throw new InvalidDataException("SECS 연결 이름 '" + twiceSecs.Key + "'이 두 번 나온다.");
+            var shared = Secs.FirstOrDefault(s => Devices.Any(d => string.Equals(d.Name.Trim(), s.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
+            if (shared != null) throw new InvalidDataException("SECS 연결 이름 '" + shared.Name.Trim() + "'이 장치 이름과 같다.");
         }
 
         /// <summary>YAML 글. 맨 위에 짧은 안내 주석을 붙인다.</summary>
@@ -230,6 +240,98 @@ namespace NexaEmulator.Configuration
         }
 
         public RemoteSettings Clone() => (RemoteSettings)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// 창 없이 띄우는 SECS 연결 하나(HSMS). SECS 창의 연결 설정과 같은 값을 설정 파일에 적는다.
+    /// 받은 요청에는 <see cref="SmdFile"/>의 응답 정의로 답하고, 오간 메시지는 기록 폴더의 secs-이름-날짜.log에 남긴다.
+    /// </summary>
+    public sealed class SecsLinkSettings
+    {
+        /// <summary>이름. 콘솔 줄과 기록 파일 이름에 쓴다.</summary>
+        public string Name { get; set; } = "SECS";
+
+        /// <summary>맡을 쪽: equipment(장비) 또는 host(호스트).</summary>
+        public string Role { get; set; } = "equipment";
+
+        /// <summary>passive(포트를 열고 기다린다) 또는 active(접속한다).</summary>
+        public string Mode { get; set; } = "passive";
+
+        /// <summary>passive면 받을 주소(모든 주소는 0.0.0.0), active면 상대 주소.</summary>
+        public string Address { get; set; } = "127.0.0.1";
+
+        public int Port { get; set; } = 5000;
+
+        public int DeviceId { get; set; }
+
+        /// <summary>메시지 정의 파일. 생략하면 정의 없이 띄운다(S1F1과 S1F13에만 기본 답을 보낸다).</summary>
+        public string? SmdFile { get; set; }
+
+        /// <summary>받은 요청에 자동 응답: all(정의가 있으면 모두), marked(자동 응답을 켠 메시지만), off(하지 않음).</summary>
+        public string AutoReply { get; set; } = "all";
+
+        public int T3 { get; set; } = 45;
+
+        public int T5 { get; set; } = 10;
+
+        public int T6 { get; set; } = 5;
+
+        public int T7 { get; set; } = 10;
+
+        public int T8 { get; set; } = 5;
+
+        /// <summary>링크 테스트 간격(초). 0이면 보내지 않는다.</summary>
+        public int LinkTest { get; set; } = 30;
+
+        /// <summary>연결되자마자 S1F13을 먼저 보낸다.</summary>
+        public bool SendS1F13 { get; set; }
+
+        /// <summary>false면 띄우지 않는다.</summary>
+        public bool Enabled { get; set; } = true;
+
+        public SecsLinkSettings Clone() => (SecsLinkSettings)MemberwiseClone();
+
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(Name)) throw new InvalidDataException("SECS 연결 이름(name)이 비어 있다.");
+            if (Name.Trim().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidDataException("SECS 연결 이름 '" + Name.Trim() + "'에 파일 이름에 못 쓰는 글자가 있다(기록 파일 이름에 쓴다).");
+            if (!IsOneOf(Role, "equipment", "host")) throw new InvalidDataException("SECS 연결 " + Name + "의 role '" + Role + "'은 equipment 또는 host여야 한다.");
+            if (!IsOneOf(Mode, "passive", "active")) throw new InvalidDataException("SECS 연결 " + Name + "의 mode '" + Mode + "'는 passive 또는 active여야 한다.");
+            if (!IsOneOf(AutoReply, "all", "marked", "off")) throw new InvalidDataException("SECS 연결 " + Name + "의 autoReply '" + AutoReply + "'는 all, marked, off 가운데 하나여야 한다.");
+            if (DeviceId < 0 || DeviceId > 0x7FFF) throw new InvalidDataException("SECS 연결 " + Name + "의 deviceId " + DeviceId + "는 0~32767 안이어야 한다.");
+            var problem = ToSession().Problem();
+            if (problem != null) throw new InvalidDataException("SECS 연결 " + Name + ": " + problem);
+        }
+
+        /// <summary>세션 설정으로 바꾼다.</summary>
+        public Secs.SecsSessionSettings ToSession() => new Secs.SecsSessionSettings
+        {
+            Role = IsHost ? NexaGEM.Abstractions.EquipmentRole.Host : NexaGEM.Abstractions.EquipmentRole.Equipment,
+            Mode = Same(Mode, "active") ? NexaGEM.Abstractions.ConnectionMode.Active : NexaGEM.Abstractions.ConnectionMode.Passive,
+            Address = (Address ?? string.Empty).Trim(),
+            Port = Port,
+            DeviceId = (ushort)Math.Max(0, Math.Min(DeviceId, ushort.MaxValue)),
+            T3 = T3,
+            T5 = T5,
+            T6 = T6,
+            T7 = T7,
+            T8 = T8,
+            LinkTest = LinkTest,
+            SendS1F13 = SendS1F13,
+        };
+
+        /// <summary>호스트 노릇인지.</summary>
+        [YamlIgnore]
+        public bool IsHost => Same(Role, "host");
+
+        /// <summary>자동 응답 방식.</summary>
+        public Secs.AutoReplyMode ReplyMode() =>
+            Same(AutoReply, "off") ? Secs.AutoReplyMode.Off : Same(AutoReply, "marked") ? Secs.AutoReplyMode.Marked : Secs.AutoReplyMode.All;
+
+        private static bool Same(string? text, string value) => string.Equals((text ?? string.Empty).Trim(), value, StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsOneOf(string? text, params string[] values) => values.Any(v => Same(text, v));
     }
 
     /// <summary>에뮬레이터가 흉내 내는 설비 PLC 하나. 클라이언트 PLC 드라이버 설정의 IP·포트로 이 장치가 받는다.</summary>

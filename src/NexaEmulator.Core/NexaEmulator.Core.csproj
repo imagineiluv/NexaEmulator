@@ -101,6 +101,7 @@
     <Compile Include="Runtime\McRelay.cs" />
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Runtime\RemoteControlServer.cs" />
+    <Compile Include="Runtime\SecsLink.cs" />
     <Compile Include="Runtime\ServiceAccess.cs" />
     <Compile Include="Secs\SecsCommands.cs" />
     <Compile Include="Secs\SecsLog.cs" />

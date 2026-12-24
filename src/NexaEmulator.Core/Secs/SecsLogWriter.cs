@@ -17,6 +17,7 @@ namespace NexaEmulator.Secs
         private static readonly UTF8Encoding Utf8WithBom = new UTF8Encoding(true);
 
         private readonly object _gate = new object();
+        private readonly string _prefix;
         private StreamWriter? _writer;
         private DateTime _day;
         private bool _failed;
@@ -24,8 +25,10 @@ namespace NexaEmulator.Secs
 
         /// <param name="folder">기록 폴더. 없으면 만든다. 비우면 에뮬레이터 기록 폴더와 같은 곳.</param>
         /// <param name="keepDays">이 날수보다 오래된 secs- 파일을 지운다. 0이면 지우지 않는다.</param>
-        public SecsLogWriter(string? folder = null, int keepDays = LogSettings.DefaultKeepDays)
+        /// <param name="name">연결 이름. 주면 파일 이름이 secs-이름-yyyyMMdd.log가 된다(창 없이 띄운 연결마다 따로 적는다).</param>
+        public SecsLogWriter(string? folder = null, int keepDays = LogSettings.DefaultKeepDays, string? name = null)
         {
+            _prefix = string.IsNullOrWhiteSpace(name) ? Prefix : Prefix + "-" + name!.Trim();
             KeepDays = Math.Max(0, keepDays);
             Folder = Path.GetFullPath(string.IsNullOrWhiteSpace(folder) ? LogSettings.DefaultFolder : folder!);
         }
@@ -41,7 +44,7 @@ namespace NexaEmulator.Secs
 
         /// <summary>그 날짜의 파일 경로.</summary>
         public string PathFor(DateTime day) =>
-            Path.Combine(Folder, Prefix + "-" + day.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
+            Path.Combine(Folder, _prefix + "-" + day.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
 
         /// <summary>한 건을 적는다. 항목 이름을 같이 적으려면 <paramref name="names"/>에 정의의 본문을 준다.</summary>
         public void Write(LogEntry entry, SmdItem? names = null)
@@ -85,9 +88,9 @@ namespace NexaEmulator.Secs
             var oldest = today.AddDays(-KeepDays);
             try
             {
-                foreach (var path in Directory.EnumerateFiles(Folder, Prefix + "-????????.log"))
+                foreach (var path in Directory.EnumerateFiles(Folder, _prefix + "-????????.log"))
                 {
-                    var stamp = Path.GetFileNameWithoutExtension(path).Substring(Prefix.Length + 1);
+                    var stamp = Path.GetFileNameWithoutExtension(path).Substring(_prefix.Length + 1);
                     if (!DateTime.TryParseExact(stamp, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day >= oldest) continue;
                     try
                     {

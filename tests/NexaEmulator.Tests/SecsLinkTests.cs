@@ -1,0 +1,309 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using NexaEmulator.Configuration;
+using NexaEmulator.Runtime;
+using NexaEmulator.Secs;
+using NexaGEM.Abstractions;
+using NexaGEM.Abstractions.Exceptions;
+using Xunit;
+
+namespace NexaEmulator.Tests
+{
+    /// <summary>설정 파일의 secs: 로 창 없이 띄우는 SECS 연결.</summary>
+    public class SecsLinkTests
+    {
+        private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+
+        [Fact]
+        public async Task The_console_runs_a_secs_link_from_the_settings()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var port = FreePort();
+                File.Copy(TestSupport.Sample("secs", "example.smd"), Path.Combine(folder, "example.smd"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml,
+                    "secs:\n  - name: EQ01\n    role: equipment\n    mode: passive\n    address: 127.0.0.1\n    port: " + port + "\n    deviceId: 3\n    smdFile: example.smd\n" +
+                    "logs:\n  folder: logs\n");
+                var output = new SafeWriter();
+                using var stop = new CancellationTokenSource();
+                var run = HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = yaml }, output, stop.Token);
+                await TestSupport.EventuallyAsync(() => output.ToString().Contains("[EQ01] SECS 장비 · 받는 곳 127.0.0.1:" + port + " · 정의 16개"),
+                    "SECS 연결을 띄워야 한다:\n" + output);
+                Assert.Contains("Ctrl+C로 끝낸다.", output.ToString());
+
+                var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 2, T5 = 1 });
+                try
+                {
+                    var up = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    host.StateChanged += (connected, _) =>
+                    {
+                        if (connected) up.TrySetResult(true);
+                    };
+                    host.Start();
+                    await Within(up.Task);
+
+                    // 정의와 맞는 요청: SMD의 응답 정의로 답한다.
+                    var reply = await Within(host.SendAsync(2, 41, true, Item.L(Item.A("STOP"), Item.L())));
+                    Assert.Equal(42, reply!.Function);
+
+                    // 리스트의 항목 수가 정의와 다른 요청: 답은 하고, 형식이 다르다고 알린다.
+                    await Within(host.SendAsync(2, 41, true, Item.L(Item.A("STOP"))));
+                    await TestSupport.EventuallyAsync(() => output.ToString().Contains("[EQ01] 경고: SECS 받음 S2F41"), "형식이 다른 것을 알려야 한다:\n" + output);
+                    Assert.Contains("형식이 SMD 정의와 다르다: ", output.ToString());
+
+                    // 정의에 없는 요청에는 답하지 않는다.
+                    await Assert.ThrowsAsync<SecsTimeoutException>(() => host.SendAsync(7, 19, true, null));
+                }
+                finally
+                {
+                    await Within(host.DisposeAsync().AsTask());
+                }
+
+                stop.Cancel();
+                Assert.Equal(HeadlessExitCode.Ok, await Within(run));
+
+                // 연결마다 따로 적는다: secs-이름-날짜.log. 맞게 읽힌다.
+                var log = Directory.GetFiles(Path.Combine(folder, "logs"), "secs-EQ01-*.log").Single();
+                var entries = SecsLog.Read(SecsLog.ReadText(log), LogFormat.Auto);
+                Assert.Contains(entries, e => e.Stream == 2 && e.Function == 41 && e.Direction == LogDirection.Received);
+                Assert.Contains(entries, e => e.Stream == 2 && e.Function == 42 && e.Direction == LogDirection.Sent);
+                // 맞는 줄은 늘 적지 않고 -v일 때만 적는다.
+                Assert.DoesNotContain("SECS 보냄 S2F42", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task A_link_without_an_smd_answers_only_the_basic_requests_and_verbose_shows_every_message()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var port = FreePort();
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "secs:\n  - name: EQ01\n    port: " + port + "\nlogs:\n  enabled: false\n");
+                var output = new SafeWriter();
+                using var stop = new CancellationTokenSource();
+                var run = HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = yaml, Verbose = true }, output, stop.Token);
+                await TestSupport.EventuallyAsync(() => output.ToString().Contains("[EQ01] SECS 장비 · 받는 곳 127.0.0.1:" + port + " · 정의 0개"), "띄워야 한다:\n" + output);
+
+                var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, T3 = 2, T5 = 1 });
+                try
+                {
+                    var up = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    host.StateChanged += (connected, _) =>
+                    {
+                        if (connected) up.TrySetResult(true);
+                    };
+                    host.Start();
+                    await Within(up.Task);
+                    Assert.NotNull(await Within(host.SendAsync(1, 1, true, null)));
+                    await TestSupport.EventuallyAsync(() => output.ToString().Contains("[EQ01] SECS 보냄 S1F2"), "-v면 오간 메시지를 적어야 한다:\n" + output);
+                    Assert.Contains("[EQ01] SECS 받음 S1F1", output.ToString());
+                }
+                finally
+                {
+                    await Within(host.DisposeAsync().AsTask());
+                }
+
+                stop.Cancel();
+                Assert.Equal(HeadlessExitCode.Ok, await Within(run));
+                Assert.False(Directory.Exists(Path.Combine(folder, "logs")));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task A_link_whose_smd_cannot_be_read_is_not_started()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "secs:\n  - name: EQ01\n    port: " + FreePort() + "\n    smdFile: none.smd\n  - name: OFF\n    enabled: false\n");
+                var output = new SafeWriter();
+                var code = await Within(HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = yaml }, output, CancellationToken.None));
+                Assert.Equal(HeadlessExitCode.Device, code);
+                Assert.Contains("[EQ01] 오류: SECS 띄우지 못했다: SMD를 읽지 못했다(", output.ToString());
+                Assert.Contains("[OFF] SECS 띄우지 않았다: 설정에서 꺼져 있다", output.ToString());
+                Assert.Contains("오류: 띄운 장치가 없어 끝낸다.", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task The_check_reads_the_smd_and_finds_shared_ports()
+        {
+            var folder = NewFolder();
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                File.Copy(TestSupport.Sample("secs", "example.smd"), Path.Combine(folder, "example.smd"));
+                File.WriteAllText(Path.Combine(folder, "broken.smd"), "<SECSMessage><S1F1>");
+                var yaml = Path.Combine(folder, "emulator.yaml");
+
+                async Task<(int Code, string Text)> Check(string secs, string devices = "")
+                {
+                    File.WriteAllText(yaml, devices + "secs:\n" + secs);
+                    var output = new StringWriter();
+                    var code = await HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = yaml, CheckOnly = true }, output, CancellationToken.None);
+                    return (code, output.ToString());
+                }
+
+                // 레포의 예제 설정은 그대로 통과한다.
+                var sample = new StringWriter();
+                Assert.True(await HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = TestSupport.Sample("secs", "emulator-secs.yaml"), CheckOnly = true }, sample, CancellationToken.None)
+                            == HeadlessExitCode.Ok, sample.ToString());
+                Assert.Contains("문제 없음.", sample.ToString());
+
+                // 장치 없이 SECS 연결만 있어도 된다.
+                var ok = await Check("  - name: EQ01\n    port: 5000\n    smdFile: example.smd\n");
+                Assert.True(ok.Code == HeadlessExitCode.Ok, ok.Text);
+                Assert.Contains("문제 없음.", ok.Text);
+
+                var none = await Check("  - name: EQ01\n    port: 5000\n");
+                Assert.Equal(HeadlessExitCode.Ok, none.Code);
+                Assert.Contains("경고: SECS EQ01: smdFile이 없다. 정의 없이 띄우면 S1F1과 S1F13에만 답한다.", none.Text);
+
+                var missing = await Check("  - name: EQ01\n    port: 5000\n    smdFile: none.smd\n");
+                Assert.Equal(HeadlessExitCode.Settings, missing.Code);
+                Assert.Contains("오류: SECS EQ01: SMD 파일이 없다: ", missing.Text);
+
+                var broken = await Check("  - name: EQ01\n    port: 5000\n    smdFile: broken.smd\n");
+                Assert.Equal(HeadlessExitCode.Settings, broken.Code);
+                Assert.Contains("오류: SECS EQ01: SMD를 읽지 못했다(", broken.Text);
+
+                // 포트를 여는 연결끼리. 접속하는 쪽(active)은 겹쳐도 된다.
+                var shared = await Check("  - name: EQ01\n    port: 5000\n    smdFile: example.smd\n  - name: EQ02\n    address: 0.0.0.0\n    port: 5000\n    smdFile: example.smd\n" +
+                                         "  - name: HOST\n    role: host\n    mode: active\n    port: 5000\n    smdFile: example.smd\n");
+                Assert.Equal(HeadlessExitCode.Settings, shared.Code);
+                Assert.Contains("오류: SECS EQ01와 EQ02가 포트 5000을 같이 쓴다. 두 번째 연결은 받지 못한다.", shared.Text);
+                Assert.DoesNotContain("HOST가", shared.Text);
+
+                // 장치와도 본다.
+                var device = await Check("  - name: EQ01\n    port: 5000\n    smdFile: example.smd\n",
+                    "devices:\n  - name: EQ01_PLC\n    listenAddress: 0.0.0.0\n    port: 5000\n    mapFile: EQ01_PLC_MAP.xml\n");
+                Assert.Equal(HeadlessExitCode.Settings, device.Code);
+                Assert.Contains("[EQ01_PLC] 오류: SECS EQ01와 포트 5000을 같이 쓴다.", device.Text);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Theory]
+        [InlineData("role: both", "role 'both'은 equipment 또는 host여야 한다")]
+        [InlineData("mode: listen", "mode 'listen'는 passive 또는 active여야 한다")]
+        [InlineData("autoReply: some", "autoReply 'some'는 all, marked, off 가운데 하나여야 한다")]
+        [InlineData("port: 0", "포트는 1~65535 사이여야 한다")]
+        [InlineData("deviceId: 40000", "deviceId 40000는 0~32767 안이어야 한다")]
+        [InlineData("t3: 0", "T3은 1~3600초 사이여야 한다")]
+        [InlineData("name: \"A/B\"", "파일 이름에 못 쓰는 글자가 있다")]
+        [InlineData("smd: a.smd", "smd")]
+        public void A_wrong_value_is_refused_with_its_name(string line, string expected)
+        {
+            var ex = Assert.ThrowsAny<Exception>(() => EmulatorSettings.Parse("secs:\n  - " + line + "\n"));
+            Assert.Contains(expected, ex.Message);
+        }
+
+        [Fact]
+        public void Names_are_told_apart_and_the_settings_survive_a_save()
+        {
+            Assert.Contains("SECS 연결 이름 'EQ01'이 두 번 나온다",
+                Assert.Throws<InvalidDataException>(() => EmulatorSettings.Parse("secs:\n  - name: EQ01\n  - name: eq01\n    port: 5001\n")).Message);
+            Assert.Contains("SECS 연결 이름 'EQ01'이 장치 이름과 같다",
+                Assert.Throws<InvalidDataException>(() => EmulatorSettings.Parse(
+                    "devices:\n  - name: EQ01\n    port: 5000\n    mapFile: a.xml\nsecs:\n  - name: EQ01\n    port: 5001\n")).Message);
+
+            var settings = EmulatorSettings.Parse(
+                "secs:\n  - name: HOST\n    role: host\n    mode: active\n    address: 10.0.0.5\n    port: 5001\n    deviceId: 7\n    smdFile: a.smd\n    autoReply: marked\n    t3: 10\n    linkTest: 0\n    sendS1F13: true\n");
+            var again = EmulatorSettings.Parse(settings.ToYaml()).Secs!.Single();
+            var session = again.ToSession();
+            Assert.Equal(EquipmentRole.Host, session.Role);
+            Assert.Equal(ConnectionMode.Active, session.Mode);
+            Assert.Equal("10.0.0.5", session.Address);
+            Assert.Equal(5001, session.Port);
+            Assert.Equal((ushort)7, session.DeviceId);
+            Assert.Equal(10, session.T3);
+            Assert.Equal(0, session.LinkTest);
+            Assert.True(session.SendS1F13);
+            Assert.Equal(AutoReplyMode.Marked, again.ReplyMode());
+            Assert.Equal("a.smd", again.SmdFile);
+
+            // secs가 없는 설정에는 적지 않는다.
+            Assert.DoesNotContain("secs", EmulatorSettings.Parse("devices:\n  - name: EQ01\n    port: 5000\n    mapFile: a.xml\n").ToYaml());
+        }
+
+        private static async Task Within(Task task)
+        {
+            if (await Task.WhenAny(task, Task.Delay(Limit)) != task) throw new TimeoutException("제한 시간 안에 끝나지 않았다.");
+            await task;
+        }
+
+        private static async Task<T> Within<T>(Task<T> task)
+        {
+            if (await Task.WhenAny(task, Task.Delay(Limit)) != task) throw new TimeoutException("제한 시간 안에 끝나지 않았다.");
+            return await task;
+        }
+
+        private static string NewFolder()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-secslink-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+
+        private static int FreePort()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            return port;
+        }
+
+        /// <summary>실행기는 여러 스레드에서 쓰고 시험은 그동안 읽는다.</summary>
+        private sealed class SafeWriter : StringWriter
+        {
+            private readonly object _gate = new object();
+
+            public override void Write(char value)
+            {
+                lock (_gate) base.Write(value);
+            }
+
+            public override void Write(string? value)
+            {
+                lock (_gate) base.Write(value);
+            }
+
+            public override void WriteLine(string? value)
+            {
+                lock (_gate) base.WriteLine(value);
+            }
+
+            public override string ToString()
+            {
+                lock (_gate) return base.ToString();
+            }
+        }
+    }
+}

@@ -352,6 +352,8 @@ namespace NexaEmulator.Desktop
         private void WatchRemote(EmulatorHost host)
         {
             if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어를 켜지 못했다", host.RemoteError);
+            if (host.Settings.Secs?.Any(s => s.Enabled) == true)
+                Notify(NoticeLevel.Info, "이 설정의 SECS 연결(secs:)은 화면에서 띄우지 않는다", "콘솔 모드(NexaEmulator.Console.exe)에서만 띄운다. 화면에서는 SECS 창을 쓴다.");
             if (!(host.Remote is RemoteControlServer remote)) return;
             Notify(NoticeLevel.Info, remote.Description);
             _logFiles?.Watch(remote);

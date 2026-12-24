@@ -6,11 +6,38 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
+using NexaEmulator.Secs;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 
 namespace NexaEmulator.Runtime
 {
+    /// <summary>설정의 SECS 연결 하나와, 띄운 결과.</summary>
+    public sealed class SecsRuntime
+    {
+        internal SecsRuntime(SecsLinkSettings settings, SecsLink? link, string? error, IReadOnlyList<string>? warnings = null)
+        {
+            Settings = settings;
+            Link = link;
+            Error = error;
+            Warnings = warnings ?? new string[0];
+        }
+
+        public SecsLinkSettings Settings { get; }
+
+        /// <summary>띄우지 못했으면 null(<see cref="Error"/>에 이유).</summary>
+        public SecsLink? Link { get; }
+
+        public string? Error { get; }
+
+        /// <summary>띄웠지만 알릴 것(SMD에 고칠 곳이 있다, 기록 파일을 쓰지 못한다).</summary>
+        public IReadOnlyList<string> Warnings { get; }
+
+        public string Name => Settings.Name.Trim();
+
+        public override string ToString() => Name;
+    }
+
     /// <summary>설정의 장치 하나와, 그 장치를 띄운 결과.</summary>
     public sealed class DeviceRuntime
     {
@@ -62,6 +89,9 @@ namespace NexaEmulator.Runtime
 
         public IReadOnlyList<DeviceRuntime> Devices { get; }
 
+        /// <summary>설정의 <c>secs:</c> 연결. 띄우지 않기로 했으면(화면) 비어 있다.</summary>
+        public IReadOnlyList<SecsRuntime> Secs { get; private set; } = new SecsRuntime[0];
+
         /// <summary>원격 제어 서버(설정의 remote가 켜져 있고 포트를 열었으면). 못 열었으면 null이고 <see cref="RemoteError"/>에 이유.</summary>
         public RemoteControlServer? Remote { get; private set; }
 
@@ -72,7 +102,11 @@ namespace NexaEmulator.Runtime
         /// 장치를 차례로 띄운다. 장치 하나의 실패는 그 장치의 <see cref="DeviceRuntime.Error"/>에 담고 나머지를 띄운다.
         /// 그래도 예외가 나가면(설정이 비었거나 하는 등) 이미 띄운 장치를 모두 닫은 뒤 던진다. 포트가 열린 채 남지 않는다.
         /// </summary>
-        public static async Task<EmulatorHost> StartAsync(EmulatorSettings settings, Action<WorkflowEngine>? beforeStart = null)
+        /// <param name="beforeSecsStart">
+        /// 주면 설정의 <c>secs:</c> 연결도 띄우고, 연결마다 시작하기 전에 부른다(사건을 놓치지 않게 여기서 붙인다).
+        /// 없으면 SECS 연결은 띄우지 않는다(화면에서는 SECS 창을 쓴다).
+        /// </param>
+        public static async Task<EmulatorHost> StartAsync(EmulatorSettings settings, Action<WorkflowEngine>? beforeStart = null, Action<SecsLink>? beforeSecsStart = null)
         {
             if (settings is null) throw new ArgumentNullException(nameof(settings));
             var devices = new List<DeviceRuntime>();
@@ -96,6 +130,8 @@ namespace NexaEmulator.Runtime
             }
 
             var host = new EmulatorHost(settings, devices);
+            if (beforeSecsStart != null && settings.Secs is { Count: > 0 } secs)
+                host.Secs = secs.Select(s => StartSecs(settings, s, beforeSecsStart)).ToList();
             if (settings.Remote is RemoteSettings remote && remote.Enabled)
             {
                 try
@@ -123,9 +159,21 @@ namespace NexaEmulator.Runtime
             // 원격 요청이 닫는 장치를 건드리지 않게 먼저 닫는다.
             Remote?.Dispose();
 
+            var errors = new List<Exception>();
+            foreach (var runtime in Secs)
+            {
+                try
+                {
+                    if (runtime.Link != null) await runtime.Link.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
+            }
+
             // 엔진을 먼저 모두 멈춘다. 장치끼리 기다리는 시간이 쌓이지 않게 함께 기다린다.
             var engines = Devices.Where(d => d.Engine != null).Select(d => d.Engine!).ToList();
-            var errors = new List<Exception>();
             try
             {
                 await Task.WhenAll(engines.Select(e => e.StopAsync(StopTimeout))).ConfigureAwait(false);
@@ -158,6 +206,45 @@ namespace NexaEmulator.Runtime
 
             if (errors.Count == 1) throw errors[0];
             if (errors.Count > 1) throw new AggregateException("장치를 닫다가 예외가 " + errors.Count + "개 났다.", errors);
+        }
+
+        /// <summary>SECS 연결 하나를 띄운다. SMD를 읽지 못하면 띄우지 않고 이유를 담는다. 포트는 연결이 스스로 열고, 못 열면 상태로 알린다.</summary>
+        private static SecsRuntime StartSecs(EmulatorSettings root, SecsLinkSettings settings, Action<SecsLink> beforeStart)
+        {
+            if (!settings.Enabled) return new SecsRuntime(settings, null, "설정에서 꺼져 있다(enabled: false).");
+            var warnings = new List<string>();
+            SmdFile smd;
+            var smdPath = root.Resolve(settings.SmdFile);
+            if (smdPath is null)
+            {
+                smd = SmdFile.Create();
+            }
+            else
+            {
+                try
+                {
+                    smd = SmdFile.Load(smdPath);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SmdException || ex is System.Xml.XmlException)
+                {
+                    return new SecsRuntime(settings, null, "SMD를 읽지 못했다(" + smdPath + "): " + ex.Message);
+                }
+
+                var toFix = SmdLint.Check(smd).Count(p => !p.IsNote);
+                if (toFix > 0) warnings.Add("SMD 정의에 고칠 곳이 " + toFix + "군데 있다(" + smdPath + "). SECS 창의 \"SMD 검사\"로 본다.");
+            }
+
+            SecsLogWriter? log = null;
+            if (root.Logs?.Enabled != false)
+            {
+                log = new SecsLogWriter(root.LogFolder(), root.Logs?.KeepDays ?? LogSettings.DefaultKeepDays, settings.Name);
+                log.Failed += text => EmulatorLog.Warning("SECS " + settings.Name.Trim(), text);
+            }
+
+            var link = new SecsLink(settings, smd, log);
+            beforeStart(link);
+            link.Start();
+            return new SecsRuntime(settings, link, null, warnings);
         }
 
         private static async Task<DeviceRuntime> StartDeviceAsync(EmulatorSettings root, DeviceSettings settings, Action<WorkflowEngine>? beforeStart)
