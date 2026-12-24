@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
@@ -209,6 +212,153 @@ namespace NexaEmulator.Tests
             }
         }
 
+        [Fact]
+        public async Task The_remote_control_shows_a_link_and_sends_through_it()
+        {
+            var port = FreePort();
+            var settings = EmulatorSettings.Parse("secs:\n  - name: EQ01\n    port: " + port + "\n    deviceId: 3\n    t3: 1\n    smdFile: example.smd\n");
+            settings.BaseDirectory = TestSupport.Sample("secs");
+            settings.Logs = new LogSettings { Enabled = false };
+            settings.Remote = new RemoteSettings { Port = 0 };
+            await using var emulator = await EmulatorHost.StartAsync(settings, null, link => { });
+            Assert.Null(emulator.RemoteError);
+            var remote = emulator.Remote!;
+            var acts = new List<string>();
+            remote.Acted += (s, e) =>
+            {
+                lock (acts) acts.Add(e.Device + ": " + e.Text);
+            };
+
+            // 붙기 전: 보낼 수 없다.
+            var (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"message\": \"S6F11_LotStarted\"}");
+            Assert.Equal(409, code);
+            Assert.Contains("연결되어 있지 않다", json.RootElement.GetProperty("error").GetString());
+
+            // 상대(호스트): S6F11에는 예제 SMD의 S6F12로 답한다.
+            var smd = SmdFile.Load(TestSupport.Sample("secs", "example.smd"));
+            var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 2, T5 = 1 })
+            {
+                ReplyPicker = request => Task.FromResult(ReplyFinder.Find(smd, request, EquipmentRole.Host)),
+            };
+            try
+            {
+                host.Start();
+                await TestSupport.EventuallyAsync(() => emulator.Secs[0].Link!.IsConnected, "붙어야 한다", 20000);
+
+                (code, json) = await SendAsync(remote, "GET", "/api/secs");
+                Assert.Equal(200, code);
+                var listed = json.RootElement.GetProperty("secs")[0];
+                Assert.Equal("EQ01", listed.GetProperty("name").GetString());
+                Assert.Equal("equipment", listed.GetProperty("role").GetString());
+                Assert.Equal("passive", listed.GetProperty("mode").GetString());
+                Assert.Equal("127.0.0.1:" + port, listed.GetProperty("endpoint").GetString());
+                Assert.True(listed.GetProperty("connected").GetBoolean());
+                Assert.Equal(16, listed.GetProperty("definitions").GetInt32());
+                (code, json) = await SendAsync(remote, "GET", "/api/status");
+                Assert.Equal("EQ01", json.RootElement.GetProperty("secs")[0].GetProperty("name").GetString());
+                (code, json) = await SendAsync(remote, "GET", "/api");
+                Assert.Contains(json.RootElement.GetProperty("endpoints").EnumerateArray(), e => e.GetString()!.StartsWith("POST   /api/secs/{연결}/send"));
+
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/eq01/definitions");
+                Assert.Equal(200, code);
+                var lot = json.RootElement.GetProperty("definitions").EnumerateArray().Single(d => d.GetProperty("name").GetString() == "S6F11_LotStarted");
+                Assert.Equal("S6F11", lot.GetProperty("sxfy").GetString());
+                Assert.True(lot.GetProperty("wait").GetBoolean());
+
+                // SMD의 이름으로 보낸다. 요청이면 답을 돌려준다.
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"message\": \"S6F11_LotStarted\"}");
+                Assert.True(code == 200, json.RootElement.GetRawText());
+                Assert.Equal("S6F11 W", json.RootElement.GetProperty("sent").GetString());
+                Assert.Equal("S6F11_LotStarted", json.RootElement.GetProperty("name").GetString());
+                Assert.Equal("S6F12", json.RootElement.GetProperty("reply").GetProperty("sxfy").GetString());
+                Assert.StartsWith("<B", json.RootElement.GetProperty("reply").GetProperty("body").GetString());
+                lock (acts) Assert.Contains("EQ01: SECS 보냄 S6F11 W S6F11_LotStarted", acts);
+
+                // 정의 없이: Stream·Function과 본문 글. 답을 기다리지 않게도 보낸다.
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"stream\": 1, \"function\": 1}");
+                Assert.True(code == 200, json.RootElement.GetRawText());
+                Assert.Equal("S1F2", json.RootElement.GetProperty("reply").GetProperty("sxfy").GetString());
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"stream\": 6, \"function\": 11, \"wait\": false, \"body\": \"<L [1] <A 'X'>>\"}");
+                Assert.True(code == 200, json.RootElement.GetRawText());
+                Assert.Equal("S6F11", json.RootElement.GetProperty("sent").GetString());
+                Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("reply").ValueKind);
+
+                // 답이 없으면 T3 뒤에 504.
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"stream\": 7, \"function\": 19, \"body\": \"<B 0x01>\"}");
+                Assert.Equal(504, code);
+                Assert.Contains("S7F19 W의 답을 받지 못했다. T3 시간이 지났다.", json.RootElement.GetProperty("error").GetString());
+
+                // 틀린 요청.
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"message\": \"NOPE\"}");
+                Assert.Equal(404, code);
+                Assert.Contains("GET /api/secs/EQ01/definitions", json.RootElement.GetProperty("error").GetString());
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"stream\": 1, \"function\": 1, \"body\": \"<L [1\"}");
+                Assert.Equal(400, code);
+                Assert.Contains("body를 읽지 못했다", json.RootElement.GetProperty("error").GetString());
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"stream\": 200, \"function\": 1}");
+                Assert.Equal(400, code);
+                (code, json) = await SendAsync(remote, "POST", "/api/secs/EQ01/send", "{\"message\": \"S6F12_EventReportAck\"}");
+                Assert.Equal(409, code);
+                Assert.Contains("답할 요청", json.RootElement.GetProperty("error").GetString());
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ02");
+                Assert.Equal(404, code);
+                Assert.Contains("있는 연결: EQ01", json.RootElement.GetProperty("error").GetString());
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ01/send");
+                Assert.Equal(405, code);
+
+                // 오간 메시지: 번호, 방향, 이름, 본문 글, 정의와 다른 점.
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ01/messages?max=500");
+                Assert.Equal(200, code);
+                var messages = json.RootElement.GetProperty("messages").EnumerateArray().ToList();
+                var first = messages.First(m => m.GetProperty("sxfy").GetString() == "S6F11 W");
+                Assert.Equal("sent", first.GetProperty("direction").GetString());
+                Assert.Equal("S6F11_LotStarted", first.GetProperty("name").GetString());
+                Assert.Contains("LOT", first.GetProperty("body").GetString());
+                var ack = messages.First(m => m.GetProperty("sxfy").GetString() == "S6F12");
+                Assert.Equal("received", ack.GetProperty("direction").GetString());
+                Assert.Equal(first.GetProperty("systemBytes").GetString(), ack.GetProperty("systemBytes").GetString());
+                var wrong = messages.Single(m => m.GetProperty("sxfy").GetString() == "S6F11");
+                Assert.NotEmpty(wrong.GetProperty("differences").EnumerateArray());
+                var last = json.RootElement.GetProperty("next").GetInt64();
+                Assert.Equal(messages.Last().GetProperty("number").GetInt64(), last);
+
+                // since 뒤의 것만.
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ01/messages?since=" + first.GetProperty("number").GetInt64() + "&max=1");
+                Assert.Equal(ack.GetProperty("number").GetInt64(), json.RootElement.GetProperty("messages").EnumerateArray().Single().GetProperty("number").GetInt64());
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ01/messages?since=" + last);
+                Assert.Empty(json.RootElement.GetProperty("messages").EnumerateArray());
+                Assert.Equal(last, json.RootElement.GetProperty("next").GetInt64());
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ01/messages?max=0");
+                Assert.Equal(400, code);
+
+                (code, json) = await SendAsync(remote, "GET", "/api/secs/EQ01");
+                Assert.True(json.RootElement.GetProperty("different").GetInt64() >= 1);
+                Assert.Equal(last, json.RootElement.GetProperty("lastMessage").GetInt64());
+            }
+            finally
+            {
+                await Within(host.DisposeAsync().AsTask());
+            }
+        }
+
+        [Fact]
+        public async Task The_remote_control_says_when_there_is_no_link()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
+            settings.Devices[0].Port = 0;
+            settings.Logs = new LogSettings { Enabled = false };
+            settings.Remote = new RemoteSettings { Port = 0 };
+            await using var emulator = await EmulatorHost.StartAsync(settings);
+            var (code, json) = await SendAsync(emulator.Remote!, "GET", "/api/secs");
+            Assert.Equal(200, code);
+            Assert.Empty(json.RootElement.GetProperty("secs").EnumerateArray());
+            (code, json) = await SendAsync(emulator.Remote!, "GET", "/api/secs/EQ01");
+            Assert.Equal(404, code);
+            Assert.Contains("띄운 SECS 연결이 없다", json.RootElement.GetProperty("error").GetString());
+            (code, json) = await SendAsync(emulator.Remote!, "GET", "/api/status");
+            Assert.False(json.RootElement.TryGetProperty("secs", out _));
+        }
+
         [Theory]
         [InlineData("role: both", "role 'both'은 equipment 또는 host여야 한다")]
         [InlineData("mode: listen", "mode 'listen'는 passive 또는 active여야 한다")]
@@ -262,6 +412,25 @@ namespace NexaEmulator.Tests
         {
             if (await Task.WhenAny(task, Task.Delay(Limit)) != task) throw new TimeoutException("제한 시간 안에 끝나지 않았다.");
             return await task;
+        }
+
+        private static async Task<(int Status, JsonDocument Json)> SendAsync(RemoteControlServer remote, string method, string path, string? body = null)
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync("127.0.0.1", remote.LocalEndPoint.Port);
+            var stream = client.GetStream();
+            var bytes = body is null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(body);
+            var head = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + remote.LocalEndPoint.Port.ToString(CultureInfo.InvariantCulture) + "\r\n" +
+                       (bytes.Length > 0 ? "Content-Type: application/json\r\nContent-Length: " + bytes.Length.ToString(CultureInfo.InvariantCulture) + "\r\n" : string.Empty) + "\r\n";
+            var headBytes = Encoding.ASCII.GetBytes(head);
+            await stream.WriteAsync(headBytes, 0, headBytes.Length);
+            await stream.WriteAsync(bytes, 0, bytes.Length);
+            var response = new MemoryStream();
+            await stream.CopyToAsync(response);
+            var text = Encoding.UTF8.GetString(response.ToArray());
+            var split = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            Assert.True(split > 0, "응답 머리가 없다: " + text);
+            return (int.Parse(text.Substring(9, 3), CultureInfo.InvariantCulture), JsonDocument.Parse(text.Substring(split + 4)));
         }
 
         private static string NewFolder()

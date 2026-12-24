@@ -305,6 +305,10 @@ client:
 | `GET`·`PUT`·`DELETE /api/devices/{장치}/faults` | 통신 이상 보기·넣기·모두 끄기. `{"scope": "writes", "tag": "LOT_START_REPLY", "delayMs": 0, "response": "errorEndCode", "endCode": "C05B", "count": 2, "disconnectEverySeconds": 0}` |
 | `POST /api/devices/{장치}/disconnect`, `/suspend`, `/resume` | 클라이언트 연결 끊기, 연결 끊고 새 접속 막기, 다시 받기 |
 | `GET`·`PUT /api/devices/{장치}/snapshot` | 메모리 상태(태그 탭 "상태 저장"과 같은 JSON) 받기·되돌리기 |
+| `GET /api/secs`, `/api/secs/{연결}` | 창 없이 띄운 SECS 연결(설정의 `secs:`): 역할·방식·주소, 연결 여부와 상태 글, 정의 수, 보낸·받은·형식이 다른 메시지 수 |
+| `GET /api/secs/{연결}/definitions` | SMD의 메시지 정의(이름, SxFy, 방향, W). 보낼 때 이 이름을 쓴다 |
+| `GET /api/secs/{연결}/messages` | 오간 메시지(번호, 시각, 방향, SxFy, 정의 이름, 본문 글, 정의와 다른 점). `?since=번호` 뒤의 것부터, `?max=개수`(기본 50, 1~500). 끝의 `next`를 다음 `since`로 쓴다. 최근 500개까지 기억한다 |
+| `POST /api/secs/{연결}/send` | 메시지를 보낸다. 아래 [원격 제어로 보내기](#원격-제어로-보내기) |
 
 ```powershell
 $api = "http://127.0.0.1:8790/api/devices/EQ01_PLC"
@@ -1005,8 +1009,37 @@ secs:
 - **기록 파일:** 오간 메시지를 기록 폴더(`logs.folder`)의 `secs-이름-yyyyMMdd.log`에 남긴다. SECS 창의 로그 뷰어로 열 수 있다. `logs.enabled: false`면 남기지 않는다.
 - **검사(`--check`):** SMD 파일을 읽어 보고(없거나 못 읽으면 오류, 고칠 곳은 경고), 포트를 여는 연결끼리나 PLC 장치와 포트가 겹치면 오류로 적는다.
 - **종료 코드:** SMD를 읽지 못한 연결은 띄우지 않는다. 띄운 것이 하나도 없으면 종료 코드 3으로 끝난다.
-- **아직 없는 것:** 창 없이 띄운 연결로 메시지를 골라 보내기(워크플로우 노드, 원격 제어, MCP 도구)와 기대 시험의 SECS 단계. 통신 이상 흉내(틀린 응답, Select 안 함)는 SECS 창에서만 된다.
+- **아직 없는 것:** 워크플로우의 SECS 노드와 기대 시험의 SECS 단계. 통신 이상 흉내(틀린 응답, Select 안 함)는 SECS 창에서만 된다.
 - **화면에서는:** 메인 창은 `secs:`를 띄우지 않고 알림으로 알린다(화면에서는 SECS 창을 쓴다). 설정 편집 화면은 `secs:`를 고치지 않고 저장할 때 그대로 적는다. `--free-ports`로 따로 띄울 때도 띄우지 않는다.
+
+#### 원격 제어로 보내기
+
+원격 제어를 켜면(`remote:` 또는 `--remote 포트`) 창 없이 띄운 연결로 메시지를 보내고, 오간 메시지를 읽는다. 스크립트로 이벤트(S6F11)나 알람(S5F1)을 보낼 때 쓴다.
+
+```powershell
+.\NexaEmulator.Console.exe samples\secs\emulator-secs.yaml --remote 8790
+```
+
+```powershell
+$api = "http://127.0.0.1:8790/api/secs/EQ01"
+Invoke-RestMethod $api                                  # 연결 상태
+Invoke-RestMethod "$api/definitions"                    # SMD의 메시지 이름
+Invoke-RestMethod "$api/send" -Method Post -ContentType application/json -Body '{"message": "S6F11_LotStarted"}'
+Invoke-RestMethod "$api/send" -Method Post -ContentType application/json -Body '{"stream": 5, "function": 1, "body": "<L [3] <B 0x80> <U4 1001> <A \"OVER TEMP\">>"}'
+Invoke-RestMethod "$api/messages?since=0&max=20"        # 오간 메시지
+```
+
+| 본문 항목 | 내용 |
+| --- | --- |
+| `message` | SMD의 메시지 이름. Stream, Function, W, 본문을 그 정의에서 가져온다(값의 자리표시도 채운다). |
+| `stream`, `function` | `message` 없이 보낼 때. |
+| `wait` | 답을 기다릴지. 적지 않으면 정의의 W, 정의 없이 보낼 때는 요청(홀수 Function)이면 기다린다. |
+| `body` | 본문 글(SECS 창의 "글" 보기와 같은 표기). 주면 정의의 본문 대신 이것을 보낸다. 빈 글이면 본문 없이 보낸다. |
+
+- 요청(W)이면 답을 기다려 `reply`(SxFy와 본문 글)로 돌려준다. 답을 기다리지 않으면 `reply`는 null이다.
+- 붙어 있지 않거나, 응답(짝수 Function)을 보내는데 답할 요청이 와 있지 않으면 409. T3 안에 답이 없으면 504. SMD에 없는 이름은 404, 읽지 못하는 본문 글은 400.
+- 화면(메인 창)은 `secs:`를 띄우지 않으므로 거기서는 `/api/secs`가 빈 목록이다.
+- MCP 서버(`--mcp`)에서는 `emu_api` 도구로 같은 경로를 부른다(path `/secs/EQ01/send`).
 
 ### SECS 예제
 
@@ -1046,6 +1079,7 @@ secs:
 - SECS 시뮬레이터의 창을 시험에서 만들어, 호스트 노릇을 하는 세션과 HSMS(TCP)로 붙였다. 받은 요청에 SMD의 응답으로 답하기, 골라 보내기, 손으로 답하기, "기록 안 함", 기록 파일을 확인했다(테스트 `SecsWindowTests`). 응답 지연, 끊기, 다시 보내기, SMD에 넣기도 같은 시험이 본다. 세션끼리 주고받기, 끊긴 뒤 다시 붙기, 자동 응답 세 가지, 쓰이고 있는 포트 알리기, 접속을 기다리다 바로 멈추기는 `SecsSessionTests`가 본다.
 - 창 없는 SECS 연결: 설정 파일의 `secs:`만으로 콘솔 실행 파일 둘(장비·Passive, 호스트·Active)을 띄워 서로 붙이고 S1F13과 답이 오가는 것, 연결마다 기록 파일이 생기는 것을 실제 실행 파일로 봤다. 호스트 세션의 요청에 SMD의 응답으로 답하기, 형식이 다른 요청의 경고, `--check`는 시험으로 확인했다(테스트 `SecsLinkTests`).
 - 콘솔의 `--smd-from-log`로 예제 로그에서 SMD를 만들었다(정의 4개. 있는 파일은 덮어쓰지 않는다).
+- 원격 제어의 `/api/secs`: 콘솔 실행 파일 둘을 붙여 놓고 `curl`로 S6F11을 이름으로, S5F1을 본문 글로 보내 답(S6F12, S5F2)을 받고, 오간 메시지를 읽었다. MCP의 `emu_api`로 닿는 것은 시험으로 확인했다(테스트 `McpServerTests`).
 - SMD를 열어 그대로 저장하면 정의가 모두 같고, 모르는 헤더 항목이 남는다. 표준 메시지 36개가 모두 파일로 갔다가 돌아온다(테스트 `SecsSmdTests`).
 - 형식 검사: 적힌 개수와 항목 수가 다른 SMD, 개수 표기가 내용과 다른 본문 글과 로그, 리스트의 항목 수가 정의와 다른 메시지를 받았을 때의 알림을 시험으로 확인했다(테스트 `SecsSmdTests`, `SecsLogTests`, `SecsWindowTests`). 실제 사양서로 만든 SMD로는 보지 않았다.
 - 로그 뷰어가 이 프로그램의 기록 파일, NexaGEM 트레이스 파일과 로거 출력, 여러 줄 본문, 형식 파일로 더한 예제 로그를 읽는다. 로그로 만든 SMD로 그 로그를 비교하면 모두 맞는다(테스트 `SecsLogTests`, `SecsWindowTests`).

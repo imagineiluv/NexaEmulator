@@ -6,20 +6,22 @@ using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Secs;
 using NexaGEM.Abstractions;
-using NexaGEM.SecsCore;
-using NexaGEM.SecsCore.SecsII;
 
 namespace NexaEmulator.Runtime
 {
     /// <summary>오간 SECS 메시지 한 건과, SMD 정의와 견준 결과.</summary>
     public sealed class SecsLinkMessage
     {
-        internal SecsLinkMessage(LogEntry entry, SmdMessage? definition, IReadOnlyList<string> differences)
+        internal SecsLinkMessage(long number, LogEntry entry, SmdMessage? definition, IReadOnlyList<string> differences)
         {
+            Number = number;
             Entry = entry;
             Definition = definition;
             Differences = differences;
         }
+
+        /// <summary>이 연결에서 몇 번째 메시지인지(1부터). 그 뒤의 것만 읽을 때 쓴다.</summary>
+        public long Number { get; }
 
         public LogEntry Entry { get; }
 
@@ -51,6 +53,7 @@ namespace NexaEmulator.Runtime
         private long _sent;
         private long _received;
         private long _different;
+        private long _number;
         private volatile string _state = string.Empty;
         private int _disposed;
 
@@ -123,6 +126,20 @@ namespace NexaEmulator.Runtime
             }
         }
 
+        /// <summary><paramref name="since"/>번 뒤의 메시지를 앞에서부터 <paramref name="max"/>개. 0이면 기억하는 것 가운데 가장 최근 <paramref name="max"/>개.</summary>
+        public IReadOnlyList<SecsLinkMessage> After(long since, int max)
+        {
+            if (since <= 0) return Recent(max);
+            lock (_gate) return _recent.Where(m => m.Number > since).Take(Math.Max(0, max)).ToArray();
+        }
+
+        /// <summary>마지막 메시지의 번호. 없으면 0.</summary>
+        public long LastNumber => Interlocked.Read(ref _number);
+
+        /// <summary>정의 없이 보낸다. 요청(W)이면 답을 기다려 돌려주고, 아니면 null.</summary>
+        public Task<SecsMessage?> SendAsync(byte stream, byte function, bool wait, Item? body, string? name = null) =>
+            _session.SendAsync(stream, function, wait, body, name);
+
         /// <summary>이름으로 정의를 찾는다(대소문자 구분 없이). 없으면 null.</summary>
         public SmdMessage? Find(string messageName) =>
             Smd.Messages.FirstOrDefault(m => string.Equals(m.Name, (messageName ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase));
@@ -157,9 +174,10 @@ namespace NexaEmulator.Runtime
             else Interlocked.Increment(ref _received);
             if (definition is not null && differences.Count > 0) Interlocked.Increment(ref _different);
 
-            var message = new SecsLinkMessage(entry, definition, differences);
+            SecsLinkMessage message;
             lock (_gate)
             {
+                message = new SecsLinkMessage(Interlocked.Increment(ref _number), entry, definition, differences);
                 _recent.Enqueue(message);
                 while (_recent.Count > MaxRecent) _recent.Dequeue();
             }

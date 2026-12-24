@@ -244,6 +244,31 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task The_api_tool_reaches_a_secs_link_from_the_settings()
+        {
+            using var folder = new SampleFolder();
+            File.AppendAllText(folder.Settings, "secs:\n  - name: EQ01\n    port: " + FreePort().ToString(CultureInfo.InvariantCulture) + "\n");
+            await using var mcp = new Harness(folder.Settings);
+            var (started, startFailed) = await mcp.CallAsync("emu_start");
+            Assert.False(startFailed, started);
+
+            var (list, _) = await mcp.CallAsync("emu_api", new JsonObject { ["path"] = "/secs" });
+            Assert.StartsWith("200 ", list);
+            Assert.Contains("EQ01", list);
+            Assert.Contains("접속을 기다린다", list);
+
+            // 붙은 상대가 없으면 보내지 못한다고 알린다.
+            var (send, _) = await mcp.CallAsync("emu_api",
+                new JsonObject { ["method"] = "POST", ["path"] = "/secs/EQ01/send", ["body"] = new JsonObject { ["stream"] = 1, ["function"] = 1 } });
+            Assert.StartsWith("409 ", send);
+            Assert.Contains("연결되어 있지 않다", send);
+
+            // 연결 상태는 진행 기록에도 남는다.
+            Assert.Contains("[EQ01] SECS ", (await mcp.CallAsync("emu_log")).Text);
+            Assert.Contains("종료 코드 0", (await mcp.CallAsync("emu_stop")).Text);
+        }
+
+        [Fact]
         public async Task Calls_run_side_by_side_so_ping_answers_during_a_long_call()
         {
             using var folder = new SampleFolder();
