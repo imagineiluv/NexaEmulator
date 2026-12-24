@@ -219,14 +219,15 @@ namespace NexaEmulator.Tests
             await using var host = await StartSampleAsync();
             var device = host.Devices.Single().Device!;
             var file = ExpectationFile.Parse(
-                "timeout: 5s\n" +
+                "timeout: 60s\n" +
                 "expectations:\n" +
-                "  - name: 응답 수량은 요청 수량\n    when: EQ01_LOT_START_REQ.REQ = 1\n    then: EQ01_LOT_START_REPLY.RESULT = {EQ01_LOT_START_REQ.QTY}\n    within: 1s\n");
+                "  - name: 응답 수량은 요청 수량\n    when: EQ01_LOT_START_REQ.REQ = 1\n    then: EQ01_LOT_START_REPLY.RESULT = {EQ01_LOT_START_REQ.QTY}\n    within: 30s\n");
             using var runner = new ExpectationRunner(file, host);
             runner.Start();
             device.WriteItem("EQ01_LOT_START_REQ", "QTY", "7");
             device.WriteItem("EQ01_LOT_START_REQ", "REQ", "1");
             device.WriteItem("EQ01_LOT_START_REQ", "QTY", "8"); // when 뒤에 바뀐 값은 보지 않는다
+            // 러너가 멈칫해도 되게 within을 넉넉히 둔다(1초일 때 CI에서 한 번 넘겼다). then이 참이 되면 바로 끝난다.
             device.WriteItem("EQ01_LOT_START_REPLY", "RESULT", "8");
             await Task.Delay(100);
             device.WriteItem("EQ01_LOT_START_REPLY", "RESULT", "7");
