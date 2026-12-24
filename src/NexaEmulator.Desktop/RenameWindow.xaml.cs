@@ -8,6 +8,7 @@ using System.Windows.Media;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {

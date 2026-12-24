@@ -8,8 +8,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {
@@ -95,7 +96,7 @@ namespace NexaEmulator.Desktop
         }
 
         /// <summary>에뮬레이터가 삼킨 예외(처리기 오류 등)를 통신 기록에 알림으로 남긴다.</summary>
-        private void OnEmulatorLog(object? sender, EmulatorLogEventArgs e)
+        private void OnEmulatorLog(object? sender, AppLogEventArgs e)
         {
             Post(() =>
             {

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Runtime;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 
 namespace NexaEmulator.Testing
 {
@@ -24,9 +25,6 @@ namespace NexaEmulator.Testing
         /// <summary>client 단계 결과의 이름.</summary>
         public const string ClientResultName = "클라이언트 단계";
 
-        /// <summary>secs 단계 결과의 이름.</summary>
-        public const string SecsResultName = "SECS 단계";
-
         private readonly ExpectationFile _file;
         private readonly EmulatorHost _host;
         private readonly object _gate = new object();
@@ -39,11 +37,6 @@ namespace NexaEmulator.Testing
         private Task? _clientTask;
         private int _clientDone;
         private DateTimeOffset? _clientEndedAt;
-        private readonly List<string> _secsFailures = new List<string>();
-        private readonly List<string> _secsLog = new List<string>();
-        private Task? _secsTask;
-        private int _secsDone;
-        private DateTimeOffset? _secsEndedAt;
         private DateTimeOffset _startedAt;
         private bool _started;
         private readonly List<(string Device, string Text)> _notes = new List<(string, string)>();
@@ -102,21 +95,6 @@ namespace NexaEmulator.Testing
                 problems.AddRange(ConditionList.Check(where + " wait", step.Wait, step.Match, device.Catalog));
             }
 
-            number = 0;
-            foreach (var step in _file.Secs)
-            {
-                number++;
-                if (!UsesLink(step)) continue;
-                var where = number + "번째 secs 단계(" + step.DisplayName + ")";
-                var link = FindLink(step.Link, where, problems);
-                if (link is null) continue;
-                foreach (var name in new[] { step.Send, SecsStep.TrySxFy(step.Reply, out _, out _) ? null : step.Reply, SecsStep.TrySxFy(step.Receive, out _, out _) ? null : step.Receive })
-                {
-                    if (!string.IsNullOrWhiteSpace(name) && link.Find(name!) is null)
-                        problems.Add(where + ": 연결 " + link.Name + "의 SMD에 메시지 '" + name!.Trim() + "'가 없다.");
-                }
-            }
-
             return problems;
         }
 
@@ -172,7 +150,6 @@ namespace NexaEmulator.Testing
 
             // 기대를 보기 시작한 뒤에 클라이언트 단계를 시작한다(첫 쓰기부터 기대가 본다).
             if (_file.Client.Count > 0) _clientTask = Task.Run(() => RunClientAsync(_stopping.Token));
-            if (_file.Secs.Count > 0) _secsTask = Task.Run(() => RunSecsAsync(_stopping.Token));
         }
 
         /// <summary>
@@ -183,7 +160,7 @@ namespace NexaEmulator.Testing
             if (!_started) Start();
             var timeout = limit is TimeSpan given && given < _file.TimeoutValue ? given : _file.TimeoutValue;
             var deadline = _startedAt + timeout;
-            var waitsForEnd = _clientTask is null && _secsTask is null && _trackers.All(t => t.Spec.Kind == ExpectationKind.Never);
+            var waitsForEnd = _clientTask is null && _trackers.All(t => t.Spec.Kind == ExpectationKind.Never);
             string ending;
             var stopped = false;
             while (true)
@@ -192,7 +169,7 @@ namespace NexaEmulator.Testing
                 Evaluate(now, null);
                 lock (_gate)
                 {
-                    if (!waitsForEnd && (_clientTask is null || _clientTask.IsCompleted) && (_secsTask is null || _secsTask.IsCompleted) && _trackers.All(t => t.Settled))
+                    if (!waitsForEnd && (_clientTask is null || _clientTask.IsCompleted) && _trackers.All(t => t.Settled))
                     {
                         ending = "모두 정해졌다";
                         break;
@@ -227,12 +204,10 @@ namespace NexaEmulator.Testing
             Unsubscribe();
             _stopping.Cancel();
             if (_clientTask != null) await _clientTask.ConfigureAwait(false); // 취소를 받아 실패로 남기고 끝난다
-            if (_secsTask != null) await _secsTask.ConfigureAwait(false);
             CloseWriters();
             lock (_gate)
             {
                 var results = _trackers.Select(t => t.Finish(endedAt)).ToList();
-                if (_secsTask != null) results.Insert(0, SecsResult(endedAt));
                 if (_clientTask != null) results.Insert(0, ClientResult(endedAt));
                 return new ExpectationReport(_file.DisplayName, _startedAt, endedAt, ending, results, stopped);
             }
@@ -373,212 +348,6 @@ namespace NexaEmulator.Testing
             {
                 device.Written -= handler;
             }
-        }
-
-        private static bool UsesLink(SecsStep step) => step.IsWait || step.IsSend || step.IsReceive;
-
-        /// <summary>secs 단계를 차례로 한다. 실패하면 이유를 남기고 멈춘다. 예외를 던지지 않는다.</summary>
-        private async Task RunSecsAsync(CancellationToken stop)
-        {
-            var number = 0;
-            var where = string.Empty;
-            // 연결마다, 앞의 receive가 맞춘 메시지의 번호. 그 뒤에 받은 것 가운데서 다음 receive를 찾는다.
-            var cursors = new Dictionary<SecsLink, long>();
-            try
-            {
-                foreach (var step in _file.Secs)
-                {
-                    number++;
-                    where = number + "번째 단계(" + step.DisplayName + ")";
-                    if (step.DelayValue > TimeSpan.Zero) await Task.Delay(step.DelayValue, stop).ConfigureAwait(false);
-                    var link = UsesLink(step) ? FindLink(step.Link, where, new List<string>())! : null;
-                    var started = DateTimeOffset.Now;
-                    var deadline = started + step.WithinValue;
-                    if (step.IsWait)
-                    {
-                        while (!link!.IsConnected)
-                        {
-                            var left = deadline - DateTimeOffset.Now;
-                            if (left <= TimeSpan.Zero)
-                            {
-                                SecsFail(where + ": " + DurationText.Format(step.WithinValue) + " 안에 붙지 않았다. 상태: " + link.StateText);
-                                return;
-                            }
-
-                            await Task.Delay(left < PollInterval ? left : PollInterval, stop).ConfigureAwait(false);
-                        }
-
-                        var took = Seconds(DateTimeOffset.Now - started);
-                        SecsLog("붙었다, " + took + " 뒤");
-                        Message?.Invoke(link.Name, "SECS 붙었다(" + took + ")");
-                    }
-                    else if (step.IsSend)
-                    {
-                        var definition = link!.Find(step.Send!)!;
-                        var title = definition.SxFyW + " " + definition.Name;
-                        NexaGEM.Abstractions.SecsMessage? reply;
-                        try
-                        {
-                            reply = await link.SendAsync(definition).ConfigureAwait(false);
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            SecsFail(where + ": " + ex.Message + (link.IsConnected ? string.Empty : " 앞에 wait: connected 단계를 둔다."));
-                            return;
-                        }
-                        catch (NexaGEM.Abstractions.Exceptions.SecsTimeoutException ex)
-                        {
-                            SecsFail(where + ": " + title + "의 답을 받지 못했다. " + Secs.SecsSession.Explain(ex));
-                            return;
-                        }
-                        catch (Exception ex) when (ex is NexaGEM.Abstractions.Exceptions.SecsException || ex is System.IO.IOException || ex is System.Net.Sockets.SocketException
-                                                   || ex is Secs.SmdException || ex is FormatException || ex is OverflowException)
-                        {
-                            SecsFail(where + ": " + title + "를 보내지 못했다. " + Secs.SecsSession.Explain(ex));
-                            return;
-                        }
-
-                        var replyText = reply is null ? string.Empty : "S" + reply.Stream + "F" + reply.Function;
-                        if (!string.IsNullOrWhiteSpace(step.Reply))
-                        {
-                            if (reply is null)
-                            {
-                                SecsFail(where + ": " + definition.Name + "은 답을 기다리는 요청(W)이 아니어서 reply를 볼 수 없다.");
-                                return;
-                            }
-
-                            var (same, sameSxFy, differences) = Matches(link, step.Reply!, reply.Stream, reply.Function, reply.Root, step.Values);
-                            if (!same)
-                            {
-                                SecsFail(where + ": 답 " + replyText + "이 reply(" + step.Reply!.Trim() + ")와 다르다" + (sameSxFy ? ": " + differences : "."));
-                                return;
-                            }
-                        }
-
-                        SecsLog("보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText));
-                        Message?.Invoke(link.Name, "SECS 보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText));
-                    }
-                    else if (step.IsReceive)
-                    {
-                        cursors.TryGetValue(link!, out var cursor);
-                        SecsLinkMessage? found = null;
-                        string? near = null; // SxFy는 맞지만 정의와 달랐던 것
-                        while (found is null)
-                        {
-                            foreach (var message in link!.After(cursor, SecsLink.MaxRecent))
-                            {
-                                if (message.Number <= cursor || message.Entry.Direction != Secs.LogDirection.Received) continue;
-                                var (same, sameSxFy, differences) = Matches(link, step.Receive!, message.Entry.Stream, message.Entry.Function, message.Entry.Body?.Item, step.Values);
-                                if (same)
-                                {
-                                    found = message;
-                                    break;
-                                }
-
-                                if (sameSxFy) near = differences;
-                            }
-
-                            if (found != null) break;
-                            var left = deadline - DateTimeOffset.Now;
-                            if (left <= TimeSpan.Zero)
-                            {
-                                SecsFail(where + ": " + DurationText.Format(step.WithinValue) + " 안에 받지 못했다." +
-                                         (near is null ? string.Empty : " 받은 것은 정의와 다르다: " + near));
-                                return;
-                            }
-
-                            await Task.Delay(left < PollInterval ? left : PollInterval, stop).ConfigureAwait(false);
-                        }
-
-                        cursors[link!] = found.Number;
-                        var text = found.Entry.SxFy + (found.Name.Length > 0 ? " " + found.Name : string.Empty);
-                        SecsLog("받음: " + text + " (" + found.Entry.Time + ")");
-                        Message?.Invoke(link!.Name, "SECS 받음: " + text);
-                    }
-                    else
-                    {
-                        SecsLog("쉬었다: " + DurationText.Format(step.DelayValue));
-                    }
-
-                    lock (_gate) _secsDone++;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                SecsFail(where + "을 하는 중에 끝났다(제한 시간이 지났거나 멈췄다).");
-            }
-            catch (Exception ex)
-            {
-                // 기대 시험 전체를 멈추지 않고 이 결과의 실패로 남긴다(연결을 닫는 중 등).
-                SecsFail(where + ": " + ex.GetType().Name + ": " + ex.Message);
-            }
-            finally
-            {
-                lock (_gate) _secsEndedAt = DateTimeOffset.Now;
-            }
-        }
-
-        /// <summary>
-        /// 메시지가 적어 둔 것(SxFy 또는 SMD의 이름)과 맞는지. 이름이면 그 정의와 형식이(시키면 값도) 맞아야 한다.
-        /// </summary>
-        private static (bool Same, bool SameSxFy, string Differences) Matches(SecsLink link, string expected, byte stream, byte function, NexaGEM.Abstractions.Item? body, bool values)
-        {
-            if (SecsStep.TrySxFy(expected, out var s, out var f)) return (s == stream && f == function, s == stream && f == function, string.Empty);
-            var definition = link.Find(expected);
-            if (definition is null || definition.Stream != stream || definition.Function != function) return (false, false, string.Empty);
-            var differences = Secs.SmdCheck.Compare(body, definition.Body, values);
-            return (differences.Count == 0, true, string.Join(" / ", differences));
-        }
-
-        private void SecsLog(string message)
-        {
-            lock (_gate) _secsLog.Add(Clock(DateTimeOffset.Now) + " " + message);
-        }
-
-        private void SecsFail(string message)
-        {
-            lock (_gate)
-            {
-                _secsFailures.Add(message);
-                _secsLog.Add(Clock(DateTimeOffset.Now) + " 실패: " + message);
-            }
-
-            Message?.Invoke(null, "SECS 단계 실패: " + message);
-        }
-
-        /// <summary>secs 단계 결과 하나. 일어난 수는 단계 수, 해낸 수는 끝낸 단계 수다. 잠금 안에서 부른다.</summary>
-        private ExpectationResult SecsResult(DateTimeOffset endedAt)
-        {
-            var links = _file.Secs.Where(UsesLink)
-                .Select(s => FindLink(s.Link, string.Empty, new List<string>())?.Name)
-                .Where(n => n != null)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            var failures = _secsFailures.ToList();
-            if (failures.Count == 0 && _secsDone < _file.Secs.Count) failures.Add((_secsDone + 1) + "번째 단계를 하지 못하고 끝났다.");
-            return new ExpectationResult(SecsResultName, string.Join(", ", links), ExpectationKind.Secs, failures.Count == 0, _file.Secs.Count, _secsDone,
-                (_secsEndedAt ?? endedAt) - _startedAt, failures, _secsLog.ToList());
-        }
-
-        private SecsLink? FindLink(string? name, string where, List<string> problems)
-        {
-            var running = _host.Secs.Where(s => s.Link != null).ToList();
-            if (running.Count == 0)
-            {
-                problems.Add(where + ": 띄운 SECS 연결이 없다. 설정 파일에 secs:를 적는다(--free-ports로 따로 띄울 때는 SECS 연결을 띄우지 않는다).");
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                if (running.Count == 1) return running[0].Link;
-                problems.Add(where + ": 띄운 SECS 연결이 " + running.Count + "개라 link를 적어야 한다.");
-                return null;
-            }
-
-            var found = running.FirstOrDefault(s => string.Equals(s.Name, name!.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (found is null) problems.Add(where + ": 띄운 SECS 연결 중에 '" + name!.Trim() + "'가 없다. 있는 연결: " + string.Join(", ", running.Select(s => s.Name)));
-            return found?.Link;
         }
 
         private ClientWriter Writer(PlcDevice device)
@@ -870,85 +639,5 @@ namespace NexaEmulator.Testing
                 public IReadOnlyList<TagCondition> Then { get; }
             }
         }
-    }
-
-    /// <summary>기대 하나의 결과.</summary>
-    public sealed class ExpectationResult
-    {
-        public ExpectationResult(string name, string device, ExpectationKind kind, bool passed, int occurred, int satisfied, TimeSpan elapsed,
-            IReadOnlyList<string> failures, IReadOnlyList<string> log)
-        {
-            Name = name;
-            Device = device;
-            Kind = kind;
-            Passed = passed;
-            Occurred = occurred;
-            Satisfied = satisfied;
-            Elapsed = elapsed;
-            Failures = failures;
-            Log = log;
-        }
-
-        public string Name { get; }
-
-        public string Device { get; }
-
-        public ExpectationKind Kind { get; }
-
-        public bool Passed { get; }
-
-        /// <summary>when이 참이 된 횟수(Eventually는 1, Never는 0, Client는 단계 수).</summary>
-        public int Occurred { get; }
-
-        /// <summary>then이 제때 참이 된 횟수(Client는 끝낸 단계 수).</summary>
-        public int Satisfied { get; }
-
-        /// <summary>시작부터 정해질 때까지(정해지지 않았으면 끝날 때까지).</summary>
-        public TimeSpan Elapsed { get; }
-
-        public IReadOnlyList<string> Failures { get; }
-
-        /// <summary>일어난 일(시각 순).</summary>
-        public IReadOnlyList<string> Log { get; }
-
-        /// <summary>한 줄 요약. 예: "통과: REQ 뒤 3초 안에 REPLY 1 (1/1)".</summary>
-        public string Summary => (Passed ? "통과" : "실패") + ": " + Name +
-                                 (Kind == ExpectationKind.Never ? string.Empty : " (" + Satisfied + "/" + Occurred + ")") +
-                                 (Passed ? string.Empty : " — " + Failures[0]);
-    }
-
-    /// <summary>기대 파일 하나를 돌린 결과.</summary>
-    public sealed class ExpectationReport
-    {
-        public ExpectationReport(string name, DateTimeOffset startedAt, DateTimeOffset endedAt, string ending, IReadOnlyList<ExpectationResult> results, bool stopped = false)
-        {
-            Name = name;
-            StartedAt = startedAt;
-            EndedAt = endedAt;
-            Ending = ending;
-            Results = results;
-            Stopped = stopped;
-        }
-
-        public string Name { get; }
-
-        public DateTimeOffset StartedAt { get; }
-
-        public DateTimeOffset EndedAt { get; }
-
-        /// <summary>왜 끝났는지(모두 정해졌다, 제한 시간이 지났다, 중간에 멈췄다).</summary>
-        public string Ending { get; }
-
-        public IReadOnlyList<ExpectationResult> Results { get; }
-
-        /// <summary>끝까지 보기 전에 멈췄다(Ctrl+C). 그때까지 실패가 없어도 통과가 아니다.</summary>
-        public bool Stopped { get; }
-
-        public int FailedCount => Results.Count(r => !r.Passed);
-
-        public bool Passed => FailedCount == 0 && !Stopped;
-
-        public string Summary => "기대 " + Results.Count + "개 중 " + (Results.Count - FailedCount) + "개 통과, " + FailedCount + "개 실패(" + Ending + ", " +
-                                 (EndedAt - StartedAt).TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초).";
     }
 }

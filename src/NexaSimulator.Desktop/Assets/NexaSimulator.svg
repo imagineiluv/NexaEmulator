@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- NexaSimulator 앱 아이콘 원본. 청록 바탕에 오가는 메시지 화살표 둘(보냄, 받음). 32px부터는 이 그림으로 만든다. -->
+  <rect width="96" height="96" rx="20" fill="#0D9488"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 34 H74"/>
+    <path d="M60 20 L74 34 L60 48"/>
+    <path d="M76 62 H22"/>
+    <path d="M36 48 L22 62 L36 76"/>
+  </g>
+</svg>

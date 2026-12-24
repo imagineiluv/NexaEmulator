@@ -6,12 +6,12 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaFramework.Workflow.Definitions;
+using NexaOps.Common;
 using Condition = NexaEmulator.Workflows.Condition;
 
 namespace NexaEmulator.Desktop

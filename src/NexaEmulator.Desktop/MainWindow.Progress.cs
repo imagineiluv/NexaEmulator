@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 
 namespace NexaEmulator.Desktop
 {

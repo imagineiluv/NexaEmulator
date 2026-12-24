@@ -40,14 +40,6 @@
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
       <Private>True</Private>
     </Reference>
-    <Reference Include="NexaGEM.Abstractions">
-      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.Abstractions.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
-    <Reference Include="NexaGEM.SecsCore">
-      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
-      <Private>True</Private>
-    </Reference>
   </ItemGroup>
   <ItemGroup>
     <!--
@@ -57,9 +49,6 @@
       .NET은 쓰지 않는 형식의 어셈블리를 읽지 않는다.
     -->
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.16" />
-    <!-- NexaGEM(SECS ?쒕??덉씠?????곕뒗 ?⑦궎吏. NexaGEM 0.1.0(netstandard2.0)???섏〈?깃낵 媛숈? 踰꾩쟾?대떎. -->
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
-    <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.2" />
     <PackageReference Include="System.Collections.Immutable" Version="10.0.14" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="10.0.14" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
@@ -70,19 +59,22 @@
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\NexaOps.Common\NexaOps.Common.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F05}</Project>
+      <Name>NexaOps.Common</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="..\SharedAssemblyInfo.cs">
       <Link>Properties\SharedAssemblyInfo.cs</Link>
     </Compile>
-    <Compile Include="Configuration\AtomicFile.cs" />
     <Compile Include="Configuration\EmulatorSettings.cs" />
-    <Compile Include="Configuration\KoreanText.cs" />
     <Compile Include="Configuration\SettingsChecker.cs" />
     <Compile Include="Mcp\AgentKit.cs" />
     <Compile Include="Mcp\EmulatorTools.cs" />
     <Compile Include="Mcp\LineLog.cs" />
     <Compile Include="Mcp\McpServer.cs" />
     <Compile Include="Mcp\RemoteApi.cs" />
-    <Compile Include="Presentation\NoticeLog.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Runtime\CommFaults.cs" />
     <Compile Include="Runtime\EmulatorHost.cs" />
@@ -90,8 +82,7 @@
     <Compile Include="Runtime\MemorySnapshot.cs" />
     <Compile Include="Runtime\TagValueList.cs" />
     <Compile Include="Runtime\TagWatch.cs" />
-    <Compile Include="Runtime\BuildInfo.cs" />
-    <Compile Include="Runtime\EmulatorLog.cs" />
+    <Compile Include="Runtime\EmulatorProduct.cs" />
     <Compile Include="Runtime\EmulatorLogFiles.cs" />
     <Compile Include="Runtime\HeadlessRunner.cs" />
     <Compile Include="Runtime\HeadlessService.cs" />
@@ -101,20 +92,7 @@
     <Compile Include="Runtime\McRelay.cs" />
     <Compile Include="Runtime\PlcDevice.cs" />
     <Compile Include="Runtime\RemoteControlServer.cs" />
-    <Compile Include="Runtime\SecsLink.cs" />
     <Compile Include="Runtime\ServiceAccess.cs" />
-    <Compile Include="Secs\SecsCommands.cs" />
-    <Compile Include="Secs\SecsLog.cs" />
-    <Compile Include="Secs\SecsLogWriter.cs" />
-    <Compile Include="Secs\SecsPairs.cs" />
-    <Compile Include="Secs\SecsPresets.cs" />
-    <Compile Include="Secs\SecsSession.cs" />
-    <Compile Include="Secs\SmdCheck.cs" />
-    <Compile Include="Secs\SmdFile.cs" />
-    <Compile Include="Secs\SmdFromLog.cs" />
-    <Compile Include="Secs\SmdLint.cs" />
-    <Compile Include="Secs\SmdValues.cs" />
-    <Compile Include="Secs\SmlText.cs" />
     <Compile Include="Tags\ItemCodec.cs" />
     <Compile Include="Tags\PlcBlock.cs" />
     <Compile Include="Tags\PlcMapReader.cs" />
@@ -125,7 +103,6 @@
     <Compile Include="Tags\WriteDecoder.cs" />
     <Compile Include="Testing\CommLogReplay.cs" />
     <Compile Include="Testing\ExpectationFile.cs" />
-    <Compile Include="Testing\ExpectationReportWriter.cs" />
     <Compile Include="Testing\WindowExpectations.cs" />
     <Compile Include="Testing\ExpectationRunner.cs" />
     <Compile Include="Testing\McBench.cs" />

@@ -10,6 +10,7 @@ using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {
@@ -63,9 +64,9 @@ namespace NexaEmulator.Runtime
             _reads = reads;
             Directory.CreateDirectory(Folder);
             DeleteOld(DateTime.Now.Date);
-            EmulatorLog.Logged += OnEmulatorLog;
+            AppLog.Logged += OnEmulatorLog;
             // 어느 빌드가 남긴 기록인지 알 수 있게 연 때 한 줄 적는다.
-            Enqueue(RunPrefix, DateTimeOffset.Now, "에뮬레이터", "기록 파일", null, "알림", null, null, "열었다: " + BuildInfo.ProductLine);
+            Enqueue(RunPrefix, DateTimeOffset.Now, "에뮬레이터", "기록 파일", null, "알림", null, null, "열었다: " + EmulatorProduct.Line);
             _thread = new Thread(Pump) { IsBackground = true, Name = "NexaEmulator 기록 파일" };
             _thread.Start();
         }
@@ -92,7 +93,7 @@ namespace NexaEmulator.Runtime
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
-                EmulatorLog.Warning("기록 파일", "기록 폴더 '" + folder + "'를 쓰지 못해 기록 파일 없이 띄운다: " + ex.Message);
+                AppLog.Warning("기록 파일", "기록 폴더 '" + folder + "'를 쓰지 못해 기록 파일 없이 띄운다: " + ex.Message);
                 return null;
             }
         }
@@ -206,7 +207,7 @@ namespace NexaEmulator.Runtime
             };
         }
 
-        private void OnEmulatorLog(object? sender, EmulatorLogEventArgs e) =>
+        private void OnEmulatorLog(object? sender, AppLogEventArgs e) =>
             Enqueue(RunPrefix, e.Timestamp, "에뮬레이터", e.Source, null, "오류", null, null, e.Message);
 
         private void Enqueue(string prefix, DateTimeOffset at, params string?[] fields)
@@ -374,7 +375,7 @@ namespace NexaEmulator.Runtime
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            EmulatorLog.Logged -= OnEmulatorLog;
+            AppLog.Logged -= OnEmulatorLog;
             _queue.CompleteAdding();
             if (_thread.Join(DisposeWait))
             {

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -256,11 +257,11 @@ namespace NexaEmulator.Tests
                 while (true) held.Add(await mute.AcceptTcpClientAsync());
             });
             var warnings = new List<string>();
-            EventHandler<EmulatorLogEventArgs> onLog = (s, e) =>
+            EventHandler<AppLogEventArgs> onLog = (s, e) =>
             {
                 if (e.Source.StartsWith("중계 연결 #", StringComparison.Ordinal)) lock (warnings) warnings.Add(e.Message);
             };
-            EmulatorLog.Logged += onLog;
+            AppLog.Logged += onLog;
             var relay = new McRelay(IPAddress.Loopback, 0, () => (IPEndPoint)mute.LocalEndpoint) { UpstreamTimeout = TimeSpan.FromMilliseconds(300) };
             try
             {
@@ -280,7 +281,7 @@ namespace NexaEmulator.Tests
             }
             finally
             {
-                EmulatorLog.Logged -= onLog;
+                AppLog.Logged -= onLog;
                 await relay.DisposeAsync();
                 mute.Stop();
                 foreach (var tcp in held.ToArray()) tcp.Dispose();

@@ -7,6 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Runtime;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {
@@ -18,7 +20,7 @@ namespace NexaEmulator.Desktop
         private const double DefaultSideWidth = 264;
         private const double DefaultInspectorWidth = 320;
 
-        private static string LayoutFile => LayoutStore.DefaultFile;
+        private static string LayoutFile => LayoutStore.FileFor(EmulatorProduct.Name);
 
         private LayoutStore _layout = new LayoutStore();
         private readonly Dictionary<DataGrid, GridLayout> _gridLayouts = new Dictionary<DataGrid, GridLayout>();
@@ -51,7 +53,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                EmulatorLog.Warning("칸 너비 저장", ex.Message);
+                AppLog.Warning("칸 너비 저장", ex.Message);
             }
         }
 

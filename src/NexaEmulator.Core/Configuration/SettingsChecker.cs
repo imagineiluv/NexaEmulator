@@ -6,6 +6,7 @@ using System.Net;
 using System.Text.Json;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
+using NexaOps.Common;
 
 namespace NexaEmulator.Configuration
 {
@@ -45,9 +46,7 @@ namespace NexaEmulator.Configuration
         public static IReadOnlyList<SettingsFinding> Check(EmulatorSettings settings)
         {
             var findings = new List<SettingsFinding>();
-            var secs = settings.Secs ?? new List<SecsLinkSettings>();
-            if (settings.Devices.Count == 0 && secs.Count == 0) findings.Add(new SettingsFinding(null, CheckLevel.Error, "장치가 하나도 없다."));
-            findings.AddRange(CheckSecs(settings, secs));
+            if (settings.Devices.Count == 0) findings.Add(new SettingsFinding(null, CheckLevel.Error, "장치가 하나도 없다."));
 
             foreach (var group in settings.Devices.Where(d => !string.IsNullOrWhiteSpace(d.Name))
                          .GroupBy(d => d.Name.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
@@ -75,61 +74,6 @@ namespace NexaEmulator.Configuration
             }
 
             foreach (var device in settings.Devices) findings.AddRange(CheckDevice(settings, device));
-            return findings;
-        }
-
-        /// <summary>SECS 연결(secs:): SMD 파일을 읽어 보고, 포트를 여는 연결끼리·장치와 포트가 겹치지 않는지 본다.</summary>
-        public static IReadOnlyList<SettingsFinding> CheckSecs(EmulatorSettings settings, IReadOnlyList<SecsLinkSettings> secs)
-        {
-            var findings = new List<SettingsFinding>();
-            foreach (var link in secs)
-            {
-                var name = "SECS " + link.Name.Trim() + ": ";
-                void Add(CheckLevel level, string message) => findings.Add(new SettingsFinding(null, level, name + message));
-                if (!link.Enabled)
-                {
-                    Add(CheckLevel.Info, "꺼져 있다(enabled: false). 띄우지 않는다.");
-                    continue;
-                }
-
-                var smdPath = settings.Resolve(link.SmdFile);
-                if (smdPath is null)
-                {
-                    Add(CheckLevel.Warning, "smdFile이 없다. 정의 없이 띄우면 S1F1과 S1F13에만 답한다.");
-                }
-                else if (!File.Exists(smdPath))
-                {
-                    Add(CheckLevel.Error, "SMD 파일이 없다: " + smdPath);
-                }
-                else
-                {
-                    try
-                    {
-                        var smd = Secs.SmdFile.Load(smdPath);
-                        if (smd.Messages.Count == 0) Add(CheckLevel.Warning, "SMD에 메시지가 없다: " + smdPath);
-                        foreach (var problem in Secs.SmdLint.Check(smd).Where(p => !p.IsNote)) Add(CheckLevel.Warning, "SMD " + problem);
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is Secs.SmdException || ex is System.Xml.XmlException)
-                    {
-                        Add(CheckLevel.Error, "SMD를 읽지 못했다(" + smdPath + "): " + ex.Message);
-                    }
-                }
-            }
-
-            // 포트를 여는 것끼리(passive SECS 연결, 켜진 장치) 같은 주소·포트를 쓰면 뒤의 것이 열지 못한다.
-            var listening = secs.Where(s => s.Enabled && !string.Equals((s.Mode ?? string.Empty).Trim(), "active", StringComparison.OrdinalIgnoreCase)).ToList();
-            for (var i = 0; i < listening.Count; i++)
-            {
-                for (var j = i + 1; j < listening.Count; j++)
-                {
-                    if (SharesEndpoint(listening[i].Address, listening[i].Port, listening[j].Address, listening[j].Port))
-                        findings.Add(new SettingsFinding(null, CheckLevel.Error, "SECS " + listening[i].Name.Trim() + "와 " + listening[j].Name.Trim() + "가 포트 " + KoreanText.Object(listening[i].Port) + " 같이 쓴다. 두 번째 연결은 받지 못한다."));
-                }
-
-                foreach (var device in settings.Devices.Where(d => d.Enabled && SharesEndpoint(d.ListenAddress, d.Port, listening[i].Address, listening[i].Port)))
-                    findings.Add(new SettingsFinding(device, CheckLevel.Error, "SECS " + listening[i].Name.Trim() + "와 포트 " + KoreanText.Object(device.Port) + " 같이 쓴다. 뒤에 띄우는 SECS 연결이 받지 못한다."));
-            }
-
             return findings;
         }
 
@@ -274,12 +218,10 @@ namespace NexaEmulator.Configuration
         }
 
         /// <summary>같은 포트를 받을 수 없는 두 장치인지. 0.0.0.0은 모든 주소와 겹친다.</summary>
-        public static bool SharesEndpoint(DeviceSettings a, DeviceSettings b) => SharesEndpoint(a.ListenAddress, a.Port, b.ListenAddress, b.Port);
-
-        private static bool SharesEndpoint(string? addressA, int portA, string? addressB, int portB)
+        public static bool SharesEndpoint(DeviceSettings a, DeviceSettings b)
         {
-            if (portA != portB) return false;
-            if (!IPAddress.TryParse(addressA?.Trim(), out var x) || !IPAddress.TryParse(addressB?.Trim(), out var y)) return false;
+            if (a.Port != b.Port) return false;
+            if (!IPAddress.TryParse(a.ListenAddress?.Trim(), out var x) || !IPAddress.TryParse(b.ListenAddress?.Trim(), out var y)) return false;
             return x.Equals(y) || IPAddress.Any.Equals(x) || IPAddress.Any.Equals(y) || IPAddress.IPv6Any.Equals(x) || IPAddress.IPv6Any.Equals(y);
         }
 

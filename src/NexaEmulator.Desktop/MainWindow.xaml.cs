@@ -13,13 +13,14 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Workflows;
+using NexaFramework.Workflow.Definitions;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 using Condition = NexaEmulator.Workflows.Condition;
 
 namespace NexaEmulator.Desktop
@@ -98,7 +99,7 @@ namespace NexaEmulator.Desktop
             ShowSettingsName(null);
             VersionText.Text = BuildInfo.Display;
             System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
-            VersionText.ToolTip = BuildInfo.ProductLine + "\n어셈블리 정보: " + BuildInfo.Informational;
+            VersionText.ToolTip = EmulatorProduct.Line + "\n어셈블리 정보: " + BuildInfo.Informational;
             LoadLayout();
             Closed += (s, e) => SaveLayout();
             Application.Current.SessionEnding += (s, e) => _sessionEnding = true;
@@ -156,7 +157,7 @@ namespace NexaEmulator.Desktop
             TriggerItemBox.BlockSource = () => TriggerTagBox.Text;
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
             PreviewKeyDown += OnWindowKeyDown;
-            EmulatorLog.Logged += OnEmulatorLog;
+            AppLog.Logged += OnEmulatorLog;
 
             ShowEditor(null, null);
             ShowPacket(null);
@@ -352,8 +353,6 @@ namespace NexaEmulator.Desktop
         private void WatchRemote(EmulatorHost host)
         {
             if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어를 켜지 못했다", host.RemoteError);
-            if (host.Settings.Secs?.Any(s => s.Enabled) == true)
-                Notify(NoticeLevel.Info, "이 설정의 SECS 연결(secs:)은 화면에서 띄우지 않는다", "콘솔 모드(NexaEmulator.Console.exe)에서만 띄운다. 화면에서는 SECS 창을 쓴다.");
             if (!(host.Remote is RemoteControlServer remote)) return;
             Notify(NoticeLevel.Info, remote.Description);
             _logFiles?.Watch(remote);
@@ -425,7 +424,7 @@ namespace NexaEmulator.Desktop
 
             // 끌지를 저장보다 먼저 묻는다. 저장하지 않기로 답한 뒤 끄기를 취소하면, 고친 것이 저장된 것처럼 남는다.
             CommitPendingEdits();
-            if (!ConfirmClose() || !ConfirmDiscard() || !CloseSecsWindow())
+            if (!ConfirmClose() || !ConfirmDiscard())
             {
                 _closeWhenIdle = false;
                 return;
@@ -436,7 +435,7 @@ namespace NexaEmulator.Desktop
             SetStartButtonsEnabled(false);
             _refresh.Stop();
             ThemeManager.Changed -= OnThemeApplied;
-            EmulatorLog.Logged -= OnEmulatorLog;
+            AppLog.Logged -= OnEmulatorLog;
             try
             {
                 await StopExpectationsAsync();
@@ -445,7 +444,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex)
             {
                 // 닫다가 난 예외 때문에 창이 안 닫히지 않게 한다. 흔적은 남긴다.
-                EmulatorLog.HandlerFailed("끝낼 때 장치 닫기", ex);
+                AppLog.HandlerFailed("끝낼 때 장치 닫기", ex);
             }
 
             _closed = true;

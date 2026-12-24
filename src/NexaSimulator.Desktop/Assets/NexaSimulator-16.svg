@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- 16·20·24px용. 6단위가 1px이 되도록 좌표를 픽셀 격자에 맞췄다. -->
+  <rect width="96" height="96" rx="20" fill="#0D9488"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 33 H75"/>
+    <path d="M60 18 L75 33 L60 48"/>
+    <path d="M78 63 H21"/>
+    <path d="M36 48 L21 63 L36 78"/>
+  </g>
+</svg>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <!-- SECS 시뮬레이터의 콘솔(NexaSimulator.Console.exe). 네임스페이스를 NexaSimulator.Console로 하면 그 안에서 Console이 System.Console을 가린다. -->
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F09}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>NexaSimulator.ConsoleHost</RootNamespace>
+    <AssemblyName>NexaSimulator.Console</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <ApplicationIcon>..\NexaSimulator.Desktop\Assets\NexaSimulator.ico</ApplicationIcon>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NexaSimulator.Core\NexaSimulator.Core.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F07}</Project>
+      <Name>NexaSimulator.Core</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\NexaOps.Common\NexaOps.Common.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F05}</Project>
+      <Name>NexaOps.Common</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="App.config" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

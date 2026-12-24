@@ -26,13 +26,15 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Locked
 
-      # 빌드가 커밋을 붙였는지, 깨끗한 체크아웃에서 빌드했는지 본다(예: NexaEmulator 0.1.0 (abc1234)).
+      # 빌드가 커밋을 붙였는지, 깨끗한 체크아웃에서 빌드했는지 본다(예: NexaEmulator 0.1.0 (abc1234)). 두 제품을 다 본다.
       - name: Show the build version
         shell: pwsh
         run: |
-          $line = & ./dist/NexaEmulator.Console.exe --version
-          Write-Host $line
-          if ($line -notmatch '^NexaEmulator \d+\.\d+\.\d+ \([0-9a-f]{7}\)$') { throw "빌드 버전에 커밋이 없거나 변경이 섞였다: $line" }
+          foreach ($product in 'NexaEmulator', 'NexaSimulator') {
+            $line = & "./dist/$product.Console.exe" --version
+            Write-Host $line
+            if ($line -notmatch "^$product \d+\.\d+\.\d+ \([0-9a-f]{7}\)$") { throw "빌드 버전에 커밋이 없거나 변경이 섞였다: $line" }
+          }
 
       # 샘플 설정을 띄우고 기대 시험 샘플을 돌린다(실패하면 종료 코드 4). 결과는 JUnit XML로 남긴다.
       - name: Run the sample expectations
@@ -44,6 +46,21 @@ jobs:
           & ./dist/NexaEmulator.Console.exe dist/samples/scenario/emulator.yaml --expect dist/samples/scenario/emulator.expect.yaml --free-ports --report expect-result/scenario.xml
           if ($LASTEXITCODE -ne 0) { throw "시나리오 기대 시험이 실패했다(종료 코드 $LASTEXITCODE)." }
 
+      # SECS 시뮬레이터의 샘플: 설정을 검사하고, 호스트 노릇을 뒤에 띄운 채 장비 쪽 기대 시험을 돌린다.
+      - name: Run the SECS sample expectations
+        shell: pwsh
+        run: |
+          & ./dist/NexaSimulator.Console.exe dist/samples/secs/simulator.yaml --check --strict
+          if ($LASTEXITCODE -ne 0) { throw "SECS 샘플 설정 검사가 실패했다(종료 코드 $LASTEXITCODE)." }
+          $hostSide = Start-Process ./dist/NexaSimulator.Console.exe -ArgumentList 'dist/samples/secs/simulator-host.yaml' -PassThru -NoNewWindow
+          try {
+            & ./dist/NexaSimulator.Console.exe dist/samples/secs/simulator.yaml --expect dist/samples/secs/simulator.expect.yaml --report expect-result/secs.xml
+            if ($LASTEXITCODE -ne 0) { throw "SECS 기대 시험 샘플이 실패했다(종료 코드 $LASTEXITCODE)." }
+          }
+          finally {
+            Stop-Process -Id $hostSide.Id -Force -ErrorAction SilentlyContinue
+          }
+
       # 콘솔 모드를 진짜 Windows 서비스로 설치·시작·강제 종료·제거해 본다(러너는 관리자다). 만든 것은 스크립트가 지운다.
       # README가 안내하는 Windows PowerShell 5.1로 돌린다.
       - name: Install and run as a Windows service
@@ -54,7 +71,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NexaEmulator-expect-result
+          name: NexaOps.Simulator-expect-result
           path: expect-result/
           retention-days: 7
           if-no-files-found: ignore
@@ -62,7 +79,7 @@ jobs:
       - name: Upload dist
         uses: actions/upload-artifact@v4
         with:
-          name: NexaEmulator-dist
+          name: NexaOps.Simulator-dist
           path: dist/
           retention-days: 7
 

@@ -13,6 +13,7 @@ using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 
 namespace NexaEmulator.Mcp
 {
@@ -27,9 +28,9 @@ namespace NexaEmulator.Mcp
             if (settingsPath is null) throw new ArgumentNullException(nameof(settingsPath));
             var path = Path.GetFullPath(settingsPath);
             var lines = TextWriter.Synchronized(log ?? throw new ArgumentNullException(nameof(log)));
-            Write(lines, BuildInfo.ProductLine + " · MCP(stdio) · 설정 " + path);
-            EventHandler<EmulatorLogEventArgs> onLog = (s, e) => Write(lines, "오류: " + e.Source + ": " + e.Message);
-            EmulatorLog.Logged += onLog;
+            Write(lines, EmulatorProduct.Line + " · MCP(stdio) · 설정 " + path);
+            EventHandler<AppLogEventArgs> onLog = (s, e) => Write(lines, "오류: " + e.Source + ": " + e.Message);
+            AppLog.Logged += onLog;
             try
             {
                 await using var tools = new EmulatorTools(path);
@@ -37,7 +38,7 @@ namespace NexaEmulator.Mcp
             }
             finally
             {
-                EmulatorLog.Logged -= onLog;
+                AppLog.Logged -= onLog;
             }
 
             Write(lines, "끝.");
@@ -199,7 +200,7 @@ namespace NexaEmulator.Mcp
                         P("device", "string", "이 장치의 줄만.")), true, LogAsync),
                 new McpTool("emu_api", "원격 제어 API",
                     "띄운(붙은) 장치의 원격 제어 API를 그대로 부른다. 다른 도구에 없는 것: 통신 이상 넣기·빼기(/devices/{장치}/faults), 접속 끊기(disconnect), 받지 않기·다시 받기(suspend·resume), " +
-                    "워크플로우 정지·재개(/workflows/{id}/pause·resume), 메모리 스냅숏(snapshot), 설정의 secs: 연결로 SECS 메시지 보내기·오간 메시지 읽기(/secs/{연결}/send·messages). path \"/\"를 GET하면 목록과 본문 모양을 보인다.",
+                    "워크플로우 정지·재개(/workflows/{id}/pause·resume), 메모리 스냅숏(snapshot). path \"/\"를 GET하면 목록과 본문 모양을 보인다.",
                     Schema(P("method", "string", "HTTP 메서드. 기본 GET.", false, new[] { "GET", "PUT", "POST", "DELETE" }),
                         P("path", "string", "/api 뒤의 경로(예: /devices/EQ01_PLC/faults). 이름은 URL 인코딩한다.", true),
                         P("body", "object", "PUT·POST 본문(JSON).")), false, ApiAsync),

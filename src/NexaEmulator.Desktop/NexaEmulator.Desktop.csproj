@@ -45,17 +45,19 @@
     <Reference Include="NexaFramework.Workflow">
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
     </Reference>
-    <Reference Include="NexaGEM.Abstractions">
-      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.Abstractions.dll</HintPath>
-    </Reference>
-    <Reference Include="NexaGEM.SecsCore">
-      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
-    </Reference>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\NexaEmulator.Core\NexaEmulator.Core.csproj">
       <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F01}</Project>
       <Name>NexaEmulator.Core</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\NexaOps.Common\NexaOps.Common.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F05}</Project>
+      <Name>NexaOps.Common</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\NexaOps.Common.Wpf\NexaOps.Common.Wpf.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F06}</Project>
+      <Name>NexaOps.Common.Wpf</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
@@ -63,10 +65,6 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
-    <Page Include="Controls\NoticeBar.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
     <Page Include="Controls\TagListEditor.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -91,23 +89,7 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="SecsWindow.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
     <Page Include="TagImportWindow.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="Themes\Controls.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="Themes\Dark.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="Themes\Light.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -144,9 +126,6 @@
     <Compile Include="MainWindow.Rename.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="MainWindow.Secs.cs">
-      <DependentUpon>MainWindow.xaml</DependentUpon>
-    </Compile>
     <Compile Include="MainWindow.Notices.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
@@ -171,28 +150,9 @@
     <Compile Include="RenameWindow.xaml.cs">
       <DependentUpon>RenameWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="SecsStandalone.cs" />
-    <Compile Include="SecsWindow.xaml.cs">
-      <DependentUpon>SecsWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="SecsWindow.Session.cs">
-      <DependentUpon>SecsWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="SecsWindow.Smd.cs">
-      <DependentUpon>SecsWindow.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="SecsWindow.Viewer.cs">
-      <DependentUpon>SecsWindow.xaml</DependentUpon>
-    </Compile>
     <Compile Include="TagImportWindow.xaml.cs">
       <DependentUpon>TagImportWindow.xaml</DependentUpon>
     </Compile>
-    <Compile Include="AccessibleName.cs" />
-    <Compile Include="Controls\NoticeBar.xaml.cs">
-      <DependentUpon>NoticeBar.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="Controls\GridLayout.cs" />
-    <Compile Include="LayoutStore.cs" />
     <Compile Include="Controls\TagListEditor.xaml.cs">
       <DependentUpon>TagListEditor.xaml</DependentUpon>
     </Compile>
@@ -200,21 +160,17 @@
       <DependentUpon>TagPicker.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\WorkflowCanvas.cs" />
-    <Compile Include="FieldError.cs" />
     <Compile Include="FolderPicker.cs" />
-    <Compile Include="ThemeManager.cs" />
-    <Compile Include="TrimmedToolTip.cs" />
     <Compile Include="ViewModels\FieldWarning.cs" />
     <Compile Include="ViewModels\MissingNames.cs" />
     <Compile Include="ViewModels\Rows.cs" />
-    <Compile Include="ViewModels\SecsRows.cs" />
     <Compile Include="ViewModels\SettingsRows.cs" />
     <Compile Include="ViewModels\TagListRow.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
-    <!-- 바로 돌려 볼 수 있게 가짜 샘플(MAP·IOConfig·워크플로우)을 실행 폴더의 samples\로 복사한다. -->
-    <Content Include="..\..\samples\**\*.*">
+    <!-- 바로 돌려 볼 수 있게 가짜 샘플(MAP·IOConfig·워크플로우)을 실행 폴더의 samples\로 복사한다. samples\secs는 SECS 시뮬레이터(NexaSimulator.Desktop)가 가져간다. -->
+    <Content Include="..\..\samples\**\*.*" Exclude="..\..\samples\secs\**\*.*">
       <Link>samples\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

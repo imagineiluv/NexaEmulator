@@ -11,6 +11,7 @@ using NexaEmulator.Tags;
 using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {
@@ -96,7 +97,6 @@ namespace NexaEmulator.Runtime
             "        NexaEmulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>] [--free-ports]\n" +
             "        NexaEmulator.Console.exe --replay <comm-날짜.log> --target 호스트:포트 [--device 장치] [--speed N|max] [--from 시각] [--to 시각]\n" +
             "        NexaEmulator.Console.exe --bench 호스트:포트 [--address D2000] [--count N] [--write] [--connections N] [--requests N | --seconds N] [--interval ms]\n" +
-            "        NexaEmulator.Console.exe --smd-from-log <SECS 로그> [--out <파일.smd>] [--log-format 이름] [--log-writer host] [--names <기존.smd>] [--formats 폴더]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --mcp\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --init-agent [--update]\n" +
             "        NexaEmulator.Console.exe <설정 파일.yaml> --install-service [--service-name 이름] [--remote 포트] [--verbose]\n" +
@@ -136,15 +136,6 @@ namespace NexaEmulator.Runtime
             "  --requests N  모든 연결을 합친 요청 수. --requests·--seconds가 없으면 1000.\n" +
             "  --interval ms 연결마다 요청 사이에 쉬는 시간. 기본 0(응답을 받으면 바로 다음).\n" +
             "  --ascii       ASCII 3E 프레임으로 보낸다(기본 바이너리).  --timeout S  응답 하나를 기다리는 초. 기본 5.\n" +
-            "\n" +
-            "  SECS 도구(설정 파일 없이):\n" +
-            "  --smd-from-log F  SECS 로그 F의 메시지에서 SMD 정의를 만들어 파일로 쓴다(SECS 창의 로그 뷰어 \"SMD 만들기\"와 같다).\n" +
-            "                    같은 구조는 정의 하나로 합치고, 요청과 응답이 로그에 다 있으면 그 SMD로 자동 응답이 된다.\n" +
-            "  --out F           만들 SMD 파일. 없으면 로그 옆에 같은 이름의 .smd. 있는 파일은 덮어쓰지 않는다(종료 코드 2).\n" +
-            "  --log-format N    로그 형식을 이름으로 고른다. 없으면 가장 잘 읽히는 형식을 고른다.\n" +
-            "  --log-writer W    로그를 남긴 쪽: equipment(기본) 또는 host. 보냄·받음을 H->E, H<-E로 바꿀 때 쓴다.\n" +
-            "  --names F         메시지와 항목 이름을 가져올 SMD(구조가 같은 정의의 이름을 쓴다).\n" +
-            "  --formats D       로그 형식 파일(*.json)이 있는 폴더. 사용자 폴더와 프로그램 옆 예제 폴더보다 먼저 본다.\n" +
             "\n" +
             "  Windows 서비스(관리자 권한):\n" +
             "  --install-service    이 설정 파일로 도는 서비스를 만든다(LocalService 계정, 자동 시작, 지연, 실패하면 다시 띄움). 콘솔 줄은 기록 폴더의 service-날짜.log.\n" +
@@ -271,24 +262,6 @@ namespace NexaEmulator.Runtime
 
         /// <summary>설정 파일 없이 클라이언트로 붙는 일(재생·부하 시험)인지.</summary>
         public bool IsClientMode => ReplayPath != null || IsBench;
-
-        /// <summary><c>--smd-from-log</c>: SMD를 만들 SECS 로그 파일.</summary>
-        public string? SmdFromLogPath { get; set; }
-
-        /// <summary><c>--out</c>: 만들 SMD 파일. 없으면 로그 옆에 같은 이름의 .smd.</summary>
-        public string? SmdOutPath { get; set; }
-
-        /// <summary><c>--log-format</c>: 로그 형식 이름. 없으면 가장 잘 읽히는 형식.</summary>
-        public string? LogFormatName { get; set; }
-
-        /// <summary><c>--log-writer host</c>: 로그를 남긴 쪽이 호스트다(기본은 장비).</summary>
-        public bool LogWriterIsHost { get; set; }
-
-        /// <summary><c>--names</c>: 이름을 가져올 SMD.</summary>
-        public string? SmdNamesPath { get; set; }
-
-        /// <summary><c>--formats</c>: 로그 형식 파일 폴더.</summary>
-        public string? LogFormatFolder { get; set; }
 
         /// <summary>명령줄 인자를 읽는다. 틀리면 이유를 담은 <see cref="ArgumentException"/>.</summary>
         public static HeadlessOptions Parse(IReadOnlyList<string> args)
@@ -441,29 +414,6 @@ namespace NexaEmulator.Runtime
                     case "--free-ports":
                         options.FreePorts = true;
                         break;
-                    case "--smd-from-log":
-                        options.SmdFromLogPath = Value(ref i, arg, "equipment.log");
-                        break;
-                    case "--out":
-                        options.SmdOutPath = Value(ref i, arg, "equipment.smd");
-                        break;
-                    case "--log-format":
-                        options.LogFormatName = Value(ref i, arg, "\"예제 업체\"");
-                        break;
-                    case "--log-writer":
-                    {
-                        var writer = Value(ref i, arg, "host").ToLowerInvariant();
-                        if (writer != "host" && writer != "equipment") throw new ArgumentException("--log-writer는 equipment 또는 host다('" + args[i] + "').");
-                        options.LogWriterIsHost = writer == "host";
-                        break;
-                    }
-
-                    case "--names":
-                        options.SmdNamesPath = Value(ref i, arg, "equipment.smd");
-                        break;
-                    case "--formats":
-                        options.LogFormatFolder = Value(ref i, arg, "log-formats");
-                        break;
                     case "--report":
                         if (i + 1 >= args.Count) throw new ArgumentException("--report 뒤에 결과 파일을 적는다(예: --report result.xml).");
                         options.ReportPath = args[++i];
@@ -474,17 +424,6 @@ namespace NexaEmulator.Runtime
                         options.SettingsPath = arg;
                         break;
                 }
-            }
-
-            var smdOptions = new[] { "--smd-from-log", "--out", "--log-format", "--log-writer", "--names", "--formats" };
-            foreach (var option in smdOptions)
-                if (given.Contains(option) && options.SmdFromLogPath is null) throw new ArgumentException(option + "는 --smd-from-log와 같이 쓴다.");
-            if (options.SmdFromLogPath != null)
-            {
-                if (options.SettingsPath.Length > 0) throw new ArgumentException("--smd-from-log는 설정 파일 없이 쓴다('" + options.SettingsPath + "'는 뺀다).");
-                var other = given.FirstOrDefault(o => !smdOptions.Contains(o));
-                if (other != null) throw new ArgumentException(other + "는 --smd-from-log와 같이 쓰지 않는다.");
-                return options;
             }
 
             if (given.Contains("--update") && !options.InitAgent) throw new ArgumentException("--update는 --init-agent와 같이 쓴다(이미 쓴 키트를 새 내용으로 바꾼다).");
@@ -556,10 +495,9 @@ namespace NexaEmulator.Runtime
         {
             if (options is null) throw new ArgumentNullException(nameof(options));
             if (output is null) throw new ArgumentNullException(nameof(output));
-            if (options.SmdFromLogPath != null) return NexaEmulator.Secs.SecsCommands.SmdFromLog(options, TextWriter.Synchronized(output));
             if (options.ReplayPath != null) return await CommLogReplayer.RunConsoleAsync(options, TextWriter.Synchronized(output), stop).ConfigureAwait(false);
             if (options.IsBench) return await McBench.RunConsoleAsync(options, TextWriter.Synchronized(output), stop).ConfigureAwait(false);
-            var console = new Lines(output);
+            var console = new ConsoleLines(output);
 
             EmulatorSettings settings;
             var path = Path.GetFullPath(options.SettingsPath);
@@ -666,12 +604,12 @@ namespace NexaEmulator.Runtime
                 foreach (var device in settings.Devices) device.Port = 0;
             }
 
-            console.Write(null, null, BuildInfo.ProductLine + " · 설정 " + path);
+            console.Write(null, null, EmulatorProduct.Line + " · 설정 " + path);
             if (options.FreePorts)
                 console.Write(null, null, "빈 포트로 따로 띄운다: 설정의 포트" + (options.RemotePort is null ? "·원격 제어" : string.Empty) +
                     "·기록 파일은 쓰지 않는다. 같은 설정이 화면·서비스에서 돌아도 그쪽과 섞이지 않고, 실제 클라이언트는 붙지 않는다.");
-            EventHandler<EmulatorLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
-            EmulatorLog.Logged += onLog;
+            EventHandler<AppLogEventArgs> onLog = (s, e) => console.Write(null, "오류", e.Source + ": " + e.Message, e.Timestamp);
+            AppLog.Logged += onLog;
             var logFiles = options.FreePorts ? null : EmulatorLogFiles.Open(settings);
             var started = false;
             try
@@ -692,7 +630,7 @@ namespace NexaEmulator.Runtime
             {
                 // 장치를 다 닫은 뒤에 닫는다(닫히며 난 끊김까지 남게).
                 logFiles?.Dispose();
-                EmulatorLog.Logged -= onLog;
+                AppLog.Logged -= onLog;
                 if (logFiles?.Dropped > 0) console.Write(null, "경고", "기록 파일에 못 남긴 줄 " + logFiles.Dropped + "개(너무 몰렸다).");
                 if (started) console.Write(null, null, "끝.");
             }
@@ -702,7 +640,7 @@ namespace NexaEmulator.Runtime
         /// 장치를 띄우고 <paramref name="body"/>를 부른 뒤 닫는다. 종료 코드와, 띄웠는지(닫을 것이 있었는지).
         /// 기대 파일이 여럿이면 파일마다 부른다(기록 파일은 같이 쓴다).
         /// </summary>
-        private static async Task<(int Code, bool Started)> RunHostAsync(EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, Func<EmulatorHost, bool, Task<int>> body, bool startedByBody = false)
+        private static async Task<(int Code, bool Started)> RunHostAsync(EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, ConsoleLines console, Func<EmulatorHost, bool, Task<int>> body, bool startedByBody = false)
         {
             EmulatorHost? host = null;
             try
@@ -713,7 +651,7 @@ namespace NexaEmulator.Runtime
                     {
                         logFiles?.Watch(engine.Device, engine);
                         Watch(engine, console, options.Verbose, options.AgentLog);
-                    }, options.FreePorts ? null : (Action<SecsLink>)(link => WatchSecs(link, console, options.Verbose || options.AgentLog))).ConfigureAwait(false);
+                    }).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -731,9 +669,7 @@ namespace NexaEmulator.Runtime
                 }
 
                 if (host.RemoteError != null) console.Write(null, "경고", host.RemoteError);
-                if (options.FreePorts && settings.Secs?.Any(s => s.Enabled) == true)
-                    console.Write(null, null, "빈 포트로 따로 띄울 때는 SECS 연결(secs:)을 띄우지 않는다.");
-                if (host.Devices.All(d => d.Device is null) && host.Secs.All(s => s.Link is null))
+                if (host.Devices.All(d => d.Device is null))
                 {
                     console.Write(null, "오류", "띄운 장치가 없어 끝낸다.");
                     return (HeadlessExitCode.Device, true);
@@ -756,7 +692,7 @@ namespace NexaEmulator.Runtime
             }
         }
 
-        private static async Task<int> WaitAsync(HeadlessOptions options, Lines console, bool failed, CancellationToken stop, EmulatorHost host)
+        private static async Task<int> WaitAsync(HeadlessOptions options, ConsoleLines console, bool failed, CancellationToken stop, EmulatorHost host)
         {
             console.Write(null, null, options.Duration is TimeSpan d
                 ? d.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 돌고 끝낸다(Ctrl+C로 먼저 끝낼 수 있다)."
@@ -775,7 +711,7 @@ namespace NexaEmulator.Runtime
             return failed ? HeadlessExitCode.Device : HeadlessExitCode.Ok;
         }
 
-        private static async Task<int> RunExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, bool deviceFailed, CancellationToken stop)
+        private static async Task<int> RunExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, ConsoleLines console, bool deviceFailed, CancellationToken stop)
         {
             var report = await ExecuteExpectationsAsync(file, options, host, console, stop).ConfigureAwait(false);
             if (report is null) return HeadlessExitCode.Settings;
@@ -788,7 +724,7 @@ namespace NexaEmulator.Runtime
         /// 기대 파일 여럿을 이름 순으로 하나씩 돌린다. 파일마다 장치를 새로 띄운다(앞 파일이 남긴 값·실행이 뒤 파일에 섞이지 않게).
         /// 결과 파일(<c>--report</c>)에는 모두 넣는다. 멈추면(Ctrl+C) 남은 파일은 돌리지 않는다.
         /// </summary>
-        private static async Task<(int Code, bool Started)> RunExpectationSetAsync(IReadOnlyList<ExpectationFile> files, EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, CancellationToken stop)
+        private static async Task<(int Code, bool Started)> RunExpectationSetAsync(IReadOnlyList<ExpectationFile> files, EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, ConsoleLines console, CancellationToken stop)
         {
             console.Write(null, null, "기대 파일 " + files.Count + "개를 이름 순으로 하나씩 돌린다(파일마다 장치를 새로 띄운다): " + string.Join(", ", files.Select(f => FileName(f, settings))));
             var reports = new List<ExpectationReport>();
@@ -844,7 +780,7 @@ namespace NexaEmulator.Runtime
         }
 
         /// <summary>기대 파일 하나를 띄운 장치에 돌리고 결과 줄을 적는다. 기대 파일이 장치·MAP과 맞지 않으면 null.</summary>
-        private static async Task<ExpectationReport?> ExecuteExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, CancellationToken stop)
+        private static async Task<ExpectationReport?> ExecuteExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, ConsoleLines console, CancellationToken stop)
         {
             using var runner = new ExpectationRunner(file, host);
             var problems = runner.Check();
@@ -858,8 +794,7 @@ namespace NexaEmulator.Runtime
             runner.Message += (device, text) => console.Write(device, null, text);
             var limit = options.Duration is TimeSpan d && d < file.TimeoutValue ? d : file.TimeoutValue;
             console.Write(null, null, "기대 시험 " + file.DisplayName + ": 기대 " + file.Expectations.Count + "개" +
-                (file.Client.Count > 0 ? ", 클라이언트 단계 " + file.Client.Count + "개" : string.Empty) +
-                (file.Secs.Count > 0 ? ", SECS 단계 " + file.Secs.Count + "개" : string.Empty) + ", 길어도 " + DurationText.Format(limit) + " 본다(Ctrl+C로 멈춘다).");
+                (file.Client.Count > 0 ? ", 클라이언트 단계 " + file.Client.Count + "개" : string.Empty) + ", 길어도 " + DurationText.Format(limit) + " 본다(Ctrl+C로 멈춘다).");
             var report = await runner.RunAsync(options.Duration, stop).ConfigureAwait(false);
             foreach (var result in report.Results)
             {
@@ -880,7 +815,7 @@ namespace NexaEmulator.Runtime
         }
 
         /// <summary>결과 파일을 쓴다. 쓰지 못하면 오류 줄을 적고 false.</summary>
-        private static bool WriteReport(IReadOnlyList<ExpectationReport> reports, string path, Lines console)
+        private static bool WriteReport(IReadOnlyList<ExpectationReport> reports, string path, ConsoleLines console)
         {
             var reportPath = Path.GetFullPath(path);
             try
@@ -896,7 +831,7 @@ namespace NexaEmulator.Runtime
             }
         }
 
-        private static int Check(EmulatorSettings settings, string path, bool strict, Lines console)
+        private static int Check(EmulatorSettings settings, string path, bool strict, ConsoleLines console)
         {
             console.Write(null, null, "검사 " + path);
             var findings = SettingsChecker.Check(settings).Concat(WorkflowChecker.Check(settings)).ToList();
@@ -908,7 +843,7 @@ namespace NexaEmulator.Runtime
             return errors == 0 && !(strict && warnings > 0) ? HeadlessExitCode.Ok : HeadlessExitCode.Settings;
         }
 
-        private static int InitAgent(EmulatorSettings settings, string path, string consolePath, bool update, Lines console)
+        private static int InitAgent(EmulatorSettings settings, string path, string consolePath, bool update, ConsoleLines console)
         {
             IReadOnlyList<KitFile> files;
             try
@@ -957,7 +892,7 @@ namespace NexaEmulator.Runtime
         };
 
         /// <summary>장치마다 한 줄. 켜 둔 장치를 띄우지 못했으면 true.</summary>
-        private static bool Report(EmulatorHost host, Lines console)
+        private static bool Report(EmulatorHost host, ConsoleLines console)
         {
             var failed = false;
             foreach (var runtime in host.Devices)
@@ -977,46 +912,10 @@ namespace NexaEmulator.Runtime
                 foreach (var problem in runtime.InitValues.Problems.Concat(runtime.Snapshot.Problems)) console.Write(runtime.Name, "경고", problem);
             }
 
-            foreach (var runtime in host.Secs)
-            {
-                var settings = runtime.Settings;
-                if (runtime.Link is null)
-                {
-                    if (settings.Enabled) failed = true;
-                    console.Write(runtime.Name, settings.Enabled ? "오류" : null, "SECS " + (settings.Enabled ? "띄우지 못했다: " : "띄우지 않았다: ") + runtime.Error);
-                    continue;
-                }
-
-                var session = settings.ToSession();
-                console.Write(runtime.Name, null,
-                    "SECS " + (settings.IsHost ? "호스트" : "장비") + " · " +
-                    (session.Mode == NexaGEM.Abstractions.ConnectionMode.Active ? "접속할 곳 " : "받는 곳 ") + session.Address + ":" + session.Port.ToString(CultureInfo.InvariantCulture) +
-                    " · 정의 " + runtime.Link.Smd.Messages.Count + "개");
-                foreach (var warning in runtime.Warnings) console.Write(runtime.Name, "경고", warning);
-            }
-
             return failed;
         }
 
-        /// <summary>SECS 연결의 상태와, 정의와 형식이 다른 메시지를 적는다. <paramref name="verbose"/>면 오간 메시지를 모두 적는다.</summary>
-        private static void WatchSecs(SecsLink link, Lines console, bool verbose)
-        {
-            var name = link.Name;
-            link.StateChanged += (l, connected, text) => console.Write(name, null, "SECS " + text);
-            link.Message += (l, message) =>
-            {
-                var entry = message.Entry;
-                var title = entry.DirectionText + " " + entry.SxFy + (message.Name.Length > 0 ? " " + message.Name : string.Empty);
-                if (message.Differences.Count > 0)
-                    console.Write(name, "경고", "SECS " + title + "의 형식이 SMD 정의와 다르다: " + string.Join(" / ", message.Differences));
-                else if (entry.Problem != null)
-                    console.Write(name, "경고", "SECS " + title + "의 본문을 읽지 못했다: " + entry.Problem);
-                else if (verbose)
-                    console.Write(name, null, "SECS " + title);
-            };
-        }
-
-        private static void Watch(WorkflowEngine engine, Lines console, bool verbose, bool agent)
+        private static void Watch(WorkflowEngine engine, ConsoleLines console, bool verbose, bool agent)
         {
             var device = engine.Device;
             var name = device.Name;
@@ -1055,37 +954,6 @@ namespace NexaEmulator.Runtime
             if (e.Status != null) text += " → " + e.Status;
             if (e.Message.Length > 0) text += ": " + e.Message;
             return text;
-        }
-
-        /// <summary>
-        /// 여러 스레드(통신·워크플로우·기록)에서 오는 줄을 섞이지 않게 쓴다.
-        /// 형식: <c>HH:mm:ss.fff [장치] 수준: 내용</c>. 장치·수준은 없으면 뺀다.
-        /// </summary>
-        private sealed class Lines
-        {
-            private readonly TextWriter _output;
-            private readonly object _gate = new object();
-
-            public Lines(TextWriter output) => _output = output;
-
-            public void Write(string? device, string? level, string text, DateTimeOffset? at = null)
-            {
-                var line = (at ?? DateTimeOffset.Now).ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) +
-                           (device is null ? string.Empty : " [" + device + "]") +
-                           " " + (level is null ? string.Empty : level + ": ") + text.Replace('\r', ' ').Replace('\n', ' ');
-                lock (_gate)
-                {
-                    try
-                    {
-                        _output.WriteLine(line);
-                        _output.Flush();
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
-                    {
-                        // 출력이 닫혔어도(파이프가 끊기는 등) 장치는 계속 돌린다.
-                    }
-                }
-            }
         }
     }
 }

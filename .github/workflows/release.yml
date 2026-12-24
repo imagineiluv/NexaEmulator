@@ -27,21 +27,25 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Locked
 
+      # 두 제품(NexaEmulator, NexaSimulator)이 같은 버전과 커밋으로 빌드됐는지 본다.
       - name: Check the build version
         shell: pwsh
         run: |
-          $line = & ./dist/NexaEmulator.Console.exe --version
-          Write-Host $line
           $commit = (git rev-parse --short=7 HEAD).Trim()
-          $expected = 'NexaEmulator ' + $env:GITHUB_REF_NAME.Substring(1) + ' (' + $commit + ')'
-          if ($line -ne $expected) { throw "빌드 버전 '$line'이 '$expected'가 아니다." }
+          foreach ($product in 'NexaEmulator', 'NexaSimulator') {
+            $line = & "./dist/$product.Console.exe" --version
+            Write-Host $line
+            $expected = $product + ' ' + $env:GITHUB_REF_NAME.Substring(1) + ' (' + $commit + ')'
+            if ($line -ne $expected) { throw "빌드 버전 '$line'이 '$expected'가 아니다." }
+          }
 
+      # dist 하나에 두 제품이 같이 들어 있다. 압축 파일 이름은 레포 이름을 따른다.
       - name: Zip dist
         shell: pwsh
-        run: Compress-Archive -Path dist/* -DestinationPath "NexaEmulator-$env:GITHUB_REF_NAME.zip"
+        run: Compress-Archive -Path dist/* -DestinationPath "NexaOps.Simulator-$env:GITHUB_REF_NAME.zip"
 
       - name: Create the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME "NexaEmulator-$env:GITHUB_REF_NAME.zip" --title "NexaEmulator $env:GITHUB_REF_NAME" --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME "NexaOps.Simulator-$env:GITHUB_REF_NAME.zip" --title "NexaOps.Simulator $env:GITHUB_REF_NAME" --generate-notes

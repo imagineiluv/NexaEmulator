@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Runtime;
+using NexaOps.Common;
 
 [assembly: AssemblyTitle("NexaEmulator.Console")]
 [assembly: AssemblyDescription("설비 쪽 PLC 에뮬레이터 콘솔 모드: 창 없이 설정 파일의 장치를 띄운다")]
@@ -59,7 +60,7 @@ namespace NexaEmulator.ConsoleHost
 
             if (options.Help)
             {
-                Console.WriteLine(BuildInfo.ProductLine);
+                Console.WriteLine(EmulatorProduct.Line);
                 Console.WriteLine();
                 Console.WriteLine(HeadlessOptions.Usage);
                 return HeadlessExitCode.Ok;
@@ -67,7 +68,7 @@ namespace NexaEmulator.ConsoleHost
 
             if (options.ShowVersion)
             {
-                Console.WriteLine(BuildInfo.ProductLine);
+                Console.WriteLine(EmulatorProduct.Line);
                 return HeadlessExitCode.Ok;
             }
 

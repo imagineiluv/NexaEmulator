@@ -9,6 +9,7 @@ using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -134,7 +135,7 @@ namespace NexaEmulator.Tests
             {
                 using (new EmulatorLogFiles(folder))
                 {
-                    EmulatorLog.Warning("테스트 처리기", "한 번");
+                    AppLog.Warning("테스트 처리기", "한 번");
                 }
 
                 using (var logs = new EmulatorLogFiles(folder))
@@ -149,7 +150,7 @@ namespace NexaEmulator.Tests
                 var second = Array.FindIndex(lines, l => l.Contains("다시 열었다"));
                 Assert.True(first > 0 && second > first, "경고 줄 " + first + ", 다시 연 뒤 줄 " + second);
                 // 열 때마다 어느 빌드가 남긴 기록인지 적는다.
-                Assert.Equal(2, lines.Count(l => l.Contains("\t에뮬레이터\t기록 파일\t-\t알림\t-\t-\t열었다: " + BuildInfo.ProductLine)));
+                Assert.Equal(2, lines.Count(l => l.Contains("\t에뮬레이터\t기록 파일\t-\t알림\t-\t-\t열었다: " + EmulatorProduct.Line)));
             }
             finally
             {

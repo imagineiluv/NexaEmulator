@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
-        xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
+        xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
         Title="NexaEmulator — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
         Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
@@ -267,13 +267,13 @@
       <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
+      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="Cell" TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
+      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
@@ -401,13 +401,6 @@
               <TextBlock Text="설정 편집" />
             </StackPanel>
           </Button>
-          <Button x:Name="SecsButton" AutomationProperties.Name="SECS 시뮬레이터" Click="OnOpenSecs" Margin="8,0,0,0"
-                  ToolTip="SECS 시뮬레이터 창을 연다. SMD를 만들고 HSMS로 메시지를 주고받으며, 로그를 보고 로그에서 SMD를 만든다">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8AB;" />
-              <TextBlock Text="SECS" />
-            </StackPanel>
-          </Button>
           <Button x:Name="ExpectButton" AutomationProperties.Name="기대 시험" Click="OnExpectMenu" Margin="8,0,0,0"
                   ToolTip="기대 파일(설정 폴더의 *.expect.yaml)을 돌린다. 빈 포트에 장치를 따로 띄우므로 화면의 장치·클라이언트는 그대로다">
             <StackPanel Orientation="Horizontal">
@@ -439,7 +432,7 @@
     </Border>
 
     <!-- ───────── 알림 막대(메시지 상자 대신) ───────── -->
-    <controls:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
+    <common:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
 
     <!-- ───────── 상태 줄 ───────── -->
     <Border DockPanel.Dock="Bottom" Height="32" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
@@ -610,7 +603,7 @@
                     <StackPanel>
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource WorkflowStatus}" Margin="0,0,6,0" />
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
                       </DockPanel>
                       <TextBlock Text="{Binding Subtitle}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
@@ -736,7 +729,7 @@
                   </Button>
                 </StackPanel>
                 <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
+                           TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
               </DockPanel>
 
               <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
@@ -922,7 +915,7 @@
                                   </ContentControl.Style>
                                 </ContentControl>
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}"
-                                         desktop:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
+                                         common:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
                                          Visibility="{Binding IsText, Converter={StaticResource Nx.BoolToVisibility}}" />
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.MultilineBox}"
                                          MinHeight="76" MaxHeight="220" AutomationProperties.Name="{Binding Info.DisplayName}"
@@ -1570,7 +1563,7 @@
                               <DataTemplate>
                                 <DockPanel ToolTip="{Binding ItemToolTip}">
                                   <Ellipse Style="{StaticResource ToneDot}" />
-                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" desktop:TrimmedToolTip.IsEnabled="False" />
+                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" common:TrimmedToolTip.IsEnabled="False" />
                                 </DockPanel>
                               </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

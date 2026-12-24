@@ -5,11 +5,12 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop.ViewModels
 {
@@ -472,7 +473,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public NoticeRow(Notice notice)
         {
             Notice = notice;
-            var look = Controls.NoticeBar.Look(notice.Level);
+            var look = NoticeBar.Look(notice.Level);
             Glyph = look.Glyph;
             Foreground = System.Windows.Application.Current?.TryFindResource(look.Brush) as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
             Time = notice.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
