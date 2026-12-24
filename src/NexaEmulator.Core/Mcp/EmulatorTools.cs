@@ -73,7 +73,7 @@ namespace NexaEmulator.Mcp
         /// <summary>emu_devices가 워크플로우를 한 줄씩 보이는 한도(장치를 고르지 않았을 때). 넘으면 id만 보인다.</summary>
         internal const int BriefWorkflowCount = 24;
 
-        /// <summary>서버 설명(initialize의 instructions)과 emu_nodes 맨 앞: 무엇인지와 일하는 순서.</summary>
+        /// <summary>서버 설명(initialize의 instructions)과 emu_nodes part: all의 맨 앞: 무엇인지와 일하는 순서.</summary>
         public const string Overview =
             "NexaEmulator: 설비 쪽 PLC 에뮬레이터. 클라이언트(상위 PC)가 MC 3E로 쓰고 읽는 PLC 메모리를 흉내 내고, 워크플로우가 설비처럼 응답한다.\n" +
             "\n" +
@@ -84,7 +84,7 @@ namespace NexaEmulator.Mcp
             "4. emu_check: 형식·포트·연결·없는 태그를 고칠 때까지 검사한다.\n" +
             "5. emu_expect: 기대 시험으로 주고받기를 확인한다. 실패하면 진행 기록을 보고 고친다(verbose: true면 더 자세히).\n" +
             "필요하면 emu_start로 띄워 두고 emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log로 살펴본다.\n" +
-            "워크플로우·기대 파일 쓰는 법과 노드 목록은 emu_nodes가 보인다.";
+            "쓰는 법은 emu_nodes가 보인다: 워크플로우(노드 목록까지)는 part: workflow, 기대 파일은 part: expect.";
 
         /// <summary>워크플로우 축약형 쓰는 법(emu_nodes 기본).</summary>
         public const string WorkflowGuide =
@@ -162,9 +162,9 @@ namespace NexaEmulator.Mcp
                     Schema(device, P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
                         P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50.")), true, TagsAsync),
                 new McpTool("emu_nodes", "쓰는 법과 노드 목록",
-                    "일하는 순서, 워크플로우(축약형 JSON) 쓰는 법, 노드 목록(한 줄씩)을 보인다. 기대 파일(YAML) 쓰는 법은 part: expect, 노드 하나의 속성 뜻과 기본값은 type. 워크플로우나 기대 파일을 쓰기 전에 먼저 부른다.",
+                    "쓰는 법을 보인다. 워크플로우(.workflow)를 쓰기 전에는 part: workflow(축약형 JSON과 노드 목록), 기대 파일(.expect.yaml)을 쓰기 전에는 part: expect로 부른다. 노드 하나의 속성 뜻과 기본값은 type.",
                     Schema(P("type", "string", "노드 하나만 자세히 볼 때 그 typeId(예: plc.wait)."),
-                        P("part", "string", "workflow(기본) | expect(기대 파일 쓰는 법) | all(모두, 노드 속성 설명까지).")), true, NodesAsync),
+                        P("part", "string", "workflow(기본, 워크플로우 쓰는 법) | expect(기대 파일 쓰는 법) | all(모두, 일하는 순서와 노드 속성 설명까지).")), true, NodesAsync),
                 new McpTool("emu_check", "설정·워크플로우 검사",
                     "띄우지 않고 설정과 모든 워크플로우를 검사한다(콘솔 --check와 같다): MAP·IOConfig·폴더, 워크플로우 형식·포트·연결, 없는 태그·항목(비슷한 이름을 알려 준다). 워크플로우 파일을 쓰거나 고친 뒤 부른다.",
                     Schema(P("strict", "boolean", "경고도 실패로 친다. 기본 false.")), true, CheckAsync),
@@ -325,6 +325,9 @@ namespace NexaEmulator.Mcp
             {
                 case "expect":
                     text.AppendLine(ExpectGuide);
+                    // 8K 모델은 두 번 다 이것만 부르고 워크플로우 형식을 지어냈다.
+                    text.AppendLine();
+                    text.AppendLine("이것은 기대 파일 쓰는 법이다. 워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).");
                     break;
                 case "all":
                     text.AppendLine(Guide);
@@ -334,8 +337,7 @@ namespace NexaEmulator.Mcp
                     break;
                 case "workflow":
                     // 작은 모델의 컨텍스트를 아끼려고 노드는 한 줄씩만 보이고, 속성의 뜻은 type으로 따로 본다.
-                    text.AppendLine(Overview);
-                    text.AppendLine();
+                    // 일하는 순서도 뺀다: 서버 설명(initialize)과 키트의 AGENTS.md에 있고, 8K 모델은 이 글 하나로 남은 자리를 다 쓴다.
                     text.AppendLine(WorkflowGuide);
                     text.AppendLine();
                     text.AppendLine("노드(typeId (이름) → 나가는 포트: 속성. *는 꼭 적는다. 속성의 뜻·기본값은 type으로 본다)");
