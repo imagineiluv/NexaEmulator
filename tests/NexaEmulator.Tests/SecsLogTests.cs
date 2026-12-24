@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Secs;
 using NexaGEM.Abstractions;
 using NexaGEM.SecsCore.Diagnostics;
@@ -93,6 +94,45 @@ namespace NexaEmulator.Tests
                 Assert.Equal((entry.Time, entry.Direction, entry.SxFy, entry.SystemBytes), (r.Time, r.Direction, r.SxFy, r.SystemBytes));
                 Assert.Equal(Everything, r.Body!.Item);
             });
+        }
+
+        /// <summary>표에 보이는 시각: 붙여 쓴 것만 끊어 보이고 그 밖에는 적힌 대로다. 로그에 없는 밀리초를 지어내지 않는다.</summary>
+        [Theory]
+        [InlineData("221530123", "22:15:30.123", "22:15:30.123")]
+        [InlineData("221530", "22:15:30", "22:15:30")]
+        [InlineData("20261224221530", "2026-12-24 22:15:30", "22:15:30")]
+        [InlineData("20261224221530123", "2026-12-24 22:15:30.123", "22:15:30.123")]
+        [InlineData("2026-12-24 22:15:30.123", "2026-12-24 22:15:30.123", "22:15:30.123")]
+        [InlineData("[20261224 221530]", "[20261224 221530]", "[20261224 221530]")]
+        [InlineData("12345", "12345", "12345")]
+        [InlineData(null, "", "")]
+        public void A_packed_time_is_shown_readably(string? time, string text, string shortText)
+        {
+            var row = new SecsLogRow(Line(time, LogDirection.Sent, 1, 1, true, 5), null, EquipmentRole.Equipment);
+            Assert.Equal((text, shortText), (row.TimeText, row.ShortTime));
+        }
+
+        /// <summary>비교 결과마다 색이 다르고, 비교하지 않은 줄은 칸이 빈다. 방향은 화살표로도 보인다.</summary>
+        [Fact]
+        public void A_row_tells_its_check_by_colour_and_its_direction_by_an_arrow()
+        {
+            var smd = SmdFile.Create();
+            smd.Add("S1F1_AreYouThere", 1, 1, true, "H<->E");
+            SecsLogRow Row(LogEntry entry, SmdFile? file = null) => new SecsLogRow(entry, file, EquipmentRole.Equipment);
+
+            var same = Row(Line("10:00:00", LogDirection.Sent, 1, 1, true, 1), smd);
+            var different = Row(new LogEntry("10:00:00", LogDirection.Sent, 1, 1, true, 1, NamedItem.From(Item.L(Item.U4(1)))), smd);
+            var unknown = Row(Line("10:00:00", LogDirection.Received, 7, 1, true, 2), smd);
+            var unreadable = Row(new LogEntry("10:00:00", LogDirection.Received, 1, 2, false, 1, null, "본문을 풀지 못했다"), smd);
+            var unchecked_ = Row(Line("10:00:00", LogDirection.Unknown, 1, 1, true, 1));
+
+            Assert.Equal(new[] { SecsCheck.Same, SecsCheck.Different, SecsCheck.Unknown, SecsCheck.Unreadable, SecsCheck.None },
+                new[] { same.Check, different.Check, unknown.Check, unreadable.Check, unchecked_.Check });
+            Assert.Equal(new[] { "success", "warning", "muted", "danger", "" },
+                new[] { same.CheckTone, different.CheckTone, unknown.CheckTone, unreadable.CheckTone, unchecked_.CheckTone });
+            Assert.NotEqual(same.DirectionGlyph, unknown.DirectionGlyph);
+            Assert.All(new[] { same, unknown }, row => Assert.Single(row.DirectionGlyph));
+            Assert.Equal(string.Empty, unchecked_.DirectionGlyph);
         }
 
         [Fact]
