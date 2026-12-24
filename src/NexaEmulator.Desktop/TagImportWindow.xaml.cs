@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Data;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Runtime;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {

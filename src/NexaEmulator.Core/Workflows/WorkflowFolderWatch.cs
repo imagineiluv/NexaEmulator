@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using NexaEmulator.Runtime;
+using NexaOps.Common;
 
 namespace NexaEmulator.Workflows
 {
@@ -113,7 +114,7 @@ namespace NexaEmulator.Workflows
                 {
                     _watchTimer?.Dispose();
                     _watchTimer = null;
-                    EmulatorLog.Warning("장치 " + Device.Name + " 워크플로우 폴더 보기", "바뀌는 것을 보지 못한다(다시 읽기로 읽는다): " + ex.Message);
+                    AppLog.Warning("장치 " + Device.Name + " 워크플로우 폴더 보기", "바뀌는 것을 보지 못한다(다시 읽기로 읽는다): " + ex.Message);
                 }
             }
         }
@@ -192,7 +193,7 @@ namespace NexaEmulator.Workflows
             catch (Exception ex)
             {
                 // 타이머 스레드라 예외가 나가면 프로그램이 죽는다.
-                EmulatorLog.HandlerFailed("장치 " + Device.Name + " 워크플로우 폴더 다시 읽기", ex);
+                AppLog.HandlerFailed("장치 " + Device.Name + " 워크플로우 폴더 다시 읽기", ex);
             }
             finally
             {

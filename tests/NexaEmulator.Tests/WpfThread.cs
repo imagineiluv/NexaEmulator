@@ -98,7 +98,7 @@ namespace NexaEmulator.Tests
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 foreach (var theme in new[] { "Light", "Controls" })
                 {
-                    var uri = new Uri($"/NexaEmulator;component/Themes/{theme}.xaml", UriKind.Relative);
+                    var uri = new Uri($"/NexaOps.Common.Wpf;component/Themes/{theme}.xaml", UriKind.Relative);
                     app.Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(uri));
                 }
 

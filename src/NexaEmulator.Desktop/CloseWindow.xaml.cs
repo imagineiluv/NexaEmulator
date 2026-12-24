@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using NexaEmulator.Runtime;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {

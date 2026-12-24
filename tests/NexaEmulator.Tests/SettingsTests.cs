@@ -4,6 +4,7 @@ using System.Linq;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests

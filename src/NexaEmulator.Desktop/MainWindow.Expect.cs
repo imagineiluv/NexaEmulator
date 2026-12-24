@@ -6,9 +6,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Microsoft.Win32;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Testing;
+using NexaOps.Common;
 
 namespace NexaEmulator.Desktop
 {
@@ -117,7 +117,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                EmulatorLog.HandlerFailed("끝낼 때 기대 시험 멈추기", ex);
+                AppLog.HandlerFailed("끝낼 때 기대 시험 멈추기", ex);
             }
         }
     }

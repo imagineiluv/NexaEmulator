@@ -5,12 +5,12 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
-using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Desktop.Controls;
+using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 using Path = System.IO.Path;
 
 namespace NexaEmulator.Desktop

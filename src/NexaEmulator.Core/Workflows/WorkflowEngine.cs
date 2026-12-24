@@ -5,11 +5,12 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using NexaFramework.Workflow.Compilation;
-using NexaFramework.Workflow.Runtime;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
+using NexaFramework.Workflow.Compilation;
+using NexaFramework.Workflow.Runtime;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 
 namespace NexaEmulator.Workflows
 {
@@ -709,7 +710,7 @@ namespace NexaEmulator.Workflows
                 catch (Exception ex)
                 {
                     // 기록 처리기의 예외가 실행을 멈추지 않게 한다. 흔적은 남긴다.
-                    EmulatorLog.HandlerFailed("장치 " + Device.Name + " 진행 기록 처리기", ex);
+                    AppLog.HandlerFailed("장치 " + Device.Name + " 진행 기록 처리기", ex);
                 }
             }
         }

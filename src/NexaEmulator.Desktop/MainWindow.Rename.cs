@@ -6,9 +6,9 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 
 namespace NexaEmulator.Desktop
 {

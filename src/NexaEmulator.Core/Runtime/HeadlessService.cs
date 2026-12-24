@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Configuration;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {
@@ -58,7 +59,7 @@ namespace NexaEmulator.Runtime
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
             var stream = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
             _log = TextWriter.Synchronized(new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true });
-            _log.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + " 서비스 " + ServiceName + " 시작: " + BuildInfo.ProductLine);
+            _log.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + " 서비스 " + ServiceName + " 시작: " + EmulatorProduct.Line);
             _stop = new CancellationTokenSource();
             var log = _log;
             _run = Task.Run(() => HeadlessRunner.RunAsync(_options, log, _stop.Token));

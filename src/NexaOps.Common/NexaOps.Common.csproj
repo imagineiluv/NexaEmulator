@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <!-- 제품들이 같이 쓰는 코드: 파일 쓰기, 한국어 조사, 시간 글, 알림·기록, 버전, 시험 결과 파일(JUnit·TRX), 127.0.0.1 원격 제어 뼈대, 콘솔 줄. -->
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F05}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <RootNamespace>NexaOps.Common</RootNamespace>
+    <AssemblyName>NexaOps.Common</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 원격 제어 뼈대(LocalJsonServer)가 JSON을 읽고 쓴다. 제품 프로젝트와 같은 버전이다. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <!-- 설정·기대 파일의 YAML 오류를 풀어 쓴다(YamlProblem). -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="AppLog.cs" />
+    <Compile Include="AtomicFile.cs" />
+    <Compile Include="BuildInfo.cs" />
+    <Compile Include="ConsoleLines.cs" />
+    <Compile Include="DurationText.cs" />
+    <Compile Include="ExpectationPaths.cs" />
+    <Compile Include="ExpectationReport.cs" />
+    <Compile Include="ExpectationReportWriter.cs" />
+    <Compile Include="KoreanText.cs" />
+    <Compile Include="LocalJsonServer.cs" />
+    <Compile Include="NoticeLog.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="YamlProblem.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

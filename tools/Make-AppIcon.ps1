@@ -1,14 +1,17 @@
-﻿# Make-AppIcon.ps1 — 앱 아이콘 원본(SVG)으로 NexaEmulator.ico를 다시 만든다.
-# 사용: powershell -NoProfile -ExecutionPolicy Bypass -File tools\Make-AppIcon.ps1
+﻿# Make-AppIcon.ps1 — 앱 아이콘 원본(SVG)으로 .ico를 다시 만든다.
+# 사용: powershell -NoProfile -ExecutionPolicy Bypass -File tools\Make-AppIcon.ps1 [-Name NexaSimulator]
 #
-# 16·20·24px은 Assets\NexaEmulator-16.svg, 32·40·48·64·256px은 Assets\NexaEmulator.svg로 그린다.
+# -Name은 제품 이름이다(NexaEmulator 또는 NexaSimulator). src\<이름>.Desktop\Assets의 그림으로 그 폴더의 <이름>.ico를 만든다.
+# 16·20·24px은 Assets\<이름>-16.svg, 32·40·48·64·256px은 Assets\<이름>.svg로 그린다.
 # 20·24·40·64px이 없으면 Windows가 다른 크기를 늘리거나 줄여 써서 흐려진다(24px은 Windows 11 작업 표시줄, 나머지는 화면 배율 125%·150%·200%).
 # 그리기는 Microsoft Edge(헤드리스)에 맡기고, 크기마다 따로 그려서 줄이지 않는다.
 # 64px까지는 32비트 BMP, 256px은 PNG로 담는다(Windows 아이콘의 보통 방식).
-param([string]$EdgePath = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
+param(
+  [ValidateSet("NexaEmulator", "NexaSimulator")][string]$Name = "NexaEmulator",
+  [string]$EdgePath = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
 $ErrorActionPreference = "Stop"
 
-$assets = Join-Path $PSScriptRoot "..\src\NexaEmulator.Desktop\Assets" | Resolve-Path | Select-Object -ExpandProperty Path
+$assets = Join-Path $PSScriptRoot "..\src\$Name.Desktop\Assets" | Resolve-Path | Select-Object -ExpandProperty Path
 if (-not (Test-Path -LiteralPath $EdgePath)) { throw "Edge를 찾지 못했다: $EdgePath (-EdgePath로 지정)" }
 
 Add-Type -AssemblyName System.Drawing
@@ -92,7 +95,7 @@ try {
   $sizes = @(16, 20, 24, 32, 40, 48, 64, 256)
   $pngs = @()
   foreach ($size in $sizes) {
-    $svg = if ($size -le 24) { "NexaEmulator-16.svg" } else { "NexaEmulator.svg" }
+    $svg = if ($size -le 24) { "$Name-16.svg" } else { "$Name.svg" }
     $svgUri = ([Uri](Join-Path $assets $svg)).AbsoluteUri
     $html = Join-Path $work "icon-$size.html"
     $shot = Join-Path $work "icon-$size.png"
@@ -106,7 +109,7 @@ try {
     $pngs += ,([IconPacker]::Crop($shot, $size))
   }
 
-  $ico = Join-Path $assets "NexaEmulator.ico"
+  $ico = Join-Path $assets "$Name.ico"
   [IconPacker]::Write($ico, [int[]]$sizes, [byte[][]]$pngs)
   Write-Output ("OK " + $ico + " (" + ($sizes -join ", ") + " px)")
 } finally {

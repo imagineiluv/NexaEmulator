@@ -5,6 +5,7 @@ using System.Net;
 using System.Threading.Tasks;
 using NexaEmulator.Tags;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {
@@ -540,7 +541,7 @@ namespace NexaEmulator.Runtime
                 catch (Exception ex)
                 {
                     // 처리기 하나의 예외가 통신이나 다른 처리기를 멈추지 않게 한다. 흔적은 남긴다.
-                    EmulatorLog.HandlerFailed("장치 " + Name + " " + what + " 처리기", ex);
+                    AppLog.HandlerFailed("장치 " + Name + " " + what + " 처리기", ex);
                 }
             }
         }

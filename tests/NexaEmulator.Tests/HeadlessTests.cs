@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -65,7 +66,7 @@ namespace NexaEmulator.Tests
             Assert.Equal(version, BuildInfo.Version);
             Assert.Equal(new Version(version + ".0"), typeof(BuildInfo).Assembly.GetName().Version);
             Assert.Matches("^[0-9a-f]{7}$", BuildInfo.Commit);
-            Assert.StartsWith("NexaEmulator " + version + " (" + BuildInfo.Commit, BuildInfo.ProductLine);
+            Assert.StartsWith("NexaEmulator " + version + " (" + BuildInfo.Commit, EmulatorProduct.Line);
         }
 
         [Fact]
@@ -187,10 +188,10 @@ namespace NexaEmulator.Tests
         public async Task Runs_until_cancelled_shows_connections_and_flushes_the_log_files()
         {
             var folder = NewFolder();
-            // EmulatorLog는 프로세스에 하나라, 함께 도는 다른 시험이 일부러 낸 경고도 이 출력에 끼어든다. 줄 순서를 볼 때 뺀다.
+            // AppLog는 프로세스에 하나라, 함께 도는 다른 시험이 일부러 낸 경고도 이 출력에 끼어든다. 줄 순서를 볼 때 뺀다.
             var logged = new ConcurrentQueue<string>();
-            EventHandler<EmulatorLogEventArgs> onLog = (s, e) => logged.Enqueue(" 오류: " + e);
-            EmulatorLog.Logged += onLog;
+            EventHandler<AppLogEventArgs> onLog = (s, e) => logged.Enqueue(" 오류: " + e);
+            AppLog.Logged += onLog;
             try
             {
                 var yaml = WriteSettings(folder, "EQ01_PLC_MAP.xml");
@@ -223,7 +224,7 @@ namespace NexaEmulator.Tests
             }
             finally
             {
-                EmulatorLog.Logged -= onLog;
+                AppLog.Logged -= onLog;
                 Directory.Delete(folder, true);
             }
         }

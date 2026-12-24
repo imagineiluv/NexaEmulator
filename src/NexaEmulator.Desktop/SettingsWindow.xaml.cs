@@ -10,9 +10,10 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {

@@ -18,7 +18,7 @@ namespace NexaEmulator.Tests
         public static IEnumerable<object[]> Projects() => SolutionProjects().Select(p => new object[] { p });
 
         private static IEnumerable<string> SolutionProjects() =>
-            File.ReadAllLines(Path.Combine(TestSupport.RepoRoot(), "NexaEmulator.sln"))
+            File.ReadAllLines(Path.Combine(TestSupport.RepoRoot(), "NexaOps.Simulator.sln"))
                 .Where(l => l.StartsWith("Project(", StringComparison.Ordinal))
                 .Select(l => l.Split(',')[1].Trim().Trim('"'))
                 .Where(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))

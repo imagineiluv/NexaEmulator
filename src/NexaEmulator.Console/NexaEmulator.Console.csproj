@@ -43,6 +43,10 @@
       <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F01}</Project>
       <Name>NexaEmulator.Core</Name>
     </ProjectReference>
+    <ProjectReference Include="..\NexaOps.Common\NexaOps.Common.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F05}</Project>
+      <Name>NexaOps.Common</Name>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\SharedAssemblyInfo.cs">
