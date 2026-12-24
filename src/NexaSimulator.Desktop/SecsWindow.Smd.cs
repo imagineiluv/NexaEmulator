@@ -265,7 +265,18 @@ namespace NexaSimulator.Desktop
 
         private void OnMessageSelected(object sender, SelectionChangedEventArgs e)
         {
-            if (!_loading) ShowMessage(MessageGrid.SelectedItem as SmdMessage);
+            // 여러 줄을 고르는 동안에는 처음 고른 메시지를 그대로 보인다(적던 것을 버리지 않게).
+            var message = MessageGrid.SelectedItem as SmdMessage;
+            if (!_loading && !ReferenceEquals(message, _message)) ShowMessage(message);
+        }
+
+        /// <summary>표에서 고른 메시지들(표에 보이는 순서). 고른 줄이 없으면 편집 중인 메시지 하나.</summary>
+        private List<SmdMessage> SelectedMessages()
+        {
+            var picked = MessageGrid.SelectedItems.Cast<SmdMessage>().ToList();
+            if (picked.Count == 0 && _message is not null) picked.Add(_message);
+            var order = MessageGrid.Items.Cast<SmdMessage>().ToList();
+            return picked.OrderBy(m => order.IndexOf(m)).ToList();
         }
 
         private void OnMessageDoubleClick(object sender, MouseButtonEventArgs e)
@@ -293,8 +304,11 @@ namespace NexaSimulator.Desktop
 
         private void OnCopyMessage(object sender, RoutedEventArgs e)
         {
-            if (_message is null) return;
-            AfterMessageAdded(_smd.AddCopy(_message, _smd.UniqueName(_message.Name)), "메시지를 복사했다.");
+            var picked = SelectedMessages();
+            if (picked.Count == 0) return;
+            SmdMessage copy = picked[0];
+            foreach (var message in picked) copy = _smd.AddCopy(message, _smd.UniqueName(message.Name));
+            AfterMessageAdded(copy, picked.Count == 1 ? "메시지 복사됨." : "메시지 " + Text(picked.Count) + "개 복사됨.");
         }
 
         private void AfterMessageAdded(SmdMessage message, string notice)
@@ -312,17 +326,24 @@ namespace NexaSimulator.Desktop
 
         private void OnDeleteMessage(object sender, RoutedEventArgs e)
         {
-            if (_message is null) return;
-            if (!AskYesNo("'" + _message.Name + "'(" + _message.SxFy + ")을 SMD에서 뺄까?", "메시지 삭제")) return;
+            var picked = SelectedMessages();
+            if (picked.Count == 0) return;
+            const int Named = 5;
+            var question = picked.Count == 1
+                ? "'" + picked[0].Name + "'(" + picked[0].SxFy + ") 삭제?"
+                : "메시지 " + Text(picked.Count) + "개 삭제?\n" + string.Join(", ", picked.Take(Named).Select(m => m.Name))
+                    + (picked.Count > Named ? " 외 " + Text(picked.Count - Named) + "개" : string.Empty);
+            if (!AskYesNo(question, "메시지 삭제")) return;
+
+            // 지운 자리 바로 아래 줄을 고른다. 없으면 남은 것 가운데 마지막 줄.
             var shown = MessageGrid.Items.Cast<SmdMessage>().ToList();
-            var at = shown.IndexOf(_message);
-            var next = at + 1 < shown.Count ? shown[at + 1] : at > 0 ? shown[at - 1] : null;
-            var name = _message.Name;
-            _smd.Remove(_message);
+            var last = picked.Max(m => shown.IndexOf(m));
+            var next = shown.Skip(last + 1).FirstOrDefault() ?? shown.LastOrDefault(m => !picked.Contains(m));
+            foreach (var message in picked) _smd.Remove(message);
             _message = null;
             Changed();
             RefreshMessages(next);
-            Notify(NoticeLevel.Info, "메시지를 뺐다: " + name);
+            Notify(NoticeLevel.Info, picked.Count == 1 ? "메시지 삭제됨: " + picked[0].Name : "메시지 " + Text(picked.Count) + "개 삭제됨.");
         }
 
         // ───── 메시지 편집 ─────
@@ -623,6 +644,8 @@ namespace NexaSimulator.Desktop
             Changed();
             RefreshItems(added);
             RefreshBodyText();
+            // 넣은 항목의 값을 바로 적게 한다.
+            EditItemValue();
         }
 
         private void OnDuplicateItem(object sender, RoutedEventArgs e)

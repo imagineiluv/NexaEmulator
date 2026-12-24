@@ -392,8 +392,9 @@
                 <DockPanel DockPanel.Dock="Bottom" Margin="10,6,8,8">
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="AddMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE710;" Click="OnAddMessage" ToolTip="빈 메시지 추가" />
-                    <Button x:Name="CopyMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8C8;" Click="OnCopyMessage" ToolTip="고른 메시지 복사" />
-                    <Button x:Name="DeleteMessageButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteMessage" ToolTip="고른 메시지 삭제" />
+                    <Button x:Name="CopyMessageButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8C8;" Click="OnCopyMessage" ToolTip="고른 메시지 복사 (Ctrl+D)" />
+                    <Button x:Name="DeleteMessageButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteMessage"
+                            ToolTip="고른 메시지 삭제 (Delete). Ctrl·Shift로 여러 줄 선택" />
                   </StackPanel>
                   <Grid Margin="0,0,6,0">
                     <ComboBox x:Name="PresetBox" AutomationProperties.Name="표준 메시지 넣기" DisplayMemberPath="Label" SelectionChanged="OnPresetPicked"
@@ -404,7 +405,28 @@
                 <Border BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,1,0,1">
                   <Grid>
                     <DataGrid x:Name="MessageGrid" AutomationProperties.Name="메시지 목록" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="30"
-                              SelectionChanged="OnMessageSelected" MouseDoubleClick="OnMessageDoubleClick">
+                              SelectionMode="Extended" SelectionChanged="OnMessageSelected" MouseDoubleClick="OnMessageDoubleClick"
+                              PreviewMouseRightButtonDown="OnGridRightButtonDown">
+                      <DataGrid.ContextMenu>
+                        <ContextMenu Style="{StaticResource Nx.ContextMenu}" Opened="OnMessageMenuOpened">
+                          <MenuItem x:Name="SendMessageMenuItem" Header="보내기" InputGestureText="F5" Click="OnSend">
+                            <MenuItem.Icon>
+                              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE724;" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="CopyMessageMenuItem" Header="복사" InputGestureText="Ctrl+D" Click="OnCopyMessage">
+                            <MenuItem.Icon>
+                              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <Separator />
+                          <MenuItem x:Name="DeleteMessageMenuItem" Header="삭제" InputGestureText="Delete" Click="OnDeleteMessage">
+                            <MenuItem.Icon>
+                              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                        </ContextMenu>
+                      </DataGrid.ContextMenu>
                       <DataGrid.Columns>
                         <DataGridTextColumn Header="SxFy" Binding="{Binding SxFyW}" Width="82" ElementStyle="{StaticResource MonoCell}" />
                         <DataGridTextColumn Header="이름" Binding="{Binding Name}" Width="*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
@@ -486,7 +508,7 @@
                     <!-- 보내기 -->
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                       <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource Nx.PrimaryButton}" Click="OnSend" MinWidth="104" VerticalAlignment="Bottom"
-                              AutomationProperties.Name="보내기">
+                              AutomationProperties.Name="보내기" ToolTip="단축키 F5, Ctrl+Enter. 목록에서는 Enter, 두 번 누르기">
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE724;" />
                           <TextBlock Text="보내기" />
@@ -519,11 +541,11 @@
                             <TextBlock Text="항목 넣기" />
                           </StackPanel>
                         </Button>
-                        <Button x:Name="DuplicateItemButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8C8;" Click="OnDuplicateItem" ToolTip="고른 항목 복제" />
-                        <Button x:Name="MoveItemUpButton" Style="{StaticResource Nx.IconButton}" Content="&#xE70E;" Click="OnMoveItemUp" ToolTip="위로" />
-                        <Button x:Name="MoveItemDownButton" Style="{StaticResource Nx.IconButton}" Content="&#xE70D;" Click="OnMoveItemDown" ToolTip="아래로" />
+                        <Button x:Name="DuplicateItemButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8C8;" Click="OnDuplicateItem" ToolTip="고른 항목 복제 (Ctrl+D)" />
+                        <Button x:Name="MoveItemUpButton" Style="{StaticResource Nx.IconButton}" Content="&#xE70E;" Click="OnMoveItemUp" ToolTip="위로 (Alt+↑)" />
+                        <Button x:Name="MoveItemDownButton" Style="{StaticResource Nx.IconButton}" Content="&#xE70D;" Click="OnMoveItemDown" ToolTip="아래로 (Alt+↓)" />
                         <Button x:Name="DeleteItemButton" Style="{StaticResource Nx.DangerIconButton}" Content="&#xE74D;" Click="OnDeleteItem"
-                                ToolTip="고른 항목 삭제(맨 위 항목이면 본문을 없앤다)" />
+                                ToolTip="고른 항목 삭제(맨 위 항목이면 본문을 없앤다) (Delete)" />
                       </StackPanel>
                       <Button x:Name="ApplyBodyTextButton" DockPanel.Dock="Right" HorizontalAlignment="Right" Style="{StaticResource Nx.GhostButton}" Click="OnApplyBodyText"
                               IsEnabled="False" Visibility="Collapsed" ToolTip="적은 글로 본문을 바꾼다(Ctrl+Enter). 다른 메시지를 고르거나 보낼 때도 적용한다">
@@ -545,7 +567,38 @@
                         <Border BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
                           <Grid>
                             <DataGrid x:Name="ItemGrid" AutomationProperties.Name="본문 항목" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="None"
-                                      RowHeight="26" GridLinesVisibility="None" SelectionChanged="OnItemSelected">
+                                      RowHeight="26" GridLinesVisibility="None" SelectionChanged="OnItemSelected" MouseDoubleClick="OnItemDoubleClick"
+                                      PreviewMouseRightButtonDown="OnGridRightButtonDown">
+                              <DataGrid.ContextMenu>
+                                <ContextMenu Style="{StaticResource Nx.ContextMenu}" Opened="OnItemMenuOpened">
+                                  <MenuItem x:Name="EditItemValueMenuItem" Header="값 바꾸기" InputGestureText="F2" Click="OnEditItemValue">
+                                    <MenuItem.Icon>
+                                      <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" />
+                                    </MenuItem.Icon>
+                                  </MenuItem>
+                                  <MenuItem x:Name="EditItemNameMenuItem" Header="이름 바꾸기" Click="OnEditItemName" />
+                                  <MenuItem x:Name="EditItemFormatMenuItem" Header="형식 바꾸기" Click="OnEditItemFormat" />
+                                  <Separator />
+                                  <MenuItem x:Name="AddItemMenuItem" Header="항목 추가" InputGestureText="Insert" Click="OnAddItem">
+                                    <MenuItem.Icon>
+                                      <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE710;" />
+                                    </MenuItem.Icon>
+                                  </MenuItem>
+                                  <MenuItem x:Name="DuplicateItemMenuItem" Header="복제" InputGestureText="Ctrl+D" Click="OnDuplicateItem">
+                                    <MenuItem.Icon>
+                                      <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" />
+                                    </MenuItem.Icon>
+                                  </MenuItem>
+                                  <MenuItem x:Name="MoveItemUpMenuItem" Header="위로" InputGestureText="Alt+↑" Click="OnMoveItemUp" />
+                                  <MenuItem x:Name="MoveItemDownMenuItem" Header="아래로" InputGestureText="Alt+↓" Click="OnMoveItemDown" />
+                                  <Separator />
+                                  <MenuItem x:Name="DeleteItemMenuItem" Header="삭제" InputGestureText="Delete" Click="OnDeleteItem">
+                                    <MenuItem.Icon>
+                                      <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" />
+                                    </MenuItem.Icon>
+                                  </MenuItem>
+                                </ContextMenu>
+                              </DataGrid.ContextMenu>
                               <DataGrid.Columns>
                                 <DataGridTemplateColumn Width="*">
                                   <DataGridTemplateColumn.CellTemplate>
@@ -623,7 +676,7 @@
                   <DockPanel DockPanel.Dock="Top" Margin="14,6,8,6">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                       <Button x:Name="ResendButton" Style="{StaticResource Nx.GhostButton}" IsEnabled="False" Click="OnResend" AutomationProperties.Name="다시 보내기"
-                              ToolTip="고른 메시지를 그대로 다시 보낸다(받은 메시지도 이쪽에서 보낸다)">
+                              ToolTip="고른 메시지를 그대로 다시 보낸다(받은 메시지도 이쪽에서 보낸다) (Ctrl+R)">
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE72C;" />
                           <TextBlock Text="다시 보내기" />
