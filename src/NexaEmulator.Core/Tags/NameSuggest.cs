@@ -94,8 +94,9 @@ namespace NexaEmulator.Tags
     /// <summary>MAP에 없는 이름 하나와, 대신 쓸 만한 이름.</summary>
     public sealed class MissingName
     {
-        internal MissingName(string name, string? tag, IReadOnlyList<string> suggestions, IReadOnlyList<string> elsewhere)
+        internal MissingName(string name, string? tag, IReadOnlyList<string> suggestions, IReadOnlyList<string> elsewhere, string? howTo = null)
         {
+            HowTo = howTo;
             Name = name;
             Tag = tag;
             Suggestions = suggestions;
@@ -116,8 +117,12 @@ namespace NexaEmulator.Tags
         /// <summary>같은 이름의 항목이 있는 다른 블록.</summary>
         public IReadOnlyList<string> Elsewhere { get; }
 
+        /// <summary>이름은 MAP에 있는데 적은 자리나 꼴이 틀렸으면 맞게 적는 법. 아니면 null.</summary>
+        public string? HowTo { get; }
+
         /// <summary>경고 뒤에 붙이는 글(" 혹시 …?"). 알려 줄 것이 없으면 빈 글.</summary>
         public string Hint =>
+            HowTo != null ? " " + HowTo :
             TagCatalog.HintOf(Suggestions) +
             (Elsewhere.Count == 0 ? string.Empty : " 같은 이름의 항목이 " + string.Join(", ", Elsewhere) + "에 있다.");
     }

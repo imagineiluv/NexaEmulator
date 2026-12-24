@@ -71,6 +71,22 @@ namespace NexaEmulator.Tests
             Assert.Equal(new[] { "LOT_START_REQ" }, FieldWarning.For(problems.Where(p => p.NodeId is null), "tag", "LOT_START_REQQ").Single().Fixes.Select(f => f.Value));
         }
 
+        /// <summary>
+        /// 8B 모델은 블록이 REQUEST_PORT_STATE_BLOCK, 항목이 REQUEST_PORT_STATE인 신호의 tag에 항목 이름과 "블록.항목"을 번갈아 적으며 40단계를 다 썼다.
+        /// 경고는 "혹시 REQUEST_PORT_STATE_BLOCK?"뿐이라 item도 고쳐야 한다는 것을 알 수 없었다.
+        /// </summary>
+        [Theory]
+        [InlineData("REQUEST_PORT_STATE", "STATE", "태그(블록) 'REQUEST_PORT_STATE'가 없다. 태그(tag)에는 블록 REQUEST_PORT_STATE_BLOCK, 항목(item)에는 REQUEST_PORT_STATE를 적는다. ")]
+        [InlineData("REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE", "", "태그(블록) 'REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE'가 없다. 태그(tag)에는 블록 REQUEST_PORT_STATE_BLOCK, 항목(item)에는 REQUEST_PORT_STATE를 적는다. ")]
+        [InlineData("REQUEST_PORT_STATE_BLOCK", "STATE", "블록 REQUEST_PORT_STATE_BLOCK에 항목 'STATE'가 없다. 이 블록의 항목은 REQUEST_PORT_STATE 하나다.")]
+        [InlineData("REQUEST_PORT_STAT_BLOCK", "", "태그(블록) 'REQUEST_PORT_STAT_BLOCK'가 없다. 혹시 REQUEST_PORT_STATE_BLOCK")]
+        public void A_name_in_the_wrong_place_says_where_it_belongs(string tag, string item, string expected)
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("scenario", "UNLOADER_MAP.xml"), null, null);
+            var model = new WorkflowModel("w", "w") { Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = tag, Item = item, Value = "3" } };
+            Assert.StartsWith("트리거: " + expected, Assert.Single(model.CheckTags(catalog)));
+        }
+
         [Theory]
         [InlineData("{A.X} {{A}} {A.X+1%} {B.X} { A.X - 2 }", "{NEW.X} {{A}} {NEW.X+1%} {B.X} {NEW.X - 2}")]
         [InlineData("{A.X-1}{$A}{A}", "{NEW.X-1}{$A}{NEW}")]
