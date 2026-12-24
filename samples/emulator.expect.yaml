@@ -23,7 +23,7 @@ timeout: 30s
 expectations:
   - name: 시작하면 원격 모드와 준비
     then: EQ_STATUS.MODE = 1; EQ_SIGNAL.READY = 1
-    within: 3s
+    within: 10s              # 보통 0.5초면 끝난다. 막 띄운 프로그램이 느린 PC에서 늦게 도는 만큼 넉넉히 둔다
   - name: ALIVE가 1초마다 바뀐다
     when: EQ_STATUS.ALIVE = 1
     then: EQ_STATUS.ALIVE = 0
