@@ -138,6 +138,10 @@
     <Compile Include="MainWindow.UndoCopy.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="EmulatorShortcuts.cs" />
+    <Compile Include="MainWindow.Shortcuts.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MainWindow.WorkflowList.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
