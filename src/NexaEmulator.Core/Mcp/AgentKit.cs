@@ -39,6 +39,12 @@ namespace NexaEmulator.Mcp
         /// <summary>장치 메모리·실행 상태를 바꾸지 않아 묻지 않고 쓰게 하는 도구. 띄우기·쓰기·실행·기대 시험은 묻는다.</summary>
         public static IReadOnlyList<string> UnaskedTools { get; } = new[] { "emu_devices", "emu_tags", "emu_nodes", "emu_check", "emu_read", "emu_log" };
 
+        /// <summary>
+        /// 키트가 모델에게 보이는 도구(nexacoder.json의 tools): 워크플로우와 기대 파일을 쓰는 데 드는 것만. 도구 설명은 요청마다 컨텍스트를 쓴다
+        /// (12개 약 5천 자, 이 다섯 개 약 2천 자). 8K 컨텍스트 모델로 재 보니 도구와 규칙이 거의 다 차서 대화에 1천 토큰쯤만 남았다.
+        /// </summary>
+        public static IReadOnlyList<string> KitTools { get; } = new[] { "emu_devices", "emu_tags", "emu_nodes", "emu_check", "emu_expect" };
+
         /// <summary>NexaCoder에서 모델이 보는 도구 이름.</summary>
         public static string ToolName(string tool) => ServerName + "_" + tool;
 
@@ -114,6 +120,9 @@ namespace NexaEmulator.Mcp
             text.Append("    ").Append(J(ServerName)).Append(": {\n");
             text.Append("      \"command\": ").Append(J(consolePath)).Append(",\n");
             text.Append("      \"args\": [").Append(J(settingsName)).Append(", \"--mcp\"],\n");
+            text.Append("      // 모델에게 보일 도구. 도구 설명은 요청마다 컨텍스트를 써서 워크플로우·기대 파일에 드는 것만 둔다.\n");
+            text.Append("      // 띄우기·쓰기·읽기·실행(emu_start, emu_write, emu_read, emu_run, emu_log, emu_api)도 쓰려면 이 줄을 지운다(컨텍스트가 넉넉한 모델).\n");
+            text.Append("      \"tools\": [").Append(string.Join(", ", KitTools.Select(J))).Append("],\n");
             text.Append("      // 기대 시험은 기대 파일의 timeout만큼 걸린다.\n");
             text.Append("      \"timeoutSeconds\": 600\n");
             text.Append("    }\n");

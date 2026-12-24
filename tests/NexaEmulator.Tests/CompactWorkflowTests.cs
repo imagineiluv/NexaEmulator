@@ -174,5 +174,44 @@ namespace NexaEmulator.Tests
             Assert.StartsWith("compact.workflow을 읽지 못했다: ", message);
             Assert.Contains(expected, message);
         }
+
+        [Fact]
+        public void Properties_written_on_the_node_move_into_properties()
+        {
+            var model = Parse(@"{ ""trigger"": { ""on"": ""write"", ""tag"": ""LOT_START_REQ"", ""item"": ""REQ"", ""value"": ""1"" },
+  ""nodes"": [ { ""id"": ""ok"", ""type"": ""plc.write"", ""tag"": ""LOT_START_REPLY"", ""item"": ""RESULT"", ""value"": ""1"" },
+               { ""id"": ""hold"", ""type"": ""delay"", ""ms"": 500, ""properties"": { } } ],
+  ""edges"": [ ""ok -> hold"" ] }");
+
+            var ok = model.FindNode("ok")!;
+            Assert.Equal("LOT_START_REPLY", ok.GetText("tag"));
+            Assert.Equal("RESULT", ok.GetText("item"));
+            Assert.Equal("1", ok.GetText("value"));
+            Assert.Equal("500", model.FindNode("hold")!.GetText("ms"));
+        }
+
+        [Fact]
+        public void Keys_that_are_not_properties_of_the_node_name_the_properties_it_has()
+        {
+            var message = ErrorOf(@"{ ""nodes"": [ { ""id"": ""wait1"", ""type"": ""plc.wait"", ""duration"": 1000, ""tag"": ""LOT_START_REQ"" } ] }");
+
+            Assert.Contains("NFWF.SCHEMA", message);
+            Assert.Contains("노드 'wait1'에 적은 duration: 노드의 키가 아니다(plc.wait의 속성: tag, item,", message);
+            Assert.Contains("timeoutMs", message);
+            Assert.Contains("\"properties\": { 속성 }", message);
+            // tag는 plc.wait의 속성이라 옮겨졌다. 남은 모르는 키만 알린다.
+            Assert.DoesNotContain("tag: 노드의 키가 아니다", message);
+        }
+
+        [Theory]
+        // 8K 모델이 실제로 쓴 트리거: 그냥 두면 소리 없이 수동 트리거가 된다.
+        [InlineData(@"{ ""trigger"": { ""type"": ""signal"", ""signal"": ""port_status_req"", ""value"": 3 }, ""nodes"": [] }", "trigger의 모르는 키 type, signal: ")]
+        [InlineData(@"{ ""trigger"": { ""on"": ""signal"", ""tag"": ""LOT_START_REQ"" }, ""nodes"": [] }", "trigger의 on 'signal': ")]
+        public void Trigger_with_unknown_keys_or_kind_is_an_error_with_an_example(string json, string expected)
+        {
+            var message = ErrorOf(json);
+            Assert.Contains(expected, message);
+            Assert.Contains("{ \"on\": \"write\", \"tag\": \"블록\", \"item\": \"항목\", \"value\": \"1\" }처럼 적는다. on은 startup | write | interval | manual", message);
+        }
     }
 }

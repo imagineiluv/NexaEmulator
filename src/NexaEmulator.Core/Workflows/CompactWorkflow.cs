@@ -14,7 +14,9 @@ namespace NexaEmulator.Workflows
     /// 노드의 <c>joinPolicy</c>(all)·<c>properties</c>(빈 것)·<c>ports</c>(노드 형식의 포트), 연결의 <c>id</c>(e1, e2, …),
     /// <c>from.portId</c>(나가는 포트가 하나뿐인 노드면 그것), <c>to.portId</c>(in), 기본값이 있는 속성(비교 eq, 제한 시간 5000).</item>
     /// <item>정수 속성은 "3000"처럼 글로, 비교는 "&gt;="처럼 적어도 된다.</item>
-    /// <item>노드에 <c>label</c>을 적으면 화면에 보일 이름(editor)으로 옮긴다. <c>typeId</c> 대신 <c>type</c>도 받는다.</item>
+    /// <item>노드에 <c>label</c>을 적으면 화면에 보일 이름(editor)으로 옮긴다. <c>typeId</c> 대신 <c>type</c>도 받는다.
+    /// 노드에 바로 적은 그 형식의 속성(<c>{ "type": "plc.write", "tag": …, "value": … }</c>)은 <c>properties</c>로 옮긴다.</item>
+    /// <item>납작한 모양의 <c>trigger</c>는 아는 키와 <c>on</c> 값만 받는다(모르는 것을 수동 트리거로 흘려보내지 않게).</item>
     /// <item>연결은 글로도 적는다: <c>"check.true -> ok"</c>, <c>"a -> b -> c"</c>. <c>from</c>·<c>to</c>도 <c>"check.true"</c>처럼 글로 적는다.</item>
     /// <item>맨 위에 <c>id</c>, <c>name</c>, <c>description</c>, <c>trigger</c>, <c>nodes</c>, <c>edges</c>를 바로 적는 납작한 모양도 받는다.</item>
     /// </list>
@@ -26,6 +28,17 @@ namespace NexaEmulator.Workflows
         internal const string Arrow = "->";
 
         private static readonly string[] FlatKeys = { "version", "id", "name", "description", "trigger", "nodes", "edges" };
+
+        /// <summary>트리거에 적는 키(<see cref="TriggerSpec.FromExtensions"/>가 읽는 것).</summary>
+        private static readonly string[] TriggerKeys = { "on", "tag", "item", "op", "value", "equals", "source", "also", "match", "intervalMs", "whileRunning" };
+
+        private static readonly string[] TriggerKinds = { "startup", "write", "interval", "manual" };
+
+        /// <summary>노드 자체의 키. 나머지는 속성이라 properties 안에 적는다.</summary>
+        private static readonly string[] NodeKeys = { "id", "type", "typeId", "joinPolicy", "properties", "ports", "label" };
+
+        /// <summary>틀린 모양의 트리거를 알릴 때 붙이는 예.</summary>
+        internal const string TriggerExample = "{ \"on\": \"write\", \"tag\": \"블록\", \"item\": \"항목\", \"value\": \"1\" }";
 
         /// <summary>
         /// 축약형이면 채운 JSON을, 아니면 <paramref name="content"/>를 그대로 돌려준다. JSON이 아니면 그대로 돌려준다(코덱이 이유를 알린다).
@@ -96,13 +109,65 @@ namespace NexaEmulator.Workflows
             if (flat.ContainsKey("trigger"))
             {
                 if (flat["trigger"] is JsonObject trigger)
+                {
+                    CheckTrigger(trigger, errors);
                     metadata["extensions"] = new JsonObject { [TriggerSpec.ExtensionKey] = new JsonObject { ["trigger"] = trigger.DeepClone() } };
+                }
                 else
-                    errors.Add("trigger는 { \"on\": \"write\", \"tag\": …, \"value\": … } 같은 객체로 적는다.");
+                {
+                    errors.Add("trigger는 " + TriggerExample + " 같은 객체로 적는다.");
+                }
             }
 
             var graph = new JsonObject { ["nodes"] = Clone(flat["nodes"]), ["edges"] = Clone(flat["edges"]) ?? new JsonArray() };
             return new JsonObject { ["version"] = Clone(flat["version"]) ?? "2.0", ["metadata"] = metadata, ["graph"] = graph };
+        }
+
+        /// <summary>
+        /// 코덱이 모른다고 한 키(<paramref name="unknown"/>)가 노드에 바로 적혀 있으면, 노드마다 그 형식의 속성 이름과 노드를 적는 법을 알려 주는 말.
+        /// 그런 노드가 없으면 null. 오류 글만 보고도 다음에 맞게 고치게 한다.
+        /// </summary>
+        internal static string? NodeKeyHint(byte[] content, ICollection<string> unknown)
+        {
+            if (content is null || unknown is null || unknown.Count == 0) return null;
+            JsonObject? root;
+            try
+            {
+                root = JsonNode.Parse(WithoutBom(content)) as JsonObject;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+
+            var nodes = (root?["graph"] as JsonObject)?["nodes"] as JsonArray ?? root?["nodes"] as JsonArray;
+            if (nodes is null) return null;
+            var lines = new List<string>();
+            foreach (var node in nodes.OfType<JsonObject>())
+            {
+                var keys = node.Select(p => p.Key).Where(k => !NodeKeys.Contains(k, StringComparer.Ordinal) && unknown.Contains(k)).ToList();
+                if (keys.Count == 0) continue;
+                var type = EmulatorNodeTypes.Find(Text(node["typeId"]) ?? Text(node["type"]));
+                lines.Add("노드 '" + (Text(node["id"]) ?? "?") + "'에 적은 " + string.Join(", ", keys) + ": 노드의 키가 아니다" +
+                          (type is null ? "." : "(" + type.TypeId + "의 속성: " + string.Join(", ", type.Properties.Select(p => p.Name)) + ")."));
+            }
+
+            if (lines.Count == 0) return null;
+            return string.Join(" ", lines) + " 노드는 { \"id\": …, \"type\": …, \"properties\": { 속성 } }으로 적고(joinPolicy, label은 골라서), 속성의 뜻은 emu_nodes type으로 본다.";
+        }
+
+        /// <summary>모르는 키나 on 값을 알린다. 그냥 두면 트리거가 소리 없이 수동(manual)이 된다.</summary>
+        private static void CheckTrigger(JsonObject trigger, List<string> errors)
+        {
+            var unknown = trigger.Select(p => p.Key).Where(k => !TriggerKeys.Contains(k, StringComparer.Ordinal)).ToList();
+            var on = Text(trigger["on"]);
+            var badKind = on != null && !TriggerKinds.Contains(on.Trim().ToLowerInvariant(), StringComparer.Ordinal);
+            if (unknown.Count == 0 && !badKind) return;
+            var what = new List<string>();
+            if (unknown.Count > 0) what.Add("모르는 키 " + string.Join(", ", unknown));
+            if (badKind) what.Add("on '" + on + "'");
+            errors.Add("trigger의 " + string.Join(", ", what) + ": " + TriggerExample + "처럼 적는다. on은 " + string.Join(" | ", TriggerKinds) +
+                       ", write의 키는 tag, item, op, value, source, also, match, interval은 intervalMs.");
         }
 
         private static bool FillGraph(JsonObject root, JsonObject graph, List<string> errors)
@@ -192,7 +257,18 @@ namespace NexaEmulator.Workflows
             }
 
             if (type != null && node["properties"] is JsonObject properties)
+            {
+                // 노드에 바로 적은 그 형식의 속성은 properties로 옮긴다(작은 모델이 흔히 이렇게 적는다). 모르는 키는 코덱이 알리고 NodeKeyHint가 거든다.
+                foreach (var key in node.Select(p => p.Key).Where(k => !NodeKeys.Contains(k, StringComparer.Ordinal)).ToList())
+                {
+                    if (properties.ContainsKey(key) || !type.Properties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal))) continue;
+                    properties[key] = Clone(node[key]);
+                    node.Remove(key);
+                    changed = true;
+                }
+
                 changed |= FillProperties(type, properties, id!, errors);
+            }
 
             if (!node.ContainsKey("ports"))
             {

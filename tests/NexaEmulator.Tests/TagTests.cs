@@ -167,6 +167,64 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void Map_keeps_heading_trailing_and_attribute_comments_as_block_notes()
+        {
+            var map = PlcMapReader.Parse(
+                "<PLCDriver>\n" +
+                "  <BlockMap>\n" +
+                "    <!-- 포트 상태 요청 -->\n" +
+                "    <Block Name='REQ_A' DeviceCode='D' HeadDevice='10'><Item Name='A' /></Block> <!-- 클라이언트 3(요청) -->\n" +
+                "    <Block Name='REQ_B' DeviceCode='D' HeadDevice='11'><Item Name='B' /></Block>\n" +
+                "    <!-- 터미널 -->\n" +
+                "    <Block Name='MULTI' DeviceCode='D' HeadDevice='12' Description='여러 줄 블록'>\n" +
+                "      <Item Name='C' />\n" +
+                "    </Block> <!-- 끝에 붙인 설명 -->\n" +
+                "    <Block Name='INSIDE' DeviceCode='D' HeadDevice='13'><!-- 안의 설명 --><Item Name='D' /></Block>\n" +
+                "  </BlockMap>\n" +
+                "</PLCDriver>");
+
+            Assert.Empty(map.Warnings);
+            string Note(string name) => map.Blocks.Single(b => b.Name == name).Note;
+            Assert.Equal("포트 상태 요청 / 클라이언트 3(요청)", Note("REQ_A"));
+            // 앞 블록 끝에 붙은 주석은 건너뛰고 묶음 제목을 받는다.
+            Assert.Equal("포트 상태 요청", Note("REQ_B"));
+            // 닫는 태그 줄에 붙은 주석은 그 블록 것이다. 다음 블록의 제목으로 읽지 않는다.
+            Assert.Equal("터미널 / 여러 줄 블록 / 끝에 붙인 설명", Note("MULTI"));
+            Assert.Equal("터미널 / 안의 설명", Note("INSIDE"));
+
+            Assert.Equal(string.Empty, PlcMapReader.Parse("<Root><Block Name='X' DeviceCode='D' HeadDevice='1'><Item Name='A' /></Block></Root>").Blocks[0].Note);
+        }
+
+        [Fact]
+        public void Search_finds_long_words_by_short_map_names_and_meanings_in_notes()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("scenario", "UNLOADER_MAP.xml"), null, "UNLOADER");
+
+            // 실제 모델이 친 말: MAP은 STATE·REQUEST로 적었다.
+            var english = TagSearch.Find(catalog, "port status req");
+            Assert.Equal("REQUEST_PORT_STATE_BLOCK", english[0].Name);
+            Assert.False(english[0].ByNote);
+
+            // 사양서의 한글 이름은 MAP 주석(묶음 제목)에 있다.
+            var korean = TagSearch.Find(catalog, "포트 상태 요청");
+            Assert.Equal("REQUEST_PORT_STATE_BLOCK", korean[0].Name);
+            Assert.True(korean[0].ByNote);
+            Assert.Contains("포트 상태 요청", korean[0].Block.Note);
+
+            // 줄임말은 낱말 단위로만 맞춘다: EQUIPMENT의 EQ가 REQUEST 가운데에 맞지 않는다.
+            Assert.DoesNotContain(TagSearch.Find(catalog, "equipment"), m => m.Block.Name == "REQUEST_PORT_STATE_BLOCK");
+            Assert.Contains(TagSearch.Find(catalog, "equipment status"), m => m.Name == "EQUIPMENT_STATE_BLOCK");
+            Assert.Equal("EQUIPMENT_STATE_BLOCK", TagSearch.Find(catalog, "equipment state")[0].Name);
+
+            // 이름으로 찾은 것이 있으면 줄임말로 넓히지 않는다(QTY를 치면 COUNT까지 나오지 않게). 없을 때만 넓힌다.
+            var eq01 = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null);
+            Assert.Equal(new[] { "LOT_START_REQ.QTY" }, TagSearch.Find(eq01, "qty").Select(m => m.Name));
+            Assert.Contains(TagSearch.Find(eq01, "quantity"), m => m.Name == "LOT_START_REQ.QTY");
+            var block = eq01.FindBlock("LOT_START_REQ")!;
+            Assert.Equal("QTY", TagSearch.FindItems(eq01, block, "quantity").Single().Item!.Name);
+        }
+
+        [Fact]
         public void IoConfig_picks_tags_of_the_driver_and_block_from_args()
         {
             var tags = IoConfigReader.Load(TestSupport.Sample("IOConfig.json"), "EQ01_PLC");

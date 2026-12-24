@@ -245,16 +245,31 @@ namespace NexaEmulator.Workflows
 
         public static WorkflowModel Load(string path) => Parse(File.ReadAllBytes(path), Path.GetFileName(path));
 
+        /// <summary>코덱 진단의 "Unknown member 'x'"에서 x를 꺼낸다.</summary>
+        private static readonly System.Text.RegularExpressions.Regex UnknownMember =
+            new System.Text.RegularExpressions.Regex("Unknown member '([^']+)'", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
         /// <summary>
         /// 워크플로우 파일의 내용을 읽는다. 축약형이면 먼저 채운다(<see cref="CompactWorkflow"/>).
         /// 읽지 못하면 <paramref name="source"/>(파일 이름)와 이유를 적은 <see cref="InvalidDataException"/>.
         /// </summary>
         internal static WorkflowModel Parse(byte[] content, string source)
         {
-            var read = new WorkflowDocumentCodec().Read(CompactWorkflow.Expand(content, source));
+            var expanded = CompactWorkflow.Expand(content, source);
+            var read = new WorkflowDocumentCodec().Read(expanded);
             if (!read.IsSuccess || read.Definition is null)
+            {
+                // 코덱은 "Unknown member 'x'"만 알린다. 노드에 잘못 적은 키면 그 형식의 속성 이름과 적는 법을 붙인다.
+                var unknown = new HashSet<string>(read.Diagnostics
+                    .Select(d => UnknownMember.Match(d.Message ?? string.Empty))
+                    .Where(m => m.Success)
+                    .Select(m => m.Groups[1].Value), StringComparer.Ordinal);
+                var hint = CompactWorkflow.NodeKeyHint(expanded, unknown);
                 throw new InvalidDataException(source + "을 읽지 못했다: " +
-                                               string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)));
+                                               string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)) +
+                                               (hint is null ? string.Empty : " " + hint));
+            }
+
             return FromDefinition(read.Definition);
         }
 
