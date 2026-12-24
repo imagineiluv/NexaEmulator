@@ -95,7 +95,7 @@ namespace NexaEmulator.Tags
     /// <summary>MAP의 블록. 장치 하나의 연속 구간에 이름을 붙인 것.</summary>
     public sealed class PlcBlock
     {
-        public PlcBlock(string name, McDevice device, int headDevice, int points, IEnumerable<PlcItem> items)
+        public PlcBlock(string name, McDevice device, int headDevice, int points, IEnumerable<PlcItem> items, string? note = null)
         {
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("블록 이름이 비어 있다.", nameof(name));
             if (!McDeviceInfo.IsSupported(device)) throw new ArgumentOutOfRangeException(nameof(device), device, "지원하지 않는 장치다.");
@@ -106,9 +106,13 @@ namespace NexaEmulator.Tags
             HeadDevice = headDevice;
             Points = points;
             Items = (items ?? throw new ArgumentNullException(nameof(items))).ToList();
+            Note = note?.Trim() ?? string.Empty;
         }
 
         public string Name { get; }
+
+        /// <summary>MAP에 적힌 블록 설명(주석, Description 속성). 없으면 빈 글. 태그 찾기가 뜻으로도 찾게 한다.</summary>
+        public string Note { get; }
 
         public McDevice Device { get; }
 

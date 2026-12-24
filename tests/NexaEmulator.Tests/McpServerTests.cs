@@ -88,6 +88,21 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task Tags_found_by_a_map_note_show_the_note()
+        {
+            // 읽기만 한다(장치를 띄우지 않는다). 예제 MAP은 블록마다 주석으로 뜻을 적어 두었다.
+            await using var mcp = new Harness(TestSupport.Sample("scenario", "emulator.yaml"));
+
+            var (korean, isError) = await mcp.CallAsync("emu_tags", new JsonObject { ["device"] = "UNLOADER", ["query"] = "포트 상태 요청" });
+            Assert.False(isError);
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개  설명: 포트 상태 요청 / 클라이언트 3(요청)", korean);
+
+            var (english, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["device"] = "UNLOADER", ["query"] = "port status req" });
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개", english);
+            Assert.DoesNotContain("설명:", english);
+        }
+
+        [Fact]
         public async Task Authoring_tools_read_the_settings_without_starting_devices()
         {
             using var folder = new SampleFolder();

@@ -125,11 +125,52 @@ namespace NexaEmulator.Tags
                     continue;
                 }
 
-                blocks.Add(new PlcBlock(name!, device, head, points, items));
+                blocks.Add(new PlcBlock(name!, device, head, points, items, NoteOf(element)));
             }
 
             return new MapReadResult(blocks, warnings);
         }
+
+        /// <summary>블록 설명에 넣는 글의 한도(글자).</summary>
+        private const int NoteLimit = 200;
+
+        /// <summary>
+        /// 블록의 설명: 블록 위에 따로 한 줄로 적은 제목 주석(같은 묶음의 블록들이 함께 받는다), Description·Comment 속성,
+        /// 블록 안의 주석, 블록 끝과 같은 줄에 붙인 주석. 클라이언트는 읽지 않고, 태그 찾기가 뜻(한글 설명)으로도 찾게 한다.
+        /// </summary>
+        private static string NoteOf(XElement block)
+        {
+            var parts = new List<string>();
+            var heading = HeadingOf(block);
+            if (heading != null) parts.Add(heading);
+            parts.Add(Value(block, "Description") ?? string.Empty);
+            parts.Add(Value(block, "Comment") ?? string.Empty);
+            parts.AddRange(block.Nodes().OfType<XComment>().Select(c => c.Value));
+            if (block.NextNode is XComment after && IsTrailing(after)) parts.Add(after.Value);
+            var note = string.Join(" / ", parts.Select(p => p.Trim()).Where(p => p.Length > 0).Distinct());
+            return note.Length > NoteLimit ? note.Substring(0, NoteLimit) : note;
+        }
+
+        /// <summary>블록 앞으로 거슬러 올라가 처음 만나는, 다른 블록 끝에 붙지 않은 주석(묶음 제목).</summary>
+        private static string? HeadingOf(XElement block)
+        {
+            for (var node = block.PreviousNode; node != null; node = node.PreviousNode)
+                if (node is XComment comment && !IsTrailing(comment)) return comment.Value;
+            return null;
+        }
+
+        /// <summary>바로 앞 요소의 끝과 같은 줄에 붙은 주석인가(그 요소의 설명). 요소가 여러 줄이면 닫는 태그가 놓일 다음 줄까지 본다.</summary>
+        private static bool IsTrailing(XComment comment)
+        {
+            if (!(comment.PreviousNode is XElement element)) return false;
+            var line = LineOf(comment);
+            if (line == 0) return false;
+            var first = LineOf(element);
+            var last = element.DescendantNodesAndSelf().Select(LineOf).DefaultIfEmpty(first).Max();
+            return line == first || line == last || (last > first && line == last + 1);
+        }
+
+        private static int LineOf(XObject node) => node is System.Xml.IXmlLineInfo info && info.HasLineInfo() ? info.LineNumber : 0;
 
         /// <summary>ItemGroupCollection 아래 항목 묶음 정의(Item을 품은 ItemGroup).</summary>
         private static Dictionary<string, XElement> ReadGroups(XDocument document, List<string> warnings)

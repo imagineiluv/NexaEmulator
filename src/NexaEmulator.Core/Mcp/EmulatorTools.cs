@@ -156,8 +156,8 @@ namespace NexaEmulator.Mcp
                     "설정 파일의 장치를 보인다: 받는 주소·포트, MAP·IOConfig 파일, 워크플로우 폴더(새 .workflow 파일을 둘 곳)와 그 안의 워크플로우(파일·id·이름·트리거·오류), 지금 띄운 상태. 장치를 띄우지 않는다.",
                     Schema(P("device", "string", "이 장치만 자세히(워크플로우가 많아 id만 보일 때).")), true, DevicesAsync),
                 new McpTool("emu_tags", "MAP에서 태그 찾기",
-                    "MAP에서 블록(태그)과 항목을 찾는다. 사양서의 신호가 MAP에서 어느 이름인지 찾을 때 쓴다. 띄어 쓴 낱말을 모두 담은 것(이름의 일부, 밑줄로 나눈 낱말의 앞 글자, 주소 D2000)을 가까운 순서로 주소·형식과 함께 보인다. " +
-                    "블록 이름을 주면 그 블록의 항목이 모두 나온다. query를 비우면 블록 목록.",
+                    "MAP에서 블록(태그)과 항목을 찾는다. 사양서의 신호가 MAP에서 어느 이름인지 찾을 때 쓴다. 띄어 쓴 낱말이 모두 맞는 것을 가까운 순서로 주소·형식과 함께 보인다. " +
+                    "낱말은 이름의 일부, 밑줄 낱말의 머리글자, 주소(D2000)에 맞추고, 하나도 없으면 줄임말(status→STATE, req→REQUEST)과 MAP 주석의 설명(한글도)으로 다시 찾는다. 블록 이름을 주면 그 항목이 모두 나온다.",
                     Schema(device, P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
                         P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50.")), true, TagsAsync),
                 new McpTool("emu_nodes", "쓰는 법과 노드 목록",
@@ -168,11 +168,11 @@ namespace NexaEmulator.Mcp
                     "띄우지 않고 설정과 모든 워크플로우를 검사한다(콘솔 --check와 같다): MAP·IOConfig·폴더, 워크플로우 형식·포트·연결, 없는 태그·항목(비슷한 이름을 알려 준다). 워크플로우 파일을 쓰거나 고친 뒤 부른다.",
                     Schema(P("strict", "boolean", "경고도 실패로 친다. 기본 false.")), true, CheckAsync),
                 new McpTool("emu_expect", "기대 시험",
-                    "기대 파일(YAML)로 기대 시험을 돌린다(콘솔 --expect와 같다). 장치를 새로 띄워 client 단계(클라이언트 쪽 쓰기·기다림)를 하고, 기대(when·then·never)가 정해지면 닫는다. " +
-                    "기대마다 통과·실패와 까닭을, 실패하면 진행 기록까지 보인다. emu_start로 띄운 장치는 먼저 닫는다. 같은 설정이 서비스·화면에서 돌면 빈 포트에 따로 띄운다.",
-                    Schema(P("file", "string", "기대 파일 경로(상대 경로는 지금 폴더, 없으면 설정 파일 폴더). *.expect.yaml처럼 * ?를 쓰면 맞는 파일을 이름 순으로 모두(파일마다 새로 띄운다).", true),
+                    "기대 파일(YAML)로 기대 시험을 돌린다(콘솔 --expect). 장치를 새로 띄워 client 단계를 하고, 기대마다 통과·실패와 까닭을(실패하면 진행 기록도) 보인다. " +
+                    "emu_start로 띄운 장치는 먼저 닫고, 같은 설정이 서비스·화면에서 돌면 빈 포트에 띄운다.",
+                    Schema(P("file", "string", "기대 파일 경로(상대면 지금 폴더, 없으면 설정 폴더). * ?를 쓰면 맞는 파일 모두(예: *.expect.yaml, 파일마다 새로 띄운다).", true),
                         P("seconds", "number", "길어도 이만큼만 본다(기대 파일의 timeout보다 짧을 때)."),
-                        P("verbose", "boolean", "받은 클라이언트 쓰기와 워크플로우의 노드 진행까지 적는다. 실패한 까닭을 찾을 때. 기본 false."),
+                        P("verbose", "boolean", "받은 쓰기와 노드 진행까지 적는다(실패 까닭을 찾을 때). 기본 false."),
                         P("freePorts", "boolean", FreePortsHelp)), false, ExpectAsync),
                 new McpTool("emu_start", "장치 띄우기",
                     "설정의 장치를 띄워 둔다(워크플로우가 돈다). 같은 설정이 서비스·화면에서 돌고 원격 제어(remote)가 켜져 있으면 띄우지 않고 거기에 붙는다. " +
@@ -301,7 +301,9 @@ namespace NexaEmulator.Mcp
                 ? device.Name + " MAP 블록 " + catalog.Blocks.Count + "개(이름, 주소, 항목 수):"
                 : device.Name + " MAP에서 '" + query!.Trim() + "': " + (found.Count > max ? max + "개 넘게" : found.Count + "개") + "(이름, 주소, 형식):");
             foreach (var match in found.Take(max))
-                text.AppendLine(match.Name + "  " + match.Address + "  " + match.Detail + (match.Item is null && match.IoNames.Length > 0 ? "  IOName " + match.IoNames : string.Empty));
+                text.AppendLine(match.Name + "  " + match.Address + "  " + match.Detail +
+                                (match.Item is null && match.IoNames.Length > 0 ? "  IOName " + match.IoNames : string.Empty) +
+                                (match.ByNote ? "  설명: " + match.Block.Note : string.Empty));
             if (found.Count == 0) text.AppendLine("맞는 것이 없다. 낱말을 줄이거나(앞 글자만, 하나만) 주소(D2000)로 찾는다.");
             if (found.Count > max) text.AppendLine("더 있다. 낱말을 더 적거나 max를 늘린다.");
             return Done(text);

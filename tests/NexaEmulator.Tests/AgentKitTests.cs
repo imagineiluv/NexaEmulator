@@ -56,6 +56,9 @@ namespace NexaEmulator.Tests
             Assert.All(named, n => Assert.Contains(n, names));
             foreach (var needed in new[] { "emu_devices", "emu_tags", "emu_nodes", "emu_check", "emu_expect" })
                 Assert.Contains(AgentKit.ToolName(needed), named);
+            // 키트는 이 도구들만 모델에게 보인다(nexacoder.json의 tools). AGENTS.md가 보이지 않는 도구를 시키면 안 된다.
+            Assert.All(named, n => Assert.Contains(n, AgentKit.KitTools.Select(AgentKit.ToolName)));
+            Assert.All(AgentKit.KitTools, name => Assert.Contains(tools.All, t => t.Name == name));
 
             // 묻지 않는 도구는 장치를 바꾸지 않는 것뿐이다.
             Assert.All(AgentKit.UnaskedTools, name => Assert.True(tools.All.Single(t => t.Name == name).ReadOnly, name));
@@ -91,6 +94,7 @@ namespace NexaEmulator.Tests
             var server = root.GetProperty("mcpServers").GetProperty(AgentKit.ServerName);
             Assert.Equal(ConsoleExe, server.GetProperty("command").GetString());
             Assert.Equal(new[] { "emulator.yaml", "--mcp" }, server.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
+            Assert.Equal(AgentKit.KitTools.ToArray(), server.GetProperty("tools").EnumerateArray().Select(a => a.GetString()!).ToArray());
             Assert.True(server.GetProperty("timeoutSeconds").GetInt32() >= 120);
 
             var checks = root.GetProperty("build").GetProperty("checks").EnumerateArray().ToList();
