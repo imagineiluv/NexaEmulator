@@ -169,7 +169,10 @@ namespace NexaEmulator.Tests
             Assert.DoesNotContain("일하는 순서", guide);
             Assert.True(guide.Length < 2800, "emu_nodes가 길어졌다: " + guide.Length + "자");
             Assert.Equal(guide, (await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "workflow" })).Text);
-            Assert.Contains("\"edges\"", guide);
+            // 먼저 나오는 예는 그대로 읽히는 가장 단순한 모양이다. 작은 모델은 예에 있는 확인·기다리기 노드까지 따라 쓴다.
+            var example = NexaEmulator.Workflows.WorkflowModel.Parse(System.Text.Encoding.UTF8.GetBytes(guide.Substring(guide.IndexOf('{'), guide.IndexOf("\n}\n", StringComparison.Ordinal) + 2 - guide.IndexOf('{'))), "x.workflow");
+            Assert.Equal(new[] { "answer", "clear" }, example.Nodes.Select(n => n.Id));
+            Assert.Empty(NexaEmulator.Workflows.WorkflowChecker.ShapeWarnings(example, new System.Collections.Generic.HashSet<string>()));
             Assert.Contains("plc.wait (값 기다리기) → matched, timeout: tag*, item, op, value*, timeoutMs, also, match", guide);
             Assert.DoesNotContain("client:", guide);
             Assert.DoesNotContain("  - timeoutMs", guide);

@@ -11,7 +11,7 @@ namespace NexaEmulator.Workflows
     /// <summary>
     /// 띄우지 않고 장치의 워크플로우 파일을 모두 읽어 본다(<c>--check</c>). 읽거나 컴파일하지 못하면 오류,
     /// 장치에 없는 태그·항목처럼 실행은 되지만 이상한 것은 경고다. 트리거를 적지 않은 파일(손으로만 돈다), 다른 노드와 이어지지 않은 노드,
-    /// 갈라진 길을 모두 기다려 돌지 않는 노드도 경고한다(<see cref="ShapeWarnings"/>). 밖에서 고친 파일을 다른 PC에 올리기 전에 쓴다.
+    /// 갈라진 길을 모두 기다려 돌지 않는 노드, 기다리다 시간이 지나면 요청이 켜진 채로 끝나는 것도 경고한다(<see cref="ShapeWarnings"/>). 밖에서 고친 파일을 다른 PC에 올리기 전에 쓴다.
     /// 설정 편집 화면의 검사(<see cref="SettingsChecker"/>)에는 넣지 않는다. 워크플로우가 틀려도 설정은 저장할 수 있어야 한다.
     /// </summary>
     public static class WorkflowChecker
@@ -57,7 +57,8 @@ namespace NexaEmulator.Workflows
 
         /// <summary>
         /// 읽고 컴파일은 되지만 뜻대로 돌지 않을 모양: 트리거를 적지 않았다(다른 워크플로우가 부르는 것은 빼고), 노드가 둘 이상인데 이어지지 않은 노드가 있다,
-        /// 갈라진 길이 다시 만나는 노드가 둘 다 기다린다(<see cref="BranchJoins"/>). 8K 모델이 쓴 파일이 셋 다 그랬는데 검사는 "문제 없음"이었다.
+        /// 갈라진 길이 다시 만나는 노드가 둘 다 기다린다(<see cref="BranchJoins"/>), 기다리다 시간이 지나면 요청을 내리지 않고 끝난다.
+        /// 8K 모델이 쓴 파일이 모두 그랬는데 검사는 "문제 없음"이었다.
         /// </summary>
         /// <param name="called">같은 폴더의 flow.call·flow.repeat이 부르는 워크플로우 id·이름.</param>
         public static IReadOnlyList<string> ShapeWarnings(WorkflowModel model, ICollection<string> called)
@@ -82,8 +83,59 @@ namespace NexaEmulator.Workflows
                 model.Edges.Select(e => (e.FromNode, e.FromPort, e.ToNode)).ToList());
             warnings.AddRange(joins.Select(j => "노드 '" + j.Node + "'는 돌지 않는다: 들어오는 연결을 모두 기다리는데(joinPolicy all), '" + j.Branch + "'는 " + j.Port + "와 " + j.OtherPort +
                                                 " 가운데 하나로만 나간다. 그 노드에 \"joinPolicy\": \"any\"를 적는다."));
+            warnings.AddRange(RequestsLeftOn(model));
 
             return warnings;
+        }
+
+        /// <summary>
+        /// 트리거가 보는 블록을 내리는 쓰기가 plc.wait의 matched 뒤에만 있고 timeout은 이어지지 않았다. 시간이 지나면 실행은 성공으로 끝나는데
+        /// 요청은 켜진 채라, 조건이 거짓→참이 되지 않아 다음 요청에도 트리거가 걸리지 않는다.
+        /// </summary>
+        private static IEnumerable<string> RequestsLeftOn(WorkflowModel model)
+        {
+            var request = model.Trigger.Kind == TriggerKind.Write ? model.Trigger.Tag?.Trim() : null;
+            if (string.IsNullOrEmpty(request)) yield break;
+            var resets = model.Nodes.Where(n => n.TypeId == "plc.write" && WritesTo(n, request!, model.Trigger.Item?.Trim())).Select(n => n.Id).ToList();
+            foreach (var wait in model.Nodes.Where(n => n.TypeId == "plc.wait" && !model.Edges.Any(e => e.FromNode == n.Id && e.FromPort == "timeout")))
+            {
+                var onTimeout = Reached(model, wait.Id);
+                var skipped = resets.Where(id => !onTimeout.Contains(id)).ToList();
+                if (skipped.Count == 0 || skipped.Count < resets.Count) continue;
+                yield return "노드 '" + wait.Id + "'에서 기다리다 시간이 지나면(timeout) 실행이 끝나 '" + skipped[0] + "'가 돌지 않는다: 요청 " + request +
+                             "이 그대로 남아 다음 요청에 트리거가 걸리지 않는다. 기다리라는 요구가 없으면 '" + wait.Id + "'를 빼고 앞뒤를 바로 잇고, 있으면 edges에 \"" +
+                             wait.Id + ".timeout -> " + skipped[0] + "\"도 적는다.";
+            }
+        }
+
+        /// <summary>그 노드의 나가는 연결을 지나지 않고 닿는 노드.</summary>
+        private static HashSet<string> Reached(WorkflowModel model, string without)
+        {
+            var targets = new HashSet<string>(model.Edges.Select(e => e.ToNode), StringComparer.Ordinal);
+            var reached = new HashSet<string>(model.Nodes.Select(n => n.Id).Where(id => !targets.Contains(id)), StringComparer.Ordinal);
+            var open = new Queue<string>(reached);
+            while (open.Count > 0)
+            {
+                var from = open.Dequeue();
+                if (from == without) continue;
+                foreach (var edge in model.Edges.Where(e => e.FromNode == from && reached.Add(e.ToNode))) open.Enqueue(edge.ToNode);
+            }
+
+            return reached;
+        }
+
+        private static bool WritesTo(NodeModel node, string tag, string? item)
+        {
+            try
+            {
+                return WriteList.Combine(node.GetText("tag"), node.GetText("item"), node.GetText("value"), node.GetText("writes"))
+                    .Any(w => string.Equals(w.Tag ?? node.GetText("tag").Trim(), tag, StringComparison.OrdinalIgnoreCase) &&
+                              (string.IsNullOrEmpty(item) || w.Item is null || string.Equals(w.Item, item, StringComparison.OrdinalIgnoreCase)));
+            }
+            catch (FormatException)
+            {
+                return false; // 쓸 값 목록이 틀렸다는 것은 컴파일 검사가 말한다.
+            }
         }
 
         /// <summary>flow.call·flow.repeat 노드가 부르는 워크플로우(id나 이름, 대소문자 무시).</summary>

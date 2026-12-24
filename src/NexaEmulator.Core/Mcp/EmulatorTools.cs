@@ -92,15 +92,16 @@ namespace NexaEmulator.Mcp
             "  \"id\": \"lot-start-reply\", \"name\": \"LOT 시작 요청 응답\",\n" +
             "  \"trigger\": { \"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" },\n" +
             "  \"nodes\": [\n" +
-            "    { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"QTY\", \"op\": \">\", \"value\": \"0\" } },\n" +
-            "    { \"id\": \"ok\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 1; LOT_START_REPLY.REPLY = 1\" } },\n" +
-            "    { \"id\": \"ng\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 2; LOT_START_REPLY.REPLY = 1\" } },\n" +
-            "    { \"id\": \"wait_off\", \"type\": \"plc.wait\", \"joinPolicy\": \"any\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"0\", \"timeoutMs\": \"5000\" } },\n" +
-            "    { \"id\": \"clear\", \"type\": \"plc.write\", \"joinPolicy\": \"any\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 0; LOT_START_REPLY.REPLY = 0\" } },\n" +
-            "    { \"id\": \"late\", \"type\": \"log\", \"properties\": { \"message\": \"REQ가 5초 안에 내려가지 않았다.\" } }\n" +
+            "    { \"id\": \"answer\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 1; LOT_START_REPLY.REPLY = 1\" } },\n" +
+            "    { \"id\": \"clear\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REQ.REQ = 0\" } }\n" +
             "  ],\n" +
-            "  \"edges\": [ \"check.true -> ok -> wait_off\", \"check.false -> ng -> wait_off\", \"wait_off.matched -> clear\", \"wait_off.timeout -> late -> clear\" ]\n" +
+            "  \"edges\": [ \"answer -> clear\" ]\n" +
             "}\n" +
+            "요구에 조건이나 기다리기가 있을 때만 이런 노드를 더한다. 나가는 포트가 둘이라 edges에 포트를 적는다:\n" +
+            "    { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"QTY\", \"op\": \">\", \"value\": \"0\" } },\n" +
+            "    { \"id\": \"wait_off\", \"type\": \"plc.wait\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"0\", \"timeoutMs\": \"5000\" } },\n" +
+            "    { \"id\": \"late\", \"type\": \"log\", \"properties\": { \"message\": \"REQ가 5초 안에 내려가지 않았다.\" } }\n" +
+            "  \"edges\": [ \"check.true -> ok -> wait_off\", \"check.false -> ng -> wait_off\", \"wait_off.matched -> clear\", \"wait_off.timeout -> late -> clear\" ]\n" +
             "- trigger.on: startup(시작할 때 한 번) | write(클라이언트가 블록에 써서 조건이 거짓→참이 될 때: tag, item, op, value, source client|any, also, match, whileRunning skip|queue) | interval(intervalMs, 50 이상) | manual(실행할 때만).\n" +
             "- 연결: \"보내는노드.포트 -> 받는노드\". 나가는 포트가 하나뿐인 노드는 포트를 빼고 \"a -> b -> c\"로 잇는다. 받는 포트는 늘 in. 되돌아가는 연결은 안 된다(반복은 flow.repeat·flow.call로 다른 워크플로우를 부른다).\n" +
             "- joinPolicy를 적지 않으면 all(들어오는 연결을 모두 기다린다)이고, 갈라진 두 갈래가 다시 만나는 노드만 any(하나만 와도 돈다)다.\n" +

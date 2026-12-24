@@ -254,6 +254,28 @@ namespace NexaEmulator.Tests
             Assert.Equal(warning is null ? new string[0] : new[] { warning }, WorkflowChecker.ShapeWarnings(model, new HashSet<string>()));
         }
 
+        /// <summary>
+        /// 8B 모델이 쓴 모양: 요청에 없는 기다리기를 넣고 timeout은 잇지 않았다. 시간이 지나면 요청이 켜진 채로 끝나고 실행은 성공이다.
+        /// </summary>
+        [Theory]
+        [InlineData("REQ", "[ \"set -> wait\", \"wait.matched -> reset\" ]", true)]
+        [InlineData("REQ", "[ \"set -> wait\", \"wait.matched -> reset\", \"wait.timeout -> reset\" ]", false)]
+        [InlineData("REQ", "[ \"set -> reset -> wait\" ]", false)] // 기다리기 전에 내린다
+        [InlineData("OTHER", "[ \"set -> wait\", \"wait.matched -> reset\" ]", false)] // 요청은 클라이언트가 내린다
+        public void A_wait_that_can_leave_the_request_on_is_a_warning(string resets, string edges, bool warns)
+        {
+            var model = Parse("{ \"trigger\": { \"on\": \"write\", \"tag\": \"REQ\", \"item\": \"STATE\", \"value\": \"3\" }, \"nodes\": [ " +
+                              "{ \"id\": \"set\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"EVENT.ON = 1\" } }, " +
+                              "{ \"id\": \"wait\", \"type\": \"plc.wait\", \"properties\": { \"tag\": \"EVENT\", \"item\": \"ON\", \"value\": \"0\" } }, " +
+                              "{ \"id\": \"reset\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"" + resets + ".STATE = 0\" } } ], \"edges\": " + edges + " }");
+            var warnings = WorkflowChecker.ShapeWarnings(model, new HashSet<string>());
+
+            if (!warns) Assert.Empty(warnings);
+            else
+                Assert.Equal("노드 'wait'에서 기다리다 시간이 지나면(timeout) 실행이 끝나 'reset'가 돌지 않는다: 요청 REQ이 그대로 남아 다음 요청에 트리거가 걸리지 않는다. " +
+                             "기다리라는 요구가 없으면 'wait'를 빼고 앞뒤를 바로 잇고, 있으면 edges에 \"wait.timeout -> reset\"도 적는다.", Assert.Single(warnings));
+        }
+
         /// <summary>갈래 안의 갈래, 셋이 만나는 곳, 갈래가 섞인 곳, 되돌아가는 연결.</summary>
         [Fact]
         public void Branch_joins_are_found_where_the_ways_part_and_reported_once()
