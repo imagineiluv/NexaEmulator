@@ -286,6 +286,17 @@ client:
 - 결과에는 "클라이언트 단계" 하나로 맨 앞에 나온다(끝낸 단계 수/모든 단계 수). 장치가 거절하거나(이상 종료 코드) 응답이 5초 안에 오지 않거나 wait가 제때 참이 되지 않으면 실패한다.
 - `client`가 있으면 단계가 모두 끝나고(실패해도) when·then 기대가 모두 정해질 때 끝난다. never만 있으면 마지막 단계에서 끝나므로, 더 보려면 마지막에 `delay` 단계를 둔다. `expectations` 없이 `client`만 적어도 된다.
 
+**SECS 단계(`secs`).** 설정 파일의 `secs:`로 창 없이 띄운 SECS 연결로 차례로 한다: 붙을 때까지 기다리고, 메시지를 보내 답을 보고, 상대가 보낼 메시지를 기다린다. 자세한 것은 [기대 시험으로 SECS 돌리기](#기대-시험으로-secs-돌리기).
+
+```yaml
+secs:
+  - wait: connected              # 상대가 붙을 때까지. within 기본 30s
+  - send: S6F11_LotStarted       # SMD의 이름. 요청(W)이면 답을 기다린다
+    reply: S6F12                 # 답이 이것이어야 한다(SxFy 또는 SMD의 이름)
+  - receive: S2F41_Start         # 상대가 이 메시지를 보낼 때까지. within 기본 3s
+    within: 10s
+```
+
 #### 원격 제어(HTTP, JSON)
 
 스크립트·시험 도구가 띄운 장치를 다루게 한다. 설정에 `remote:`를 적거나 콘솔 모드에 `--remote 8790`을 주면 켜진다(화면도 설정의 `remote`를 따른다). **127.0.0.1에서만 받는다. `remote.token`을 정하지 않으면 인증이 없어, 이 PC에 로그인한 모든 사용자의 프로그램이 태그를 쓸 수 있다.** 브라우저가 다른 사이트에서 보낸 요청(Origin 헤더, 127.0.0.1·localhost가 아닌 Host, JSON이 아닌 본문)은 거절한다. http.sys를 쓰지 않아 관리자 권한이나 URL 예약이 필요 없다. 포트를 못 열면 장치는 그대로 돌고 경고만 낸다.
@@ -1009,7 +1020,7 @@ secs:
 - **기록 파일:** 오간 메시지를 기록 폴더(`logs.folder`)의 `secs-이름-yyyyMMdd.log`에 남긴다. SECS 창의 로그 뷰어로 열 수 있다. `logs.enabled: false`면 남기지 않는다.
 - **검사(`--check`):** SMD 파일을 읽어 보고(없거나 못 읽으면 오류, 고칠 곳은 경고), 포트를 여는 연결끼리나 PLC 장치와 포트가 겹치면 오류로 적는다.
 - **종료 코드:** SMD를 읽지 못한 연결은 띄우지 않는다. 띄운 것이 하나도 없으면 종료 코드 3으로 끝난다.
-- **아직 없는 것:** 워크플로우의 SECS 노드와 기대 시험의 SECS 단계. 통신 이상 흉내(틀린 응답, Select 안 함)는 SECS 창에서만 된다.
+- **아직 없는 것:** 워크플로우의 SECS 노드. 통신 이상 흉내(틀린 응답, Select 안 함)는 SECS 창에서만 된다.
 - **화면에서는:** 메인 창은 `secs:`를 띄우지 않고 알림으로 알린다(화면에서는 SECS 창을 쓴다). 설정 편집 화면은 `secs:`를 고치지 않고 저장할 때 그대로 적는다. `--free-ports`로 따로 띄울 때도 띄우지 않는다.
 
 #### 원격 제어로 보내기
@@ -1041,6 +1052,46 @@ Invoke-RestMethod "$api/messages?since=0&max=20"        # 오간 메시지
 - 화면(메인 창)은 `secs:`를 띄우지 않으므로 거기서는 `/api/secs`가 빈 목록이다.
 - MCP 서버(`--mcp`)에서는 `emu_api` 도구로 같은 경로를 부른다(path `/secs/EQ01/send`).
 
+#### 기대 시험으로 SECS 돌리기
+
+클라이언트와 SECS로 주고받는 순서를 자동으로 확인할 때 쓴다. [기대 파일](#기대-시험--expect)에 `secs:` 단계를 적고 `--expect`로 돌리면, 단계를 차례로 하고 통과·실패를 종료 코드(0 통과, 4 실패)와 결과 파일(`--report`)로 낸다.
+
+```yaml
+name: 장비 이벤트와 호스트 답
+timeout: 60s
+secs:
+  - wait: connected              # 클라이언트가 붙을 때까지
+    within: 30s
+  - receive: S1F13               # 클라이언트가 통신 시작을 보냈는지
+    within: 5s
+  - send: S6F11_LotStarted       # 이벤트를 보내고
+    reply: S6F12_EventReportAck  # 답이 이 정의와 맞는지
+    values: true                 # 정의에 적힌 값(ACKC6 = 0)과도 맞는지
+  - receive: S2F41_Start         # 클라이언트가 원격 명령을 보낼 때까지
+    within: 10s
+```
+
+```powershell
+.\NexaEmulator.Console.exe samples\secs\emulator-secs.yaml --expect samples\secs\emulator-secs.expect.yaml --report out\secs.xml
+```
+
+| 항목 | 내용 |
+| --- | --- |
+| `wait: connected` | 상대가 붙을 때까지(HSMS Selected) 기다린다. `within` 기본 30s. |
+| `send` | 보낼 메시지: 그 연결의 SMD에 있는 이름. 요청(W)이면 연결의 T3까지 답을 기다리고, 답이 없으면 실패한다. |
+| `reply` | `send`의 답이 이것이어야 한다. SxFy(`S6F12`)면 Stream·Function만, SMD의 이름이면 그 정의와 형식(형식, 길이, 리스트의 항목 수)까지 본다. 적지 않으면 답이 오기만 하면 된다. |
+| `receive` | 상대가 이 메시지를 보낼 때까지 기다린다. SxFy 또는 SMD의 이름(그 정의와 형식이 맞는 것만). `within` 기본 3s. |
+| `values` | `true`면 `reply`·`receive`를 SMD의 이름으로 견줄 때 정의에 적힌 값과도 맞아야 한다(빈 값, 자리표시, 되풀이되는 리스트 안은 빼고). |
+| `link` | 연결 이름. 띄운 연결이 하나면 생략한다. |
+| `delay` | 이 단계를 하기 전에 기다린다. 다른 것 없이 적으면 쉬기만 한다. |
+
+- 한 단계에 `wait`, `send`, `receive` 가운데 하나를 적는다. 한 단계가 실패하면 남은 단계는 하지 않는다. 결과에는 "SECS 단계" 하나로 나온다(끝낸 단계 수/모든 단계 수).
+- `receive`는 앞의 `receive`가 맞춘 메시지 뒤에 받은 것 가운데서 찾는다. 그 단계가 시작하기 전에 이미 받은 메시지도 맞으므로, 클라이언트가 붙자마자 보내는 메시지(S1F13)도 놓치지 않는다.
+- 받았지만 형식이 달라 맞지 않았으면 실패 글에 다른 점을 적는다.
+- `client` 단계, `expectations`와 같은 파일에 적어도 된다(따로 돌아간다). PLC 장치와 SECS 연결을 같이 띄워 한 번에 본다.
+- 없는 연결 이름과 SMD에 없는 메시지 이름은 시작하기 전에 알린다. `--free-ports`에서는 SECS 연결을 띄우지 않으므로 SECS 단계를 돌릴 수 없다.
+- 화면(메인 창)의 "기대 시험"에서는 SECS 연결을 띄우지 않으므로 돌릴 수 없다. 콘솔 모드로 돌린다.
+
 ### SECS 예제
 
 `samples\secs`에 있다. 모두 지어낸 예제다.
@@ -1051,6 +1102,8 @@ Invoke-RestMethod "$api/messages?since=0&max=20"        # 오간 메시지
 | `example-vendor.log` | 첫 줄이 `[시각] EQ>>HOST Stream=6 Function=11 Wbit=1 TxID=…` 꼴인 로그. 자동 형식으로는 읽지 못한다. |
 | `log-formats\example-vendor.json` | 위 로그를 읽는 형식 파일. |
 | `emulator-secs.yaml` | 창 없이 띄우는 설정: 장비, Passive, 포트 5000, `example.smd`. |
+| `emulator-secs.expect.yaml` | 위 설정으로 돌리는 기대 파일: 붙기를 기다리고, S6F11을 보내 답(S6F12)을 보고, 알람(S5F1)을 보낸다. |
+| `emulator-secs-host.yaml` | 위 설정의 상대 노릇: 호스트, Active, 같은 포트. 받은 요청에 `example.smd`의 응답으로 답한다. |
 
 클라이언트가 호스트일 때 해 보기:
 
@@ -1061,6 +1114,13 @@ Invoke-RestMethod "$api/messages?since=0&max=20"        # 오간 메시지
 5. 로그 뷰어 탭에 `example-vendor.log`를 끌어다 놓고 "SMD 만들기"를 누른다. 시뮬레이터 탭에 메시지 4개짜리 새 SMD가 열린다.
 
 클라이언트 없이 해 보기: `NexaEmulator.exe --secs samples\secs\example.smd`를 두 번 띄운다. 한쪽은 장비·Passive, 다른 쪽은 호스트·Active로 하고 포트를 같게 맞춰 양쪽에서 "연결 시작"을 누른다. 호스트 쪽에서 `S2F41_Start`를 보내면 장비 쪽이 `S2F42_HostCommandAck`로 답한다.
+
+창 없이 해 보기: 창 둘에서 아래를 하나씩 띄운다. 호스트 쪽이 붙으면 장비 쪽이 S6F11과 S5F1을 보내고, 호스트 쪽이 SMD의 응답으로 답해 기대 시험이 통과한다(종료 코드 0). 호스트 쪽은 Ctrl+C로 끝낸다.
+
+```powershell
+.\NexaEmulator.Console.exe samples\secs\emulator-secs.yaml --expect samples\secs\emulator-secs.expect.yaml   # 장비: 기대 시험
+.\NexaEmulator.Console.exe samples\secs\emulator-secs-host.yaml                                             # 호스트: 상대 노릇
+```
 
 ## 확인한 것과 남은 것
 

@@ -342,6 +342,177 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public async Task An_expectation_file_drives_a_link_step_by_step()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var port = FreePort();
+                File.Copy(TestSupport.Sample("secs", "example.smd"), Path.Combine(folder, "example.smd"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "secs:\n  - name: EQ01\n    port: " + port + "\n    deviceId: 3\n    t3: 2\n    smdFile: example.smd\nlogs:\n  enabled: false\n");
+                var smd = SmdFile.Load(TestSupport.Sample("secs", "example.smd"));
+
+                // 상대(호스트)를 붙여 요청 둘을 보내 두고, 기대 시험이 끝날 때까지 S6F11에 답한다.
+                async Task<(int Code, string Text)> Run(string expect, Func<SecsSession, Task>? act = null, params string[] more)
+                {
+                    var file = Path.Combine(folder, "t.expect.yaml");
+                    File.WriteAllText(file, expect);
+                    var output = new SafeWriter();
+                    var run = HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", file }.Concat(more).ToArray()), output, CancellationToken.None);
+                    var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 2, T5 = 1 })
+                    {
+                        ReplyPicker = request => Task.FromResult(ReplyFinder.Find(smd, request, EquipmentRole.Host)),
+                    };
+                    try
+                    {
+                        if (act != null)
+                        {
+                            var up = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                            host.StateChanged += (connected, _) =>
+                            {
+                                if (connected) up.TrySetResult(true);
+                            };
+                            host.Start();
+                            await Within(up.Task);
+                            await Within(act(host));
+                        }
+
+                        return (await Within(run), output.ToString());
+                    }
+                    finally
+                    {
+                        await Within(host.DisposeAsync().AsTask());
+                    }
+                }
+
+                Task SendBoth(SecsSession host) => Task.WhenAll(
+                    host.SendAsync(2, 41, true, Item.L(Item.A("STOP"), Item.L())),
+                    host.SendAsync(1, 1, true, null));
+
+                var passed = await Run(
+                    "name: SECS 주고받기\ntimeout: 20s\nsecs:\n" +
+                    "  - wait: connected\n    within: 15s\n" +
+                    "  - receive: S2F41_Stop\n    within: 10s\n" +
+                    "  - send: S6F11_LotStarted\n    reply: S6F12_EventReportAck\n    values: true\n" +
+                    "  - delay: 100ms\n" +
+                    "  - link: eq01\n    receive: S1F1\n    within: 10s\n", SendBoth);
+                Assert.True(passed.Code == HeadlessExitCode.Ok, passed.Text);
+                Assert.Contains("기대 시험 SECS 주고받기: 기대 0개, SECS 단계 5개", passed.Text);
+                Assert.Contains("[EQ01] SECS 받음: S2F41 W S2F41_Stop", passed.Text);
+                Assert.Contains("[EQ01] SECS 보냄: S6F11 W S6F11_LotStarted → 답 S6F12", passed.Text);
+                Assert.Contains("[EQ01] 통과: SECS 단계 (5/5)", passed.Text);
+                Assert.Contains("기대 1개 중 1개 통과", passed.Text);
+
+                // 답이 적은 것과 다르면 그 단계에서 멈춘다.
+                var wrongReply = await Run("timeout: 20s\nsecs:\n  - wait: connected\n  - send: S6F11_LotStarted\n    reply: S5F2\n  - receive: S1F1\n", SendBoth);
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, wrongReply.Code);
+                Assert.Contains("SECS 단계 실패: 2번째 단계(send S6F11_LotStarted): 답 S6F12이 reply(S5F2)와 다르다.", wrongReply.Text);
+                Assert.Contains("실패: SECS 단계 (1/3)", wrongReply.Text);
+
+                // 받았지만 정의와 형식이 다르면 다른 점을 적는다.
+                var wrongShape = await Run("timeout: 20s\nsecs:\n  - wait: connected\n  - receive: S2F41_Stop\n    within: 1s\n",
+                    host => host.SendAsync(2, 41, true, Item.L(Item.A("STOP"))));
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, wrongShape.Code);
+                Assert.Contains("2번째 단계(receive S2F41_Stop): 1s 안에 받지 못했다. 받은 것은 정의와 다르다: ", wrongShape.Text);
+
+                // 붙지 않으면 상태를 적는다. 붙기 전에 보내면 wait를 두라고 알린다.
+                var alone = await Run("timeout: 20s\nsecs:\n  - wait: connected\n    within: 300ms\n");
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, alone.Code);
+                Assert.Contains("1번째 단계(wait connected): 300ms 안에 붙지 않았다. 상태: ", alone.Text);
+                var early = await Run("timeout: 20s\nsecs:\n  - send: S6F11_LotStarted\n");
+                Assert.Equal(HeadlessExitCode.ExpectationFailed, early.Code);
+                Assert.Contains("연결되어 있지 않다. 앞에 wait: connected 단계를 둔다.", early.Text);
+
+                // 띄우기 전에 아는 것: 없는 이름, 없는 연결. 빈 포트로 따로 띄울 때는 SECS 연결이 없다.
+                var noName = await Run("secs:\n  - send: NOPE\n  - receive: ALSO_NOPE\n  - link: EQ09\n    wait: connected\n");
+                Assert.NotEqual(HeadlessExitCode.Ok, noName.Code);
+                Assert.Contains("기대 파일: 1번째 secs 단계(send NOPE): 연결 EQ01의 SMD에 메시지 'NOPE'가 없다.", noName.Text);
+                Assert.Contains("2번째 secs 단계(receive ALSO_NOPE): 연결 EQ01의 SMD에 메시지 'ALSO_NOPE'가 없다.", noName.Text);
+                Assert.Contains("3번째 secs 단계(wait connected): 띄운 SECS 연결 중에 'EQ09'가 없다. 있는 연결: EQ01", noName.Text);
+                var free = await Run("secs:\n  - wait: connected\n", null, "--free-ports");
+                Assert.Equal(HeadlessExitCode.Device, free.Code);
+                Assert.Contains("빈 포트로 따로 띄울 때는 SECS 연결(secs:)을 띄우지 않는다.", free.Text);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public async Task The_sample_pair_passes_its_expectation_file()
+        {
+            var folder = NewFolder();
+            try
+            {
+                // 예제는 포트 5000을 쓴다. 시험에서는 빈 포트로 바꿔 돌린다.
+                var port = FreePort();
+                foreach (var name in new[] { "emulator-secs.yaml", "emulator-secs-host.yaml" })
+                {
+                    var text = File.ReadAllText(TestSupport.Sample("secs", name));
+                    Assert.Contains("port: 5000", text);
+                    File.WriteAllText(Path.Combine(folder, name), text.Replace("port: 5000", "port: " + port) + "logs:\n  enabled: false\n");
+                }
+
+                File.Copy(TestSupport.Sample("secs", "example.smd"), Path.Combine(folder, "example.smd"));
+                File.Copy(TestSupport.Sample("secs", "emulator-secs.expect.yaml"), Path.Combine(folder, "emulator-secs.expect.yaml"));
+
+                var equipmentOutput = new SafeWriter();
+                var hostOutput = new SafeWriter();
+                using var stopHost = new CancellationTokenSource();
+                var equipment = HeadlessRunner.RunAsync(
+                    HeadlessOptions.Parse(new[] { Path.Combine(folder, "emulator-secs.yaml"), "--expect", Path.Combine(folder, "emulator-secs.expect.yaml") }), equipmentOutput, CancellationToken.None);
+                var host = HeadlessRunner.RunAsync(new HeadlessOptions { SettingsPath = Path.Combine(folder, "emulator-secs-host.yaml") }, hostOutput, stopHost.Token);
+                try
+                {
+                    var code = await Within(equipment);
+                    Assert.True(code == HeadlessExitCode.Ok, equipmentOutput + "\n--- 호스트\n" + hostOutput);
+                    Assert.Contains("[EQ01] 통과: SECS 단계 (3/3)", equipmentOutput.ToString());
+                }
+                finally
+                {
+                    stopHost.Cancel();
+                    Assert.Equal(HeadlessExitCode.Ok, await Within(host));
+                }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Theory]
+        [InlineData("  - wait: selected\n", "wait에는 connected만 적는다")]
+        [InlineData("  - send: A\n    receive: B\n", "wait, send, receive는 한 단계에 하나만 적는다")]
+        [InlineData("  - link: EQ01\n", "wait(붙을 때까지), send(보낼 메시지), receive(받을 메시지), delay(쉬기) 중 하나를 적는다")]
+        [InlineData("  - receive: S1F1\n    reply: S1F2\n", "reply는 send와 함께 쓴다")]
+        [InlineData("  - send: A\n    within: 3s\n", "within은 wait·receive와 함께 쓴다")]
+        [InlineData("  - send: A\n    values: true\n", "values는 reply·receive와 함께 쓴다")]
+        [InlineData("  - receive: S2F41\n    values: true\n", "values는 SMD의 이름으로 견줄 때만 쓴다")]
+        [InlineData("  - receive: S1F1\n    within: soon\n", "1번째 secs 단계: ")]
+        [InlineData("  -\n", "secs에 빈 항목")]
+        public void A_wrong_secs_step_is_refused(string step, string expected)
+        {
+            var ex = Assert.Throws<InvalidDataException>(() => NexaEmulator.Testing.ExpectationFile.Parse("secs:\n" + step));
+            Assert.Contains(expected, ex.Message);
+        }
+
+        [Fact]
+        public void A_secs_step_tells_a_message_code_from_a_name()
+        {
+            Assert.True(NexaEmulator.Testing.SecsStep.TrySxFy(" s6f11 ", out var stream, out var function));
+            Assert.Equal((6, 11), (stream, function));
+            Assert.False(NexaEmulator.Testing.SecsStep.TrySxFy("S6F11_LotStarted", out _, out _));
+            Assert.False(NexaEmulator.Testing.SecsStep.TrySxFy("S200F1", out _, out _));
+            Assert.False(NexaEmulator.Testing.SecsStep.TrySxFy(null, out _, out _));
+            var file = NexaEmulator.Testing.ExpectationFile.Parse("secs:\n  - wait: Connected\n  - receive: S1F1\n  - delay: 2s\n");
+            Assert.Equal(new[] { "wait Connected", "receive S1F1", "delay 2s" }, file.Secs.Select(s => s.DisplayName));
+            Assert.Equal(TimeSpan.FromSeconds(30), file.Secs[0].WithinValue);
+            Assert.Equal(TimeSpan.FromSeconds(3), file.Secs[1].WithinValue);
+        }
+
+        [Fact]
         public async Task The_remote_control_says_when_there_is_no_link()
         {
             var settings = EmulatorSettings.Load(TestSupport.Sample("emulator.yaml"));
