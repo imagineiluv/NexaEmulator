@@ -131,7 +131,7 @@ namespace NexaSimulator.Desktop
             if (path is null)
             {
                 var dialog = new SaveFileDialog { Filter = SmdFilter, Title = "SMD 저장", FileName = "messages.smd", DefaultExt = ".smd", AddExtension = true };
-                if (dialog.ShowDialog(this) != true) return false;
+                if (dialog.ShowDialog(DialogOwner) != true) return false;
                 path = dialog.FileName;
             }
 

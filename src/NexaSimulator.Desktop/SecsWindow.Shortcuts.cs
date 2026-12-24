@@ -26,6 +26,14 @@ namespace NexaSimulator.Desktop
                 return true;
             }
 
+            if (key == Key.M && modifiers == ModifierKeys.Control)
+            {
+                var viewer = ReferenceEquals(Tabs.SelectedItem, ViewerTab);
+                if (viewer) OnMakeSmd(this, new RoutedEventArgs());
+                else OnConvert(this, new RoutedEventArgs());
+                return true;
+            }
+
             if (ReferenceEquals(Tabs.SelectedItem, ViewerTab))
             {
                 if (key != Key.F || modifiers != ModifierKeys.Control) return false;

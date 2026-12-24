@@ -383,6 +383,21 @@ namespace NexaSimulator.Tests
             Assert.Equal("S1F1_AreYouThere_2", SecsPresets.All[0].AddTo(file).Name);
         }
 
+        [Fact]
+        public void Kind_names_drop_the_sender_when_the_direction_is_the_other_way()
+        {
+            var kind = SecsKinds.Find(1, 13)!;
+            Assert.Equal("통신 시작 요청(장비가 보냄)", kind.NameFor("H<-E"));
+            Assert.Equal("통신 시작 요청", kind.NameFor("H->E"));
+            Assert.Equal("원격 명령(옛 방식)", SecsKinds.Find(2, 21)!.NameFor("H<-E"));
+
+            // 로그로 만든 정의의 설명도 그렇다. 건수도 센다.
+            var made = SmdFromLog.Build(SecsLog.Read("RECV S1F13 W\nRECV S1F13 W\n"), EquipmentRole.Equipment);
+            var message = Assert.Single(made.File.Messages);
+            Assert.Equal("통신 시작 요청", message.Description);
+            Assert.Equal(2, made.CountOf(message));
+        }
+
         [Theory]
         [InlineData("S5F1", "S5F1")]                    // 번호를 다 적으면 그 번호로 시작하는 것
         [InlineData("6/11", "S6F11")]

@@ -13,7 +13,7 @@ using NexaSimulator.Secs;
 
 namespace NexaSimulator.Desktop
 {
-    /// <summary>SECS 창: 로그 뷰어와 로그로 SMD 만들기.</summary>
+    /// <summary>SECS 창: 로그 뷰어.</summary>
     public partial class SecsWindow
     {
         private readonly List<LogFormat> _formats = new List<LogFormat>();
@@ -249,31 +249,6 @@ namespace NexaSimulator.Desktop
                         (partner.Time.Length > 0 ? " · " + partner.ShortTime : string.Empty) +
                         (row.Pair.Elapsed is null ? string.Empty : " · " + SecsPairs.Format(row.Pair.Elapsed.Value) + (row.Pair.Kind == PairKind.Request ? " 뒤" : " 앞"));
             return row.BodyText + "\n\n── " + title + " ──\n" + partner.BodyText;
-        }
-
-        // ───── 로그로 SMD 만들기 ─────
-
-        private void OnMakeSmd(object sender, RoutedEventArgs e) => MakeSmdFromLog();
-
-        /// <summary>읽어 둔 로그에서 SMD를 만들어 시뮬레이터 탭에 연다. 만들었으면 참.</summary>
-        public bool MakeSmdFromLog()
-        {
-            if (_viewerEntries.Count == 0) return false;
-            var result = SmdFromLog.Build(_viewerEntries, ViewerWriter(), _smd.Messages.Count > 0 ? _smd : null);
-            if (result.File.Messages.Count == 0)
-            {
-                Notify(NoticeLevel.Warning, "SMD로 만들 메시지가 없다.", string.Join("\n", result.Notes.Take(8)));
-                return false;
-            }
-
-            if (!ConfirmDiscardSmd()) return false;
-            ShowSmd(result.File, null, dirty: true);
-            Tabs.SelectedItem = SimulatorTab;
-            var notes = result.Notes.Count <= 8 ? result.Notes : result.Notes.Take(8).Concat(new[] { "… 외 " + (result.Notes.Count - 8) + "건" });
-            Notify(NoticeLevel.Success,
-                "로그의 메시지 " + result.Used + "개에서 정의 " + result.File.Messages.Count + "개를 만들었다. 이름과 값을 확인하고 저장한다.",
-                string.Join("\n", notes));
-            return true;
         }
     }
 }

@@ -8,167 +8,116 @@
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="Cell" TargetType="TextBlock">
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
-    </Style>
-    <Style x:Key="MonoCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
-      <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
-    </Style>
-    <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource MonoCell}">
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-    </Style>
-    <!-- 입력 칸 위의 작은 이름. -->
-    <Style x:Key="Caption" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-      <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
-      <Setter Property="Margin" Value="0,0,0,3" />
-    </Style>
-    <Style x:Key="Field" TargetType="StackPanel">
-      <Setter Property="Margin" Value="0,0,10,6" />
-    </Style>
-    <!-- 방향: 보냄은 강조색, 받음은 초록. 색만으로 가르지 않도록 글자도 같이 쓴다. -->
-    <Style x:Key="DirectionCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Nx.Success}" />
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding IsSent}" Value="True">
-          <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-    <!-- 방향 그림: 보냄은 위로, 받음은 아래로. -->
-    <Style x:Key="DirectionIcon" TargetType="TextBlock" BasedOn="{StaticResource Nx.Icon}">
-      <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
-      <Setter Property="Margin" Value="0,0,5,0" />
-      <Setter Property="Foreground" Value="{DynamicResource Nx.Success}" />
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding IsSent}" Value="True">
-          <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-    <Style x:Key="PairCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="False" />
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding IsUnanswered}" Value="True">
-          <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
-          <Setter Property="FontWeight" Value="SemiBold" />
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-    <Style x:Key="BodyBox" TargetType="TextBox" BasedOn="{StaticResource Nx.MultilineBox}">
-      <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
-      <Setter Property="TextWrapping" Value="NoWrap" />
-      <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
-      <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
-    </Style>
-    <!-- 상태 알약: Tag에 success·warning·accent를 주면 그 색이 된다. 주지 않으면 옅은 회색. -->
-    <Style x:Key="TonePill" TargetType="Border" BasedOn="{StaticResource Nx.Pill}">
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="8,1,8,2" />
-      <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
-      <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.TextMuted}" />
-      <Setter Property="TextElement.FontSize" Value="{StaticResource Nx.FontSmall}" />
-      <Setter Property="TextElement.FontWeight" Value="SemiBold" />
-      <Style.Triggers>
-        <Trigger Property="Tag" Value="success">
-          <Setter Property="Background" Value="{DynamicResource Nx.SuccessSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Success}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="warning">
-          <Setter Property="Background" Value="{DynamicResource Nx.WarningSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Warning}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="accent">
-          <Setter Property="Background" Value="{DynamicResource Nx.AccentSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Accent}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="danger">
-          <Setter Property="Background" Value="{DynamicResource Nx.DangerSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Danger}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="">
-          <Setter Property="Visibility" Value="Collapsed" />
-        </Trigger>
-      </Style.Triggers>
-    </Style>
-    <!-- 켜고 끄는 거르기 칩(CheckBox). 켜면 강조색과 체크가 보인다. -->
-    <Style x:Key="FilterChip" TargetType="CheckBox">
-      <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="Bd" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" CornerRadius="6"
-                    Padding="10,0,11,0" Height="31">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock x:Name="Mark" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontCaption}" Text="&#xE73E;" Margin="0,0,6,0" Visibility="Collapsed" />
-                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.Hover}" />
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.AccentSoft}" />
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Nx.Accent}" />
-                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
-                <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.45" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <!-- 덜 쓰는 설정을 펴고 접는 줄(CheckBox). -->
-    <Style x:Key="Disclosure" TargetType="CheckBox">
-      <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="6,5,10,5">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="Arrow" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontCaption}" Text="&#xE76C;" Width="18" />
-                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Arrow" Property="Text" Value="&#xE70D;" />
-                <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <!-- 묶음 이름(타이머, 통신 이상 흉내). -->
-    <Style x:Key="GroupLabel" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextSubtle}" />
-      <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Margin" Value="0,0,0,6" />
-    </Style>
-    <!-- 글자로 된 전환 단추(항목/글). -->
-    <Style x:Key="TextSegment" TargetType="RadioButton" BasedOn="{StaticResource Nx.Segment}">
-      <Setter Property="FontFamily" Value="Segoe UI, Malgun Gothic" />
-      <Setter Property="FontSize" Value="{StaticResource Nx.FontSmall}" />
-      <Setter Property="Width" Value="52" />
-      <Setter Property="Height" Value="24" />
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/NexaSimulator;component/Parts.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <!-- 방향: 보냄은 강조색, 받음은 초록. 색만으로 가르지 않도록 글자도 같이 쓴다. -->
+      <Style x:Key="DirectionCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Nx.Success}" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsSent}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <!-- 방향 그림: 보냄은 위로, 받음은 아래로. -->
+      <Style x:Key="DirectionIcon" TargetType="TextBlock" BasedOn="{StaticResource Nx.Icon}">
+        <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
+        <Setter Property="Margin" Value="0,0,5,0" />
+        <Setter Property="Foreground" Value="{DynamicResource Nx.Success}" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsSent}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="PairCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+        <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+        <Setter Property="common:TrimmedToolTip.IsEnabled" Value="False" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsUnanswered}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <!-- 켜고 끄는 거르기 칩(CheckBox). 켜면 강조색과 체크가 보인다. -->
+      <Style x:Key="FilterChip" TargetType="CheckBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
+        <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="CheckBox">
+              <Border x:Name="Bd" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" CornerRadius="6"
+                      Padding="10,0,11,0" Height="31">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock x:Name="Mark" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontCaption}" Text="&#xE73E;" Margin="0,0,6,0" Visibility="Collapsed" />
+                  <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+                </StackPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.Hover}" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.AccentSoft}" />
+                  <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Nx.Accent}" />
+                  <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                  <Setter Property="Foreground" Value="{DynamicResource Nx.Accent}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                  <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <!-- 덜 쓰는 설정을 펴고 접는 줄(CheckBox). -->
+      <Style x:Key="Disclosure" TargetType="CheckBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
+        <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="CheckBox">
+              <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="6,5,10,5">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="Arrow" Style="{StaticResource Nx.Icon}" FontSize="{StaticResource Nx.FontCaption}" Text="&#xE76C;" Width="18" />
+                  <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+                </StackPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Arrow" Property="Text" Value="&#xE70D;" />
+                  <Setter Property="Foreground" Value="{DynamicResource Nx.Text}" />
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <!-- 묶음 이름(타이머, 통신 이상 흉내). -->
+      <Style x:Key="GroupLabel" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Nx.TextSubtle}" />
+        <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+      </Style>
+      <!-- 글자로 된 전환 단추(항목/글). -->
+      <Style x:Key="TextSegment" TargetType="RadioButton" BasedOn="{StaticResource Nx.Segment}">
+        <Setter Property="FontFamily" Value="Segoe UI, Malgun Gothic" />
+        <Setter Property="FontSize" Value="{StaticResource Nx.FontSmall}" />
+        <Setter Property="Width" Value="52" />
+        <Setter Property="Height" Value="24" />
+      </Style>
+    </ResourceDictionary>
   </Window.Resources>
 
   <DockPanel>
@@ -394,9 +343,19 @@
           </Grid>
 
           <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <ComboBox x:Name="PresetBox" AutomationProperties.Name="표준 메시지 넣기" DisplayMemberPath="Label" SelectionChanged="OnPresetPicked"
                       MaxDropDownHeight="420" ToolTip="자주 쓰는 표준 메시지(S1F13, S2F41, S6F11 등)를 SMD에 넣는다. 본문 값은 예시다" />
             <TextBlock Text="표준 메시지 넣기…" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+            <Button x:Name="ConvertButton" Grid.Column="1" Margin="8,0,0,0" Click="OnConvert" ToolTip="로그 글이나 파일을 메시지로 변환 (Ctrl+M)">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8AB;" />
+                <TextBlock Text="로그 변환…" />
+              </StackPanel>
+            </Button>
           </Grid>
           <Border Style="{StaticResource Nx.Card}" ClipToBounds="True">
             <Grid>
@@ -520,18 +479,18 @@
                     <StackPanel DockPanel.Dock="Top">
                       <Grid>
                         <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="Auto" />
-                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
                           <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Style="{StaticResource Field}">
                           <TextBlock Style="{StaticResource Caption}" Text="이름" />
-                          <TextBox x:Name="NameBox" Width="220" AutomationProperties.Name="메시지 이름" LostFocus="OnHeaderEdited" />
+                          <TextBox x:Name="NameBox" AutomationProperties.Name="메시지 이름" LostFocus="OnHeaderEdited" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Style="{StaticResource Field}">
                           <TextBlock Style="{StaticResource Caption}" Text="종류" />
-                          <controls:KindPicker x:Name="KindBox" Width="230" AutomationProperties.Name="메시지 종류" KindChanged="OnKindChanged" KindRejected="OnKindRejected" />
+                          <controls:KindPicker x:Name="KindBox" AutomationProperties.Name="메시지 종류" KindChanged="OnKindChanged" KindRejected="OnKindRejected" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Style="{StaticResource Field}">
                           <TextBlock Style="{StaticResource Caption}" Text="방향" />
@@ -818,10 +777,10 @@
             <Border DockPanel.Dock="Top" Style="{StaticResource Nx.Card}" Padding="14,10,14,6" Margin="0,0,0,10">
               <DockPanel>
                 <Button x:Name="MakeSmdButton" DockPanel.Dock="Right" Style="{StaticResource Nx.PrimaryButton}" Click="OnMakeSmd" VerticalAlignment="Bottom" Margin="12,0,0,6"
-                        ToolTip="목록의 메시지에서 SMD 정의를 만들어 시뮬레이터 탭에 연다. 지금 SMD에 구조가 같은 정의가 있으면 이름을 가져온다">
+                        ToolTip="읽은 메시지를 SMD로 변환 (Ctrl+M). 넣을 것을 고르는 창 표시">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8F4;" />
-                    <TextBlock Text="SMD 만들기" />
+                    <TextBlock Text="SMD 만들기…" />
                   </StackPanel>
                 </Button>
                 <WrapPanel>

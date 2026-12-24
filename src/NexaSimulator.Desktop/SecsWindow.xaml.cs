@@ -98,13 +98,13 @@ namespace NexaSimulator.Desktop
         private MessageBoxResult AskSave(string message)
         {
             if (AskOverride is not null) return AskOverride(message);
-            return MessageBox.Show(this, message, "저장 안 한 변경", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+            return MessageBox.Show(DialogOwner, message, "저장 안 한 변경", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
         }
 
         private bool AskYesNo(string message, string title)
         {
             if (AskOverride is not null) return AskOverride(message) == MessageBoxResult.Yes;
-            return MessageBox.Show(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            return MessageBox.Show(DialogOwner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
 
         private void OnTabChanged(object sender, SelectionChangedEventArgs e)

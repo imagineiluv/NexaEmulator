@@ -114,6 +114,89 @@ namespace NexaSimulator.Tests
             }
         });
 
+        /// <summary>로그 글을 붙여 넣으면 만들 메시지가 나온다. SMD에 이미 있는 것은 빼고 골라 두고, 고른 것만 넣는다.</summary>
+        [Fact]
+        public void Pasted_log_text_becomes_messages_in_the_smd() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.True(window.OpenSmd(SampleSmd()));
+                var before = window.Smd.Messages.Count;
+                Assert.Contains(window.Smd.Messages, m => m.SxFy == "S6F12");
+                Assert.DoesNotContain(window.Smd.Messages, m => m.SxFy == "S7F19");
+
+                var convert = window.CreateConvert(fromViewer: false);
+                Assert.False(((Button)convert.FindName("AddButton")).IsEnabled);
+                Assert.False(convert.Submit(asNewFile: false)); // 고른 것이 없으면 넣지 않는다.
+
+                convert.LoadText("이 줄에는 메시지가 없다");
+                Assert.Empty(convert.Rows);
+                Assert.Contains("S6F11", ((TextBlock)convert.FindName("EmptyText")).Text);
+
+                convert.LoadText("10:00:00 RECV S7F19 W\n10:00:01 SEND S7F20 <L <A \"R1\"> <A \"R22\">>\n10:00:02 RECV S7F19 W\n10:00:03 RECV S6F12 <B 0x00>\n");
+                Assert.Equal(new[] { "S6F12", "S7F19 W", "S7F20" }, convert.Rows.Select(r => r.SxFy));
+                Assert.Equal(new[] { 1, 2, 1 }, convert.Rows.Select(r => r.Count));
+                Assert.Equal(new[] { "있음", "없음", "없음" }, convert.Rows.Select(r => r.State));
+                Assert.Equal(new[] { false, true, true }, convert.Rows.Select(r => r.IsPicked));
+                Assert.Equal("S7F19  레시피 목록", convert.Rows[1].Title);
+                Assert.Contains("2개", ((TextBlock)convert.FindName("AddButtonText")).Text);
+                ((DataGrid)convert.FindName("RowGrid")).SelectedIndex = 2;
+                Assert.Contains("\"R22\"", Box(convert, "BodyBox").Text);
+
+                // 로그를 남긴 쪽을 바꾸면 방향이 뒤집힌다.
+                Assert.Equal("H->E", convert.Rows[1].Direction);
+                ((ComboBox)convert.FindName("WriterBox")).SelectedIndex = 1;
+                Assert.Equal("H<-E", convert.Rows[1].Direction);
+                ((ComboBox)convert.FindName("WriterBox")).SelectedIndex = 0;
+
+                convert.Rows[2].IsPicked = false;
+                Assert.True(convert.Submit(asNewFile: false));
+                Assert.Equal(before + 1, window.Smd.Messages.Count);
+                Assert.True(window.IsSmdDirty);
+                Assert.Equal("S7F19", ((SmdMessage)Grid(window, "MessageGrid").SelectedItem).SxFy);
+            }
+            finally
+            {
+                window.AskOverride = _ => MessageBoxResult.No;
+                window.Close();
+            }
+        });
+
+        /// <summary>새 SMD로 열 때 저장하지 않은 변경을 그대로 두겠다고 하면 아무것도 바꾸지 않는다. 긴 파일은 앞부분만 보이고 전체를 변환한다.</summary>
+        [Fact]
+        public void Converting_to_a_new_smd_asks_first_and_reads_long_files_whole() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Press(window, "AddMessageButton");
+                var smd = window.Smd;
+                var log = Path.Combine(_folder, "long.log");
+                File.WriteAllText(log, new string(' ', 60) + "\n" + string.Concat(Enumerable.Repeat("10:00:00 SEND S1F1 W\n", ConvertWindow.ShownTextLimit / 20)) + "10:00:01 SEND S5F1 W <L <B 1> <U4 9>>\n");
+                var convert = window.CreateConvert(fromViewer: false);
+                Assert.True(convert.LoadFile(log));
+                Assert.Equal(ConvertWindow.ShownTextLimit, Box(convert, "LogBox").Text.Length);
+                Assert.True(Box(convert, "LogBox").IsReadOnly);
+                Assert.Contains("앞부분만", ((TextBlock)convert.FindName("SourceText")).Text);
+                Assert.Contains(convert.Rows, r => r.SxFy == "S5F1 W"); // 보이지 않는 끝 줄
+
+                window.AskOverride = _ => MessageBoxResult.Cancel;
+                Assert.False(convert.Submit(asNewFile: true));
+                Assert.Same(smd, window.Smd);
+                window.AskOverride = _ => MessageBoxResult.No;
+                Assert.True(convert.Submit(asNewFile: true));
+                Assert.NotSame(smd, window.Smd);
+                Assert.Contains(window.Smd.Messages, m => m.SxFy == "S5F1");
+                Assert.False(convert.LoadFile(Path.Combine(_folder, "없는 파일.log")));
+            }
+            finally
+            {
+                window.AskOverride = _ => MessageBoxResult.No;
+                window.Close();
+            }
+        });
+
         private static KindPicker Kind(SecsWindow window) => (KindPicker)window.FindName("KindBox");
 
         private static void PressIn(KindPicker picker, Key key) =>
@@ -457,7 +540,11 @@ namespace NexaSimulator.Tests
                 Box(window, "ViewerSearchBox").Text = string.Empty;
                 Assert.Equal(4, grid.Items.Count);
 
-                Assert.True(window.MakeSmdFromLog());
+                // 변환 창은 읽은 로그를 그대로 받는다. 비어 있던 SMD라 모두 골라져 있다.
+                var convert = window.CreateConvert(fromViewer: true);
+                Assert.Equal("example-vendor.log", ((TextBlock)convert.FindName("SourceText")).Text);
+                Assert.All(convert.Rows, r => Assert.True(r.IsPicked));
+                Assert.True(convert.Submit(asNewFile: true));
                 Assert.Equal(4, window.Smd.Messages.Count);
                 Assert.True(window.IsSmdDirty);
                 Assert.Same(window.FindName("SimulatorTab"), tabs.SelectedItem);
