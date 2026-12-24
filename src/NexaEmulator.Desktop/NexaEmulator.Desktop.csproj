@@ -42,6 +42,12 @@
     <Reference Include="NexaLogic.Plc.Simulator">
       <HintPath>$(NexaLibDir)NexaLogic\NexaLogic.Plc.Simulator.dll</HintPath>
     </Reference>
+    <Reference Include="NexaFramework.Design.Core">
+      <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Design.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="NexaFramework.Design.Wpf">
+      <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Design.Wpf.dll</HintPath>
+    </Reference>
     <Reference Include="NexaFramework.Workflow">
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
     </Reference>

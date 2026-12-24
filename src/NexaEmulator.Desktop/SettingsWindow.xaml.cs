@@ -12,7 +12,8 @@ using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
-using NexaOps.Common;
+using NexaFramework.Design;
+using NexaFramework.Design.Wpf;
 using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
@@ -23,7 +24,7 @@ namespace NexaEmulator.Desktop
     /// </summary>
     public partial class SettingsWindow : Window
     {
-        private const string NewFileText = "새 설정 — 아직 저장하지 않았다";
+        private const string NewFileText = "새 설정. 저장 전.";
 
         private readonly ObservableCollection<DeviceEditRow> _rows = new ObservableCollection<DeviceEditRow>();
         private readonly DispatcherTimer _checkTimer;
@@ -53,12 +54,18 @@ namespace NexaEmulator.Desktop
                 _checkTimer.Stop();
                 RunCheck();
             };
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            FollowTheme(null, EventArgs.Empty);
+            ThemeManager.Changed += FollowTheme;
+            Closed += (s, e) => ThemeManager.Changed -= FollowTheme;
             PreviewKeyDown += OnPreviewKey;
             Closing += OnClosing;
 
             if (path is null || !TryLoad(path)) NewSettings();
         }
+
+        /// <summary>이 창의 테마를 제품의 밝게/어둡게에 맞춘다. 고대비는 테마가 스스로 따라간다.</summary>
+        private void FollowTheme(object? sender, EventArgs e) =>
+            Resources.MergedDictionaries.OfType<NexaTheme>().Single().Mode = ThemeManager.IsDark ? NexaThemeMode.Dark : NexaThemeMode.Light;
 
         /// <summary>이 창에서 마지막으로 저장한 파일. 저장하지 않았으면 null.</summary>
         public string? SavedPath { get; private set; }
@@ -87,7 +94,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException ||
                                        ex is ArgumentException || ex is NotSupportedException)
             {
-                ShowNotice(NoticeLevel.Error, "설정을 읽지 못했다: " + Path.GetFileName(path), ex.Message);
+                NoticeBar.Show(VisualTone.Danger, "설정 읽기 실패: " + Path.GetFileName(path), ex.Message);
                 return false;
             }
 
@@ -320,7 +327,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
             {
-                findings = new[] { new SettingsFinding(null, CheckLevel.Error, "경로가 틀렸다: " + ex.Message) };
+                findings = new[] { new SettingsFinding(null, CheckLevel.Error, "잘못된 경로: " + ex.Message) };
             }
 
             for (var i = 0; i < _rows.Count; i++)
@@ -331,7 +338,7 @@ namespace NexaEmulator.Desktop
                 if (!row.TryGetPort(out _))
                 {
                     list.RemoveAll(f => f.Message.StartsWith("포트 0", StringComparison.Ordinal));
-                    list.Add(new FindingRow(CheckLevel.Error, "포트 '" + row.PortText.Trim() + "'는 0~65535의 숫자가 아니다."));
+                    list.Add(new FindingRow(CheckLevel.Error, "포트 '" + row.PortText.Trim() + "' 사용 불가. " + row.PortError));
                 }
 
                 row.SetFindings(list);
@@ -353,32 +360,14 @@ namespace NexaEmulator.Desktop
             errors += general.Count(f => f.Level == CheckLevel.Error);
 
             string text;
-            string glyph;
-            string brush;
-            if (errors > 0)
-            {
-                text = "오류 " + errors + "개" + (warnings > 0 ? " · 경고 " + warnings + "개" : string.Empty) + " — 오류가 있는 장치는 뜨지 않는다.";
-                glyph = "";
-                brush = "Nx.Danger";
-            }
-            else if (warnings > 0)
-            {
-                text = "경고 " + warnings + "개 — 띄울 수는 있다.";
-                glyph = "";
-                brush = "Nx.Warning";
-            }
-            else
-            {
-                text = "문제 없음 — 장치 " + _rows.Count + "개.";
-                glyph = "";
-                brush = "Nx.Success";
-            }
+            if (errors > 0) text = "오류 " + errors + "개" + (warnings > 0 ? ", 경고 " + warnings + "개" : string.Empty) + ". 오류가 있는 장치는 시작 안 됨.";
+            else if (warnings > 0) text = "경고 " + warnings + "개. 시작은 가능.";
+            else text = "문제 없음. 장치 " + _rows.Count + "개.";
 
             if (general.Count > 0) text = string.Join(" ", general.Select(f => f.Message)) + " " + text;
-            if (_path is null) text += " 아직 저장하지 않았다.";
+            if (_path is null) text += " 저장 전.";
             SummaryText.Text = text;
-            SummaryIcon.Text = glyph;
-            SummaryIcon.SetResourceReference(TextBlock.ForegroundProperty, brush);
+            SummaryIcon.Tone = errors > 0 ? VisualTone.Danger : warnings > 0 ? VisualTone.Warning : VisualTone.Success;
         }
 
         private IReadOnlyList<string> DriverNamesOf(string path)
@@ -438,9 +427,9 @@ namespace NexaEmulator.Desktop
             var badPort = _rows.FirstOrDefault(r => !r.TryGetPort(out _));
             if (badPort != null)
             {
-                // 포트 칸 옆에 이미 빨갛게 보인다. 그 장치를 골라 칸으로 간다.
+                // 포트 칸 아래에 이미 빨갛게 보인다. 그 장치를 골라 칸으로 간다.
                 DeviceList.SelectedItem = badPort;
-                ShowNotice(NoticeLevel.Warning, "저장하지 않았다: " + badPort.DisplayName + "의 포트를 고친다.", badPort.PortError);
+                NoticeBar.Show(VisualTone.Warning, "저장 안 됨. " + badPort.DisplayName + " 포트 확인.", badPort.PortError);
                 PortBox.Focus();
                 return false;
             }
@@ -462,7 +451,7 @@ namespace NexaEmulator.Desktop
             }
             catch (InvalidDataException ex)
             {
-                ShowNotice(NoticeLevel.Warning, "저장하지 않았다: 설정이 맞지 않는다.", ex.Message);
+                NoticeBar.Show(VisualTone.Warning, "저장 안 됨. 설정 확인.", ex.Message);
                 return false;
             }
 
@@ -471,15 +460,15 @@ namespace NexaEmulator.Desktop
             {
                 var lines = errors.Take(6).Select(f => "• " + (f.Device != null ? f.Device.Name + ": " : string.Empty) + f.Message);
                 var answer = MessageBox.Show(this,
-                    "오류가 " + errors.Count + "개 있다.\n\n" + string.Join("\n", lines) + (errors.Count > 6 ? "\n…" : string.Empty) +
-                    "\n\n그래도 저장할까? 오류가 있는 장치는 띄울 때 뜨지 않는다.",
+                    "오류 " + errors.Count + "개.\n\n" + string.Join("\n", lines) + (errors.Count > 6 ? "\n…" : string.Empty) +
+                    "\n\n그래도 저장? 오류가 있는 장치는 시작 안 됨.",
                     "설정 저장", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                 if (answer != MessageBoxResult.Yes) return false;
             }
 
             if (_hasComments)
             {
-                var answer = MessageBox.Show(this, "이 파일에 적힌 주석(#)은 저장하면 없어진다. 저장할까?", "설정 저장",
+                var answer = MessageBox.Show(this, "저장하면 이 파일의 주석(#)이 없어짐. 저장?", "설정 저장",
                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
                 if (answer != MessageBoxResult.Yes) return false;
             }
@@ -502,7 +491,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
-                ShowNotice(NoticeLevel.Error, "저장하지 못했다: " + Path.GetFileName(path), ex.Message);
+                NoticeBar.Show(VisualTone.Danger, "저장 실패: " + Path.GetFileName(path), ex.Message);
                 return false;
             }
 
@@ -520,13 +509,9 @@ namespace NexaEmulator.Desktop
             _checkTimer.Stop();
             MarkClean();
             RunCheck();
-            ShowNotice(NoticeLevel.Success, "저장했다: " + Path.GetFileName(path));
+            NoticeBar.Show(VisualTone.Success, "저장됨: " + Path.GetFileName(path));
             return true;
         }
-
-        /// <summary>창 위 알림 막대에 띄운다(메시지 상자 대신). 성공은 잠깐 뒤 저절로 닫힌다.</summary>
-        private void ShowNotice(NoticeLevel level, string title, string? detail = null) =>
-            NoticeBar.Show(new Notice(DateTimeOffset.Now, level, title, detail));
 
         /// <summary>
         /// 저장할 때 경로를 고친다. 절대 경로가 설정 폴더 아래면 상대 경로로 바꾸고,
@@ -574,7 +559,7 @@ namespace NexaEmulator.Desktop
         private bool ConfirmDiscard()
         {
             if (!_dirty) return true;
-            var answer = MessageBox.Show(this, "저장하지 않은 변경이 있다. 저장할까?", "에뮬레이터 설정",
+            var answer = MessageBox.Show(this, "저장 안 한 변경 있음. 저장?", "에뮬레이터 설정",
                 MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
             if (answer == MessageBoxResult.Cancel) return false;
             if (answer == MessageBoxResult.Yes) return Save();
@@ -612,8 +597,8 @@ namespace NexaEmulator.Desktop
         {
             FilePathText.Text = _path is null ? NewFileText : ShortName(_path);
             FilePathText.ToolTip = _path;
-            DirtyPill.Visibility = _dirty ? Visibility.Visible : Visibility.Collapsed;
-            Title = "에뮬레이터 설정 — " + (_path != null ? Path.GetFileName(_path) : "새 설정") + (_dirty ? " *" : string.Empty);
+            DirtyBadge.Visibility = _dirty ? Visibility.Visible : Visibility.Collapsed;
+            Title = "에뮬레이터 설정 - " + (_path != null ? Path.GetFileName(_path) : "새 설정") + (_dirty ? " *" : string.Empty);
         }
     }
 }
