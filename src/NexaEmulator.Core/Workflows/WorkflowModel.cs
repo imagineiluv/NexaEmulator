@@ -259,12 +259,12 @@ namespace NexaEmulator.Workflows
             var read = new WorkflowDocumentCodec().Read(expanded);
             if (!read.IsSuccess || read.Definition is null)
             {
-                // 코덱은 "Unknown member 'x'"만 알린다. 노드에 잘못 적은 키면 그 형식의 속성 이름과 적는 법을 붙인다.
+                // 코덱은 "Unknown member 'x'"만 알린다. 노드나 연결에 잘못 적은 키면 그 형식의 속성 이름과 적는 법을 붙인다.
                 var unknown = new HashSet<string>(read.Diagnostics
                     .Select(d => UnknownMember.Match(d.Message ?? string.Empty))
                     .Where(m => m.Success)
                     .Select(m => m.Groups[1].Value), StringComparer.Ordinal);
-                var hint = CompactWorkflow.NodeKeyHint(expanded, unknown);
+                var hint = CompactWorkflow.KeyHint(expanded, unknown);
                 throw new InvalidDataException(source + "을 읽지 못했다: " +
                                                string.Join(" / ", read.Diagnostics.Select(d => d.Code + " " + d.Message)) +
                                                (hint is null ? string.Empty : " " + hint));

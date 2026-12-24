@@ -64,6 +64,85 @@ namespace NexaEmulator.Tests
             Assert.Equal((TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(3)), (client.Client[0].DelayValue, client.Client[1].WithinValue));
         }
 
+        /// <summary>조건과 쓸 값을 YAML답게 나눠 적어도 ;로 이은 글과 같게 읽는다(8K 모델이 when: 아래에 이름: 값으로 적었다).</summary>
+        [Theory]
+        [InlineData("when:\n      REQ: 5\n    then:\n      REQ: 0", "REQ = 5", "REQ = 0")]
+        [InlineData("when: { A.REQ: 1, A.QTY: '>= 5' }\n    then: { B: { RESULT: 1, REPLY: '{A.QTY}' } }", "A.REQ = 1; A.QTY >= 5", "B.RESULT = 1; B.REPLY = {A.QTY}")]
+        [InlineData("when: [A.REQ = 1, A.QTY > 0]\n    then:\n      - B.REPLY = 1\n      - B.RESULT: 1", "A.REQ = 1; A.QTY > 0", "B.REPLY = 1; B.RESULT = 1")]
+        [InlineData("when: { A.REQ = 1 }\n    then: { A.TEXT: '' }", "A.REQ = 1", "A.TEXT = ")]
+        [InlineData("when: A.REQ = 1\n    then: B.REPLY = 1", "A.REQ = 1", "B.REPLY = 1")]
+        public void Conditions_written_as_a_mapping_or_a_list_read_as_one_text(string condition, string when, string then)
+        {
+            var file = ExpectationFile.Parse("client:\n  - write: { A: { TEXT: '>5', REQ: 1 } }\n  - wait: { B.REPLY: 1 }\nexpectations:\n  - " + condition + "\n");
+            Assert.Equal((when, then), (file.Expectations[0].When, file.Expectations[0].Then));
+            // 쓸 값에는 비교가 없다. >로 시작하는 글도 값 그대로다.
+            Assert.Equal(("A.TEXT = >5; A.REQ = 1", "B.REPLY = 1"), (file.Client[0].Write, file.Client[1].Wait));
+        }
+
+        /// <summary>YAML 모양이 틀리면 무엇이 잘못됐는지와 함께, 고쳐 쓸 예와 쓸 수 있는 키를 알린다.</summary>
+        [Theory]
+        [InlineData("timeout:\n  seconds: 5\nexpectations:\n  - then: A = 1\n", "2행", "값 한 줄을 적을 자리에 하위 항목(키: 값)이 있다.")]
+        [InlineData("expectations:\n  then: A = 1\n", "2행", "목록(- 로 시작하는 줄들)을 적을 자리에 하위 항목(키: 값)이 있다.")]
+        [InlineData("expectations:\n  - then:\n      A.REQ:\n", "3행", "'A.REQ'에 값이 없다. 'A.REQ = 값'처럼 적는다.")]
+        [InlineData("expectations:\n  - then:\n      A.REQ: [1, 2]\n", "3행", "'A.REQ'에 값이 목록으로 적혀 있다.")]
+        [InlineData("expectations:\n  - then:\n      A.REQ: 1; B.REQ = 2\n", "3행", "'A.REQ'의 값에 ;나 줄바꿈이 있다.")]
+        [InlineData("expectations:\n  - expect: A = 1\n", "2행", "모르는 키 'expect'")]
+        public void Wrong_shapes_come_with_an_example_and_the_keys(string yaml, string where, string what)
+        {
+            var message = Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml")).Message;
+            Assert.Contains(where, message);
+            Assert.Contains(what, message);
+            Assert.Contains("기대는 이렇게 적는다: expectations: [{ device: 장치, when: 블록.항목 = 1, then: 블록.항목 = 0, within: 3s }].", message);
+            Assert.Contains("기대 name, device, when, then, within, never, match, count / client 단계 device, write, wait, match, within, delay.", message);
+        }
+
+        /// <summary>오류에 붙이는 예는 그대로 읽혀야 한다.</summary>
+        [Fact]
+        public void The_example_shown_with_errors_is_a_valid_file()
+        {
+            var example = System.Text.RegularExpressions.Regex.Match(ExpectationFile.Shape, @"expectations: \[\{.*?\}\]").Value;
+            var spec = Assert.Single(ExpectationFile.Parse(example).Expectations);
+            Assert.Equal(("장치", "블록.항목 = 1", "블록.항목 = 0", TimeSpan.FromSeconds(3)), (spec.Device, spec.When, spec.Then, spec.WithinValue));
+        }
+
+        /// <summary>나눠 적은 조건은 글 하나가 아니라 이름을 바꿔 쓰지 못한다. 바꿀 이름이 거기 있으면 조용히 넘어가지 않고 알린다.</summary>
+        [Fact]
+        public void Renaming_refuses_a_file_whose_split_condition_uses_the_name()
+        {
+            const string yaml = "expectations:\n  - then: { OLD.REQ: 1 }\n";
+            TagRename rename = (tag, item) => (tag == "OLD" ? "NEW" : tag, item);
+            var changes = new List<NameChange>();
+            Assert.Contains("직접 고친다", Assert.Throws<InvalidDataException>(() => ExpectationText.Rewrite(yaml, "e.yaml", _ => true, rename, changes)).Message);
+            Assert.Empty(changes);
+            var other = yaml.Replace("OLD", "KEEP");
+            Assert.Equal(other, ExpectationText.Rewrite(other, "e.yaml", _ => true, rename, changes));
+        }
+
+        /// <summary>
+        /// then이 when보다 먼저 참이었던 기대는 장치가 답하지 않아도 통과한다(8K 모델이 틀린 신호를 봐서 그랬다). 통과는 그대로 두고 결과 줄에 알린다.
+        /// strict면 실패다(키트의 자동 검사).
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_pass_whose_then_was_already_true_says_so_and_strict_fails_it(bool strict)
+        {
+            await using var host = await StartSampleAsync();
+            var file = ExpectationFile.Parse(
+                "timeout: 20s\n" +
+                "client:\n  - write: LOT_START_REQ.QTY = 7\n    delay: 1s\n  - write: LOT_START_REQ.LOT_ID = L1; LOT_START_REQ.REQ = 1\n" +
+                "expectations:\n" +
+                "  - name: 상관없는 신호\n    when: LOT_START_REQ.QTY = 7\n    then: LOT_START_REPLY.REPLY = 0\n" +
+                "  - name: 진짜 응답\n    when: LOT_START_REQ.REQ = 1\n    then: LOT_START_REPLY.REPLY = 1\n");
+            using var runner = new ExpectationRunner(file, host) { Strict = strict };
+            var report = await runner.RunAsync(null, CancellationToken.None);
+            var idle = report.Results.Single(r => r.Name == "상관없는 신호");
+            Assert.Equal(!strict, idle.Passed);
+            Assert.StartsWith("then이 when보다 먼저 참이었다", strict ? Assert.Single(idle.Failures) : idle.Note);
+            Assert.Contains(" — then이 when보다 먼저 참이었다", idle.Summary);
+            Assert.All(report.Results.Where(r => r != idle), r => Assert.True(r.Passed && r.Note is null, r.Summary));
+        }
+
         [Theory]
         [InlineData("expectations: []\n", "기대가 하나도 없다")]
         [InlineData("expectations:\n  - when: A = 1\n", "1번째 기대: then")]
