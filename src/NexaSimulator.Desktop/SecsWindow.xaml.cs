@@ -134,14 +134,6 @@ namespace NexaSimulator.Desktop
             SaveViewerLayout();
         }
 
-        private void OnWindowKeyDown(object sender, KeyEventArgs e)
-        {
-            // Ctrl+S: SMD 저장. 시뮬레이터 탭에서만.
-            if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control || !ReferenceEquals(Tabs.SelectedItem, SimulatorTab)) return;
-            e.Handled = true;
-            CommitFocusedEdit();
-            SaveSmd(_smdPath);
-        }
 
         /// <summary>이름·Stream처럼 칸을 떠날 때 적용하는 값을 지금 적용한다(단축키는 칸을 떠나지 않는다).</summary>
         private void CommitFocusedEdit()

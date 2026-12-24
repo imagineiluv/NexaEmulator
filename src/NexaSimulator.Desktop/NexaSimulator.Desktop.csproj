@@ -77,6 +77,9 @@
     <Compile Include="SecsWindow.Session.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="SecsWindow.Shortcuts.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="SecsWindow.Smd.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>

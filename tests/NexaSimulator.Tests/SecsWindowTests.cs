@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using NexaGEM.Abstractions;
 using NexaGEM.Abstractions.Exceptions;
 using NexaOps.Common;
@@ -969,6 +970,186 @@ namespace NexaSimulator.Tests
                 window.Close();
             }
         });
+
+        [Fact]
+        public void Several_messages_are_copied_and_deleted_at_once() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.True(window.OpenSmd(SampleSmd()));
+                var grid = Grid(window, "MessageGrid");
+                var all = window.Smd.Messages.Count;
+                var picked = window.Smd.Messages.Take(3).ToArray();
+                void Pick()
+                {
+                    grid.SelectedItems.Clear();
+                    foreach (var message in picked) grid.SelectedItems.Add(message);
+                }
+
+                // 묻는 말에 개수와 이름이 있다. 아니오면 그대로다.
+                Pick();
+                string? asked = null;
+                window.AskOverride = text =>
+                {
+                    asked = text;
+                    return MessageBoxResult.No;
+                };
+                Press(window, "DeleteMessageButton");
+                Assert.Equal(all, window.Smd.Messages.Count);
+                Assert.Contains("메시지 3개 삭제?", asked);
+                Assert.Contains(picked[0].Name, asked);
+
+                // 복사하면 고른 것만큼 는다.
+                Press(window, "CopyMessageButton");
+                Assert.Equal(all + 3, window.Smd.Messages.Count);
+                Assert.Contains("메시지 3개 복사됨", ((TextBlock)window.FindName("StatusText")).Text);
+
+                // Delete 키: 한 번만 묻고 고른 셋을 지운 뒤 아래 줄을 고른다.
+                Pick();
+                var asks = 0;
+                window.AskOverride = _ =>
+                {
+                    asks++;
+                    return MessageBoxResult.Yes;
+                };
+                Assert.True(window.HandleKey(Key.Delete, ModifierKeys.None, grid));
+                Assert.Equal(1, asks);
+                Assert.Equal(all, window.Smd.Messages.Count);
+                Assert.All(picked, message => Assert.DoesNotContain(message, window.Smd.Messages));
+                Assert.Contains("메시지 3개 삭제됨", ((TextBlock)window.FindName("StatusText")).Text);
+                Assert.NotNull(grid.SelectedItem);
+
+                // 하나만 고르면 그 이름으로 묻는다.
+                var one = (SmdMessage)grid.SelectedItem;
+                window.AskOverride = text =>
+                {
+                    asked = text;
+                    return MessageBoxResult.Yes;
+                };
+                Assert.True(window.HandleKey(Key.Delete, ModifierKeys.None, grid));
+                Assert.Equal("'" + one.Name + "'(" + one.SxFy + ") 삭제?", asked);
+                Assert.Equal(all - 1, window.Smd.Messages.Count);
+
+                // 글 칸에서 누른 Delete는 건드리지 않는다(글자를 지우는 키다).
+                Assert.False(window.HandleKey(Key.Delete, ModifierKeys.None, Box(window, "NameBox")));
+                Assert.Equal(all - 1, window.Smd.Messages.Count);
+            }
+            finally
+            {
+                window.AskOverride = _ => MessageBoxResult.No;
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public void Keys_change_body_items() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.True(window.OpenSmd(SampleSmd()));
+                var items = Grid(window, "ItemGrid");
+                var start = window.Smd.Messages.First(m => m.Name == "S2F41_Start");
+                Grid(window, "MessageGrid").SelectedItem = start;
+                var before = start.Body!.ToItem();
+                var count = start.Body.Children.Count;
+
+                // 첫 항목을 복제하고(Ctrl+D), 위로 올리고(Alt+↑), 지운다(Delete). 본문은 처음과 같다.
+                items.SelectedIndex = 1;
+                Assert.True(window.HandleKey(Key.D, ModifierKeys.Control, items));
+                Assert.Equal(count + 1, start.Body.Children.Count);
+                Assert.True(window.HandleKey(Key.Up, ModifierKeys.Alt, items));
+                Assert.True(window.HandleKey(Key.Delete, ModifierKeys.None, items));
+                Assert.Equal(before, start.Body.ToItem());
+
+                // Insert는 고른 항목 아래에 넣는다.
+                items.SelectedIndex = 1;
+                Assert.True(window.HandleKey(Key.Insert, ModifierKeys.None, items));
+                Assert.Equal(count + 1, start.Body.Children.Count);
+
+                // 항목 표 밖에서는 이 키들을 건드리지 않는다.
+                Assert.False(window.HandleKey(Key.Insert, ModifierKeys.None, Box(window, "NameBox")));
+                Assert.False(window.HandleKey(Key.Up, ModifierKeys.Alt, Grid(window, "MessageGrid")));
+                Assert.Equal(count + 1, start.Body.Children.Count);
+
+                // 로그 뷰어 탭에서는 보내기 키가 듣지 않는다.
+                ((TabControl)window.FindName("Tabs")).SelectedItem = window.FindName("ViewerTab");
+                Assert.False(window.HandleKey(Key.F5, ModifierKeys.None, null));
+                Assert.True(window.HandleKey(Key.F, ModifierKeys.Control, null));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
+        public async Task Keys_send_the_picked_message_and_resend_a_row()
+        {
+            var port = FreePort();
+            SecsWindow window = null!;
+            _wpf.Run(() =>
+            {
+                window = Open();
+                Assert.True(window.OpenSmd(SampleSmd()));
+                Box(window, "PortBox").Text = port.ToString();
+                Box(window, "DeviceIdBox").Text = "3";
+                Box(window, "T3Box").Text = "3";
+                Grid(window, "MessageGrid").SelectedItem = window.Smd.Messages.First(m => m.Name == "S6F11_LotStarted");
+
+                // 연결 전에는 보내지 않고 까닭을 상태 줄에 보인다.
+                Assert.True(window.HandleKey(Key.F5, ModifierKeys.None, null));
+                Assert.Equal(((TextBlock)window.FindName("SendHintText")).Text, ((TextBlock)window.FindName("StatusText")).Text);
+                Assert.Equal(0, window.LiveCount);
+
+                // 글 보기 안의 Ctrl+Enter는 창이 가로채지 않는다(글을 본문에 적용하는 키다).
+                Assert.False(window.HandleKey(Key.Enter, ModifierKeys.Control, Box(window, "BodyTextBox")));
+                Assert.True(window.StartSession());
+            });
+
+            var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 3, T5 = 1 })
+            {
+                ReplyPicker = request => Task.FromResult(request.Stream == 6 ? request.CreateReply(Item.B(0)) : null),
+            };
+            try
+            {
+                var up = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                host.StateChanged += (connected, _) =>
+                {
+                    if (connected) up.TrySetResult(true);
+                };
+                host.Start();
+                await Within(up.Task);
+                await TestSupport.EventuallyAsync(() => On(() => window.IsConnected), "창이 연결되지 않았다");
+
+                // F5, Ctrl+Enter, 목록의 Enter가 모두 고른 메시지를 보낸다.
+                _wpf.Run(() => Assert.True(window.HandleKey(Key.F5, ModifierKeys.None, null)));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 2, "F5로 보낸 메시지와 답이 보이지 않는다");
+                _wpf.Run(() => Assert.True(window.HandleKey(Key.Enter, ModifierKeys.Control, Box(window, "NameBox"))));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 4, "Ctrl+Enter로 보낸 메시지와 답이 보이지 않는다");
+                _wpf.Run(() => Assert.True(window.HandleKey(Key.Enter, ModifierKeys.None, Grid(window, "MessageGrid"))));
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 6, "Enter로 보낸 메시지와 답이 보이지 않는다");
+
+                // Ctrl+R은 주고받은 메시지에서 고른 줄을 다시 보낸다.
+                _wpf.Run(() =>
+                {
+                    var live = Grid(window, "LiveGrid");
+                    live.SelectedItem = live.Items.Cast<SecsLogRow>().First(row => row.Name == "S6F11_LotStarted");
+                    Assert.True(window.HandleKey(Key.R, ModifierKeys.Control, null));
+                });
+                await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 8, "Ctrl+R로 다시 보낸 메시지와 답이 보이지 않는다");
+            }
+            finally
+            {
+                await Within(host.DisposeAsync().AsTask());
+                _wpf.Run(() =>
+                {
+                    window.StopSession();
+                    window.Close();
+                });
+            }
+        }
 
         private SecsWindow Open(LayoutStore? layout = null)
         {
