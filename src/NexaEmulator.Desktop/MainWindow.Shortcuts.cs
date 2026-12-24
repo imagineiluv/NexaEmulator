@@ -10,6 +10,7 @@ using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaOps.Common;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {
@@ -29,6 +30,9 @@ namespace NexaEmulator.Desktop
             var click = new RoutedEventArgs();
             switch (EmulatorShortcuts.Of(key, modifiers, Tabs.SelectedIndex, _editing != null, FocusOf(focus)))
             {
+                case EmulatorCommand.Help:
+                    ShowHelp();
+                    return true;
                 case EmulatorCommand.OpenSettings:
                     OnOpenSettings(this, click);
                     return true;
@@ -71,6 +75,32 @@ namespace NexaEmulator.Desktop
                     return false;
             }
         }
+
+        private HelpWindow? _help;
+
+        private void OnHelp(object sender, RoutedEventArgs e) => ShowHelp();
+
+        /// <summary>도움말을 연다. 이미 떠 있으면 앞으로 가져온다. 지금 탭에 맞는 주제를 보인다.</summary>
+        public HelpWindow ShowHelp()
+        {
+            if (_help is null)
+            {
+                _help = new HelpWindow(EmulatorProduct.Name, HelpText.Load(typeof(MainWindow).Assembly)) { Owner = this };
+                _help.Closed += (s, e) => _help = null;
+                _help.Show();
+            }
+
+            _help.ShowTopic(HelpTopicOfTab());
+            _help.Activate();
+            return _help;
+        }
+
+        private string HelpTopicOfTab() => Tabs.SelectedIndex switch
+        {
+            TagTab => "값 보고 바꾸기",
+            CommTab => "통신 살펴보기",
+            _ => _host is null || _editing is null ? "처음 쓰기" : "워크플로우 만들기",
+        };
 
         private KeyFocus FocusOf(DependencyObject? focus)
         {

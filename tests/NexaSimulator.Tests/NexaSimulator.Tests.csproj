@@ -70,6 +70,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.4.5" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="HelpTests.cs" />
     <Compile Include="ProgramTests.cs" />
     <Compile Include="SecsLinkTests.cs" />
     <Compile Include="SecsLogTests.cs" />

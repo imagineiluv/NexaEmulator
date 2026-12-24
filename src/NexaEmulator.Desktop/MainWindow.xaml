@@ -411,6 +411,8 @@
                            ToolTip="어두운 화면" Checked="OnThemeChecked" />
             </StackPanel>
           </Border>
+          <Button x:Name="HelpButton" Style="{StaticResource Nx.IconButton}" Margin="8,0,0,0" Content="&#xE897;" Click="OnHelp" AutomationProperties.Name="도움말"
+                  ToolTip="도움말 (F1)" />
         </StackPanel>
         <Grid />
       </DockPanel>

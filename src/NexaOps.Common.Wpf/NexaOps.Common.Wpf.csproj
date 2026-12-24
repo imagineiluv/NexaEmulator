@@ -43,6 +43,10 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <Page Include="HelpWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="NoticeBar.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -62,6 +66,10 @@
     <Compile Include="AccessibleName.cs" />
     <Compile Include="FieldError.cs" />
     <Compile Include="GridLayout.cs" />
+    <Compile Include="HelpText.cs" />
+    <Compile Include="HelpWindow.xaml.cs">
+      <DependentUpon>HelpWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="LayoutStore.cs" />
     <Compile Include="NoticeBar.xaml.cs">
       <DependentUpon>NoticeBar.xaml</DependentUpon>

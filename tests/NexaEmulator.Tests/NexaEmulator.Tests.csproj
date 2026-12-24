@@ -85,6 +85,7 @@
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
     <Compile Include="EmulatorShortcutTests.cs" />
+    <Compile Include="HelpTests.cs" />
     <Compile Include="ExpectationTests.cs" />
     <Compile Include="HeadlessTests.cs" />
     <Compile Include="InitValueTests.cs" />

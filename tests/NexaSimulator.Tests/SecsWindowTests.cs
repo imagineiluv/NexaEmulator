@@ -1085,6 +1085,33 @@ namespace NexaSimulator.Tests
             }
         });
 
+        /// <summary>F1과 물음표 단추가 도움말을 연다. 지금 탭에 맞는 주제를 보이고, 창은 하나만 띄운다.</summary>
+        [Fact]
+        public void F1_opens_one_help_window_on_the_topic_of_the_tab() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.True(window.HandleKey(Key.F1, ModifierKeys.None, Box(window, "PortBox")));
+                var help = Assert.Single(window.OwnedWindows.OfType<NexaOps.Common.Wpf.HelpWindow>());
+                Assert.Equal("처음 쓰기", help.CurrentTopic);
+
+                ((TabControl)window.FindName("Tabs")).SelectedItem = window.FindName("ViewerTab");
+                Press(window, "HelpButton");
+                Assert.Same(help, Assert.Single(window.OwnedWindows.OfType<NexaOps.Common.Wpf.HelpWindow>()));
+                Assert.Equal("로그로 SMD 만들기", help.CurrentTopic);
+
+                // 닫았다가 다시 열 수 있다.
+                help.Close();
+                Assert.Empty(window.OwnedWindows);
+                Assert.NotSame(help, window.ShowHelp());
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
         [Fact]
         public void Keys_change_body_items() => _wpf.Run(() =>
         {

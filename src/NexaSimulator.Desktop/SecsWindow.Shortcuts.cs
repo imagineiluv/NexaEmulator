@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using NexaOps.Common.Wpf;
 
 namespace NexaSimulator.Desktop
 {
@@ -19,6 +20,12 @@ namespace NexaSimulator.Desktop
         /// <summary>단축키 하나를 처리한다. 처리했으면 참. focus는 키를 받은 칸이다(없으면 null).</summary>
         public bool HandleKey(Key key, ModifierKeys modifiers, DependencyObject? focus)
         {
+            if (key == Key.F1 && modifiers == ModifierKeys.None)
+            {
+                ShowHelp();
+                return true;
+            }
+
             if (ReferenceEquals(Tabs.SelectedItem, ViewerTab))
             {
                 if (key != Key.F || modifiers != ModifierKeys.Control) return false;
@@ -106,6 +113,27 @@ namespace NexaSimulator.Desktop
 
             return false;
         }
+
+        private HelpWindow? _help;
+
+        private void OnHelp(object sender, RoutedEventArgs e) => ShowHelp();
+
+        /// <summary>도움말을 연다. 이미 떠 있으면 앞으로 가져온다. 지금 탭에 맞는 주제를 보인다.</summary>
+        public HelpWindow ShowHelp()
+        {
+            if (_help is null)
+            {
+                _help = new HelpWindow(SimulatorProduct.Name, HelpText.Load(typeof(SecsWindow).Assembly)) { Owner = this };
+                _help.Closed += (s, e) => _help = null;
+                _help.Show();
+            }
+
+            _help.ShowTopic(HelpTopicOfTab());
+            _help.Activate();
+            return _help;
+        }
+
+        private string HelpTopicOfTab() => ReferenceEquals(Tabs.SelectedItem, ViewerTab) ? "로그로 SMD 만들기" : "처음 쓰기";
 
         /// <summary>단축키로 보낸다. 보낼 수 없으면 까닭을 상태 줄에 보인다(단추 옆 글과 같은 말).</summary>
         private void SendByKey()
