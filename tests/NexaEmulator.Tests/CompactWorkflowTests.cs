@@ -229,6 +229,50 @@ namespace NexaEmulator.Tests
             Assert.Contains("연결에 적은 condition: 연결의 키가 아니다.", edge);
         }
 
+        /// <summary>
+        /// 8K 모델이 쓴 모양: 두 갈래가 "clear"에서 다시 만나는데 joinPolicy를 적지 않았다. all로 채우면 clear는 영영 돌지 않고,
+        /// 실행은 성공으로 끝나고, 검사는 "문제 없음"이었다.
+        /// </summary>
+        [Theory]
+        [InlineData("[ \"check.true -> set -> clear\", \"check.false -> clear\" ]", "", "Any", null)]
+        [InlineData("[ \"check.true -> set -> clear\", \"check.false -> clear\" ]", ", \"joinPolicy\": \"any\"", "Any", null)]
+        // 적어 둔 all은 바꾸지 않고 검사가 알린다(보통 모양으로 저장한 파일도 이렇다).
+        [InlineData("[ \"check.true -> set -> clear\", \"check.false -> clear\" ]", ", \"joinPolicy\": \"all\"", "All",
+            "노드 'clear'는 돌지 않는다: 들어오는 연결을 모두 기다리는데(joinPolicy all), 'check'는 true와 false 가운데 하나로만 나간다. 그 노드에 \"joinPolicy\": \"any\"를 적는다.")]
+        // 같은 포트에서 나뉜 길은 함께 온다: 둘 다 기다린다.
+        [InlineData("[ \"check.true -> set -> clear\", \"check.true -> clear\" ]", "", "All", null)]
+        // 갈라지지 않았다.
+        [InlineData("[ \"check.true -> set -> clear\" ]", "", "All", null)]
+        public void Branches_that_meet_again_do_not_wait_for_each_other(string edges, string policy, string expected, string? warning)
+        {
+            var model = Parse("{ \"trigger\": { \"on\": \"startup\" }, \"nodes\": [ { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"A\", \"value\": \"3\" } }, " +
+                              "{ \"id\": \"set\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"A.B = 1\" } }, " +
+                              "{ \"id\": \"clear\", \"type\": \"plc.write\"" + policy + ", \"properties\": { \"writes\": \"A.C = 0\" } } ], \"edges\": " + edges + " }");
+
+            Assert.Equal(expected, model.Nodes.Single(n => n.Id == "clear").JoinPolicy.ToString());
+            Assert.Equal("All", model.Nodes.Single(n => n.Id == "set").JoinPolicy.ToString());
+            Assert.Equal(warning is null ? new string[0] : new[] { warning }, WorkflowChecker.ShapeWarnings(model, new HashSet<string>()));
+        }
+
+        /// <summary>갈래 안의 갈래, 셋이 만나는 곳, 갈래가 섞인 곳, 되돌아가는 연결.</summary>
+        [Fact]
+        public void Branch_joins_are_found_where_the_ways_part_and_reported_once()
+        {
+            static string Joins(string branches, string any, params string[] edges) => string.Join("; ", BranchJoins.Find(
+                edges.SelectMany(e => new[] { e.Split('>')[0].Split('.')[0], e.Split('>')[1] }).Distinct()
+                    .Select(n => new BranchJoins.Node(n, branches.Contains(n), any.Contains(n))).ToList(),
+                edges.Select(e => (e.Split('>')[0].Split('.')[0], e.Split('>')[0].Split('.')[1], e.Split('>')[1])).ToList())
+                .Select(j => j.Node + ":" + j.Branch + "." + j.Port + "/" + j.OtherPort + (j.OneAtATime ? "" : " mixed")));
+
+            Assert.Equal("e:b.t/f", Joins("ab", "", "a.t>b", "b.t>e", "b.f>e", "a.f>e"));
+            // e 뒤의 g까지 되풀이하지 않는다.
+            Assert.Equal("e:a.t/f", Joins("a", "", "a.t>b", "a.f>c", "b.o>e", "c.o>e", "e.o>g"));
+            // e는 어느 갈래로든 돌므로, 그 뒤에서 a의 한 갈래와 만나도 함께 올 수 있다.
+            Assert.Equal("", Joins("a", "e", "a.t>e", "a.f>e", "e.o>g", "a.t>g"));
+            Assert.Equal("g:a.t/f mixed", Joins("a", "", "s.o>a", "s.o>p", "a.t>g", "a.f>g", "p.o>g"));
+            Assert.Equal("", Joins("a", "", "a.t>b", "b.o>a", "a.f>b"));
+        }
+
         /// <summary>오류에 붙이는 예는 그대로 읽히고 검사에도 걸리지 않는 모양이어야 한다.</summary>
         [Fact]
         public void The_example_shown_with_errors_is_a_valid_workflow()

@@ -4,13 +4,14 @@ using System.IO;
 using System.Linq;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
+using NexaFramework.Workflow.Definitions;
 
 namespace NexaEmulator.Workflows
 {
     /// <summary>
     /// 띄우지 않고 장치의 워크플로우 파일을 모두 읽어 본다(<c>--check</c>). 읽거나 컴파일하지 못하면 오류,
-    /// 장치에 없는 태그·항목처럼 실행은 되지만 이상한 것은 경고다. 트리거를 적지 않은 파일(손으로만 돈다)과 다른 노드와 이어지지 않은 노드도
-    /// 경고한다(<see cref="ShapeWarnings"/>). 밖에서 고친 파일을 다른 PC에 올리기 전에 쓴다.
+    /// 장치에 없는 태그·항목처럼 실행은 되지만 이상한 것은 경고다. 트리거를 적지 않은 파일(손으로만 돈다), 다른 노드와 이어지지 않은 노드,
+    /// 갈라진 길을 모두 기다려 돌지 않는 노드도 경고한다(<see cref="ShapeWarnings"/>). 밖에서 고친 파일을 다른 PC에 올리기 전에 쓴다.
     /// 설정 편집 화면의 검사(<see cref="SettingsChecker"/>)에는 넣지 않는다. 워크플로우가 틀려도 설정은 저장할 수 있어야 한다.
     /// </summary>
     public static class WorkflowChecker
@@ -55,8 +56,8 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>
-        /// 읽고 컴파일은 되지만 뜻대로 돌지 않을 모양: 트리거를 적지 않았다(다른 워크플로우가 부르는 것은 빼고), 노드가 둘 이상인데 이어지지 않은 노드가 있다.
-        /// 8K 모델이 쓴 파일이 둘 다 그랬는데 검사는 "문제 없음"이었다.
+        /// 읽고 컴파일은 되지만 뜻대로 돌지 않을 모양: 트리거를 적지 않았다(다른 워크플로우가 부르는 것은 빼고), 노드가 둘 이상인데 이어지지 않은 노드가 있다,
+        /// 갈라진 길이 다시 만나는 노드가 둘 다 기다린다(<see cref="BranchJoins"/>). 8K 모델이 쓴 파일이 셋 다 그랬는데 검사는 "문제 없음"이었다.
         /// </summary>
         /// <param name="called">같은 폴더의 flow.call·flow.repeat이 부르는 워크플로우 id·이름.</param>
         public static IReadOnlyList<string> ShapeWarnings(WorkflowModel model, ICollection<string> called)
@@ -76,6 +77,11 @@ namespace NexaEmulator.Workflows
                     warnings.Add("노드 " + string.Join(", ", alone) + (alone.Count == model.Nodes.Count ? "가 하나도 이어지지 않았다" : "가 다른 노드와 이어지지 않았다") +
                                  "(차례 없이 따로 돈다). 차례는 edges에 [\"a -> b -> c\"]처럼 적는다(포트를 고르면 \"wait.timeout -> alarm\").");
             }
+
+            var joins = BranchJoins.Find(model.Nodes.Select(n => new BranchJoins.Node(n.Id, n.OutputPorts.Count > 1, n.JoinPolicy == WorkflowJoinPolicy.Any)).ToList(),
+                model.Edges.Select(e => (e.FromNode, e.FromPort, e.ToNode)).ToList());
+            warnings.AddRange(joins.Select(j => "노드 '" + j.Node + "'는 돌지 않는다: 들어오는 연결을 모두 기다리는데(joinPolicy all), '" + j.Branch + "'는 " + j.Port + "와 " + j.OtherPort +
+                                                " 가운데 하나로만 나간다. 그 노드에 \"joinPolicy\": \"any\"를 적는다."));
 
             return warnings;
         }

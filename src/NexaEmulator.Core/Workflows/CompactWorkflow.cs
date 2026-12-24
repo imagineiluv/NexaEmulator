@@ -11,7 +11,7 @@ namespace NexaEmulator.Workflows
     /// 손으로(또는 에이전트가) 적은 축약형 워크플로우를 NexaFramework.Workflow가 읽는 모양으로 채운다.
     /// <list type="bullet">
     /// <item>보통 모양에서 빼도 되는 것: <c>version</c>(2.0), <c>metadata</c>·<c>metadata.id</c>(파일 이름), <c>graph.edges</c>(없음),
-    /// 노드의 <c>joinPolicy</c>(all)·<c>properties</c>(빈 것)·<c>ports</c>(노드 형식의 포트), 연결의 <c>id</c>(e1, e2, …),
+    /// 노드의 <c>joinPolicy</c>(all, 갈라진 길이 다시 만나는 노드는 any: <see cref="BranchJoins"/>)·<c>properties</c>(빈 것)·<c>ports</c>(노드 형식의 포트), 연결의 <c>id</c>(e1, e2, …),
     /// <c>from.portId</c>(나가는 포트가 하나뿐인 노드면 그것), <c>to.portId</c>(in), 기본값이 있는 속성(비교 eq, 제한 시간 5000).</item>
     /// <item>정수 속성은 "3000"처럼 글로, 비교는 "&gt;="처럼 적어도 된다.</item>
     /// <item>노드에 <c>label</c>을 적으면 화면에 보일 이름(editor)으로 옮긴다. <c>typeId</c> 대신 <c>type</c>도 받는다.
@@ -214,17 +214,20 @@ namespace NexaEmulator.Workflows
             // 노드 id → 나가는 포트(형식을 모르고 포트도 안 적었으면 null).
             var outputs = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
             var labels = new List<KeyValuePair<string, JsonNode?>>();
+            var policies = new List<JsonObject>();
             if (graph["nodes"] is JsonArray nodes)
             {
                 var number = 0;
                 foreach (var node in nodes.OfType<JsonObject>())
                 {
                     number++;
+                    if (!node.ContainsKey("joinPolicy")) policies.Add(node);
                     changed |= FillNode(node, number, outputs, labels, errors);
                 }
             }
 
             if (graph["edges"] is JsonArray edges) changed |= FillEdges(graph, edges, outputs, errors);
+            if (policies.Count > 0 && errors.Count == 0) JoinBranches(graph, policies, outputs);
 
             if (labels.Count > 0)
             {
@@ -255,6 +258,23 @@ namespace NexaEmulator.Workflows
             }
 
             return changed;
+        }
+
+        /// <summary>
+        /// joinPolicy를 적지 않은 노드에서 갈라진 길이 다시 만나면 any로 채운다. all이면 그 노드는 영영 돌지 않는데 실행은 성공으로 끝난다.
+        /// 적어 둔 all은 그대로 두고 검사(<see cref="WorkflowChecker"/>)가 알린다.
+        /// </summary>
+        private static void JoinBranches(JsonObject graph, List<JsonObject> policies, Dictionary<string, IReadOnlyList<string>?> outputs)
+        {
+            var nodes = ((JsonArray)graph["nodes"]!).OfType<JsonObject>().Select(n => (Id: Text(n["id"]) ?? string.Empty, Any: Text(n["joinPolicy"]) == "any"))
+                .Select(n => new BranchJoins.Node(n.Id, outputs.TryGetValue(n.Id, out var ports) && ports?.Count > 1, n.Any)).ToList();
+            var edges = (graph["edges"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+                .Select(e => (Text((e["from"] as JsonObject)?["nodeId"]) ?? string.Empty, Text((e["from"] as JsonObject)?["portId"]) ?? string.Empty,
+                    Text((e["to"] as JsonObject)?["nodeId"]) ?? string.Empty)).ToList();
+            foreach (var join in BranchJoins.Find(nodes, edges).Where(j => j.OneAtATime))
+            {
+                if (policies.FirstOrDefault(n => Text(n["id"]) == join.Node) is { } node) node["joinPolicy"] = "any";
+            }
         }
 
         private static bool FillNode(JsonObject node, int number, Dictionary<string, IReadOnlyList<string>?> outputs, List<KeyValuePair<string, JsonNode?>> labels, List<string> errors)
