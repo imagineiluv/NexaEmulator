@@ -46,6 +46,10 @@ namespace NexaEmulator.Testing
         private DateTimeOffset? _secsEndedAt;
         private DateTimeOffset _startedAt;
         private bool _started;
+        private readonly List<(string Device, string Text)> _notes = new List<(string, string)>();
+
+        /// <summary><see cref="Check"/>가 항목 이름만 적은 것을 블록.항목으로 읽었을 때 남긴 말(장치 이름과 함께). 콘솔이 보인다.</summary>
+        public IReadOnlyList<(string Device, string Text)> Notes => _notes;
 
         public ExpectationRunner(ExpectationFile file, EmulatorHost host)
         {
@@ -67,6 +71,9 @@ namespace NexaEmulator.Testing
                 var where = number + "번째 기대(" + spec.DisplayName + ")";
                 var device = FindDevice(spec.Device, where, problems);
                 if (device is null) continue;
+                spec.When = WithBlocks(spec.When, device, false);
+                spec.Then = WithBlocks(spec.Then, device, false);
+                spec.Never = WithBlocks(spec.Never, device, false);
                 problems.AddRange(ConditionList.Check(where + " when", spec.When, spec.Match, device.Catalog));
                 problems.AddRange(ConditionList.Check(where + " then", spec.Then, spec.Match, device.Catalog));
                 problems.AddRange(ConditionList.Check(where + " never", spec.Never, spec.Match, device.Catalog));
@@ -88,6 +95,8 @@ namespace NexaEmulator.Testing
                 var where = number + "번째 client 단계(" + step.DisplayName + ")";
                 var device = FindDevice(step.Device, where, problems);
                 if (device is null) continue;
+                step.Write = WithBlocks(step.Write, device, true);
+                step.Wait = WithBlocks(step.Wait, device, false);
                 if (!string.IsNullOrWhiteSpace(step.Write))
                     problems.AddRange(WriteList.Find(where + " write", null, null, null, step.Write, device.Catalog).Select(p => p.ToString()));
                 problems.AddRange(ConditionList.Check(where + " wait", step.Wait, step.Match, device.Catalog));
@@ -637,6 +646,27 @@ namespace NexaEmulator.Testing
                     tracker.Evaluate(now);
                 }
             }
+        }
+
+        /// <summary>
+        /// 블록이 아닌 이름 하나(점 없이)가 MAP의 항목 하나와 같으면 그 블록.항목으로 읽는다(OPERATOR_CALL_EVENT → OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT).
+        /// 작은 모델은 기대 파일에 항목 이름만 적는다(8K 모델이 실제로 그랬다). 그 이름의 항목이 둘 이상이면 그대로 둔다: 검사가 없는 태그로 알린다.
+        /// 값의 {이름} 자리표시도 같이 읽는다. 읽지 못하는 글은 그대로 둔다(검사가 알린다).
+        /// </summary>
+        private string? WithBlocks(string? text, PlcDevice device, bool writes)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return text;
+            TagRename rename = (tag, item) =>
+            {
+                if (item != null || ValueTemplate.IsVariable(tag) || NameTemplate.HasVariables(tag) || device.Catalog.FindBlock(tag) != null) return (tag, item);
+                var owners = device.Catalog.Blocks.Select(b => (Block: b, Item: b.FindItem(tag))).Where(p => p.Item != null).ToList();
+                if (owners.Count != 1) return (tag, item);
+                var (block, found) = (owners[0].Block, owners[0].Item!);
+                var note = "기대 파일의 " + tag + "는 " + block.Name + "." + found.Name + "로 읽었다(항목 이름만 적으면 그 항목이 있는 블록을 찾는다).";
+                if (!_notes.Contains((device.Name, note))) _notes.Add((device.Name, note));
+                return (block.Name, found.Name);
+            };
+            return writes ? WriteList.Rewrite(text!, null, rename) : ConditionList.Rewrite(text!, rename);
         }
 
         private PlcDevice? FindDevice(string? name, string where, List<string> problems)

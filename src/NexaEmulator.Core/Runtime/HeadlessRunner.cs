@@ -111,7 +111,8 @@ namespace NexaEmulator.Runtime
             "                없으면 연결·끊김, 끝난 실행(간격 트리거 제외), 실패·알림, 오류만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
             "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 조건(예: REQ 뒤 3초 안에 REPLY 1)을 본다. F에 * ?를 쓰면(예: \"*.expect.yaml\")\n" +
-            "                맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다). 지금 폴더에 없으면 설정 폴더에서 찾고, 없으면 경고 뒤 0.\n" +
+            "                맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다. \"**/*.expect.yaml\"은 하위 폴더 것도).\n" +
+            "                지금 폴더에 없으면 설정 폴더에서 찾고, 없으면 경고 뒤 0.\n" +
             "                모두 정해지면(또는 timeout에) 닫고, 실패한 기대가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
             "  --report F    기대 시험 결과 파일. 확장자 .trx면 TRX, 아니면 JUnit XML(기대 파일이 여럿이면 모두 한 파일에). 쓰지 못하면 종료 코드 9.\n" +
             "  --free-ports  기대 시험을 설정의 포트 대신 빈 포트에 따로 띄워 한다. 같은 설정이 화면·서비스에서 돌거나 포트를\n" +
@@ -789,14 +790,14 @@ namespace NexaEmulator.Runtime
         /// </summary>
         private static async Task<(int Code, bool Started)> RunExpectationSetAsync(IReadOnlyList<ExpectationFile> files, EmulatorSettings settings, HeadlessOptions options, EmulatorLogFiles? logFiles, Lines console, CancellationToken stop)
         {
-            console.Write(null, null, "기대 파일 " + files.Count + "개를 이름 순으로 하나씩 돌린다(파일마다 장치를 새로 띄운다): " + string.Join(", ", files.Select(FileName)));
+            console.Write(null, null, "기대 파일 " + files.Count + "개를 이름 순으로 하나씩 돌린다(파일마다 장치를 새로 띄운다): " + string.Join(", ", files.Select(f => FileName(f, settings))));
             var reports = new List<ExpectationReport>();
             var outcomes = new List<(string File, int Code, ExpectationReport? Report)>();
             var started = false;
             for (var i = 0; i < files.Count; i++)
             {
                 var file = files[i];
-                console.Write(null, null, "── 기대 파일 " + (i + 1) + "/" + files.Count + ": " + FileName(file));
+                console.Write(null, null, "── 기대 파일 " + (i + 1) + "/" + files.Count + ": " + FileName(file, settings));
                 ExpectationReport? report = null;
                 var (code, hostStarted) = await RunHostAsync(settings, options, logFiles, console, async (host, failed) =>
                 {
@@ -805,7 +806,7 @@ namespace NexaEmulator.Runtime
                     return report is null ? HeadlessExitCode.Settings : ExitCode(report, false, failed);
                 }).ConfigureAwait(false);
                 started |= hostStarted;
-                outcomes.Add((FileName(file), code, report));
+                outcomes.Add((FileName(file, settings), code, report));
 
                 // 돌리지 못한 파일도 결과 파일에 오류로 남긴다(보고 도구가 통과로 읽지 않게).
                 var now = DateTimeOffset.Now;
@@ -832,13 +833,22 @@ namespace NexaEmulator.Runtime
             return (codes.Any(c => c != HeadlessExitCode.Ok) ? codes.First(c => c != HeadlessExitCode.Ok) : HeadlessExitCode.Ok, started);
         }
 
-        private static string FileName(ExpectationFile file) => file.Path is null ? file.DisplayName : Path.GetFileName(file.Path);
+        /// <summary>결과에 적는 기대 파일 이름: 설정 파일 폴더 안이면 그 폴더 기준 경로(하위 폴더의 것도 어느 파일인지 보이게), 밖이면 파일 이름.</summary>
+        private static string FileName(ExpectationFile file, EmulatorSettings settings)
+        {
+            if (file.Path is null) return file.DisplayName;
+            var root = Path.GetFullPath(settings.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return file.Path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                ? file.Path.Substring(root.Length).Replace(Path.DirectorySeparatorChar, '/')
+                : Path.GetFileName(file.Path);
+        }
 
         /// <summary>기대 파일 하나를 띄운 장치에 돌리고 결과 줄을 적는다. 기대 파일이 장치·MAP과 맞지 않으면 null.</summary>
         private static async Task<ExpectationReport?> ExecuteExpectationsAsync(ExpectationFile file, HeadlessOptions options, EmulatorHost host, Lines console, CancellationToken stop)
         {
             using var runner = new ExpectationRunner(file, host);
             var problems = runner.Check();
+            foreach (var (device, note) in runner.Notes) console.Write(device, null, note);
             if (problems.Count > 0)
             {
                 foreach (var problem in problems) console.Write(null, "오류", "기대 파일: " + problem);
@@ -922,8 +932,8 @@ namespace NexaEmulator.Runtime
                 });
             }
             console.Write(null, null, "자동 검사가 볼 파일: " + string.Join(", ", AgentKit.CheckedFiles(settings, path)));
-            var expects = AgentKit.ExpectFiles(path);
-            console.Write(null, null, "기대 시험도 자동 검사로 돈다(폴더의 " + AgentKit.ExpectPattern + " 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): " +
+            var expects = AgentKit.CheckedExpectFiles(path);
+            console.Write(null, null, "기대 시험도 자동 검사로 돈다(이 폴더와 하위 폴더의 " + AgentKit.ExpectPattern + " 모두, 빈 포트에 따로 띄워서, 새로 만든 것도): " +
                 (expects.Count > 0 ? "지금 " + expects.Count + "개(" + string.Join(", ", expects) + ")" : "지금은 없다(만들면 들어간다)"));
             foreach (var outside in AgentKit.OutsideFiles(settings, path))
                 console.Write(null, "참고", "설정 파일 폴더 밖이라 자동 검사가 보지 않는다: " + outside);
