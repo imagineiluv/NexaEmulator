@@ -1,6 +1,118 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/hero-dark.svg">
+  <img src="docs/images/readme/hero-light.svg" alt="NexaOps.Simulator. 설비가 없을 때 PLC와 SECS 장비 자리에 대신 띄워 두고 프로그램을 시험하는 도구" width="100%">
+</picture>
+
 # NexaOps.Simulator
 
-제품 테스터 모음이다. 설비나 상위 시스템이 없어도, 그 자리에 이 프로그램을 대신 띄워 놓고 클라이언트를 시험한다. 이전 이름은 NexaEmulator다(그전에는 NexaLogic.Emulator).
+설비나 상위 시스템이 없을 때 그 자리에 대신 띄워 두고 통신 프로그램을 시험하는 Windows 도구입니다. 설비 제어나 보고 프로그램을 만드는 개발자가 자기 PC나 CI에서 쓸 수 있습니다. 서로 다른 두 프로그램이 들어 있습니다.
+
+- **NexaEmulator**는 설비 PLC를 대신합니다. MELSEC MC 3E, 4E로 붙은 프로그램에 PLC 메모리를 보여 주고, 워크플로우로 만든 설비 동작대로 답합니다.
+- **NexaSimulator**는 SECS 장비나 호스트를 대신합니다. HSMS로 메시지를 주고받고, 정의와 맞는지 비교합니다.
+
+> [!IMPORTANT]
+> 시험은 이 저장소의 예제와 시험용 클라이언트로 했습니다. 현장에서 쓰는 상위 프로그램 전체, 업체의 SECS 드라이버와 로그로는 아직 확인하지 않았습니다.
+
+[화면](#화면) · [시작하기](#시작하기) · [PLC 장치 하나 띄우기](#plc-장치-하나-띄우기) · [구조](#구조) · [지금 되는 것](#지금-되는-것) · [사용 설명서](#사용-설명서)
+
+## 화면
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/screen-secs-dark.png">
+  <img src="docs/images/readme/screen-secs-light.png" alt="NexaSimulator 화면. 왼쪽은 메시지 정의 목록, 가운데는 고른 S6F11의 본문, 아래는 주고받은 메시지와 정의 비교 결과" width="100%">
+</picture>
+
+**NexaSimulator**에서 메시지를 골라 보내고, 주고받은 메시지가 정의와 맞는지 봅니다.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/screen-log-dark.png">
+  <img src="docs/images/readme/screen-log-light.png" alt="로그 뷰어. SECS 로그를 메시지 단위로 나누어 방향, 정의와 다른 점, 응답 시간을 보여 준다" width="100%">
+</picture>
+
+**로그 뷰어**에서 SECS 로그를 메시지 단위로 읽고, 요청과 응답을 짝지어 걸린 시간을 봅니다.
+
+<sub>지어낸 예제로 같은 PC 안에서 찍은 화면입니다. 그 뒤로 창의 머리 줄과 연결 칸의 배치가 조금 달라졌습니다.</sub>
+
+## 시작하기
+
+Windows와 .NET Framework 4.8이 필요합니다. 빌드에는 Visual Studio 2019 16.8 이상의 `.NET 데스크톱 개발` 워크로드를 씁니다. 2022로도 빌드됩니다.
+
+```powershell
+git clone https://github.com/imagineiluv/NexaOps.Simulator.git
+cd NexaOps.Simulator
+.\build.ps1
+```
+
+빌드와 시험이 끝나면 `dist` 폴더에 실행 파일이 생깁니다.
+
+```powershell
+.\dist\NexaEmulator.exe samples\emulator.yaml    # PLC 에뮬레이터를 예제로 띄운다
+.\tools\Start-SecsPair.ps1                       # SECS 장비 창과 호스트 창을 띄워 서로 붙인다
+```
+
+빌드하지 않고 써 보려면 [릴리스](https://github.com/imagineiluv/NexaOps.Simulator/releases)의 ZIP을 받습니다. 0.4.1까지는 두 프로그램을 나누기 전이라 SECS 시뮬레이터를 `NexaEmulator.exe --secs`로 엽니다.
+
+폐쇄망 PC에서 빌드하는 방법과 NuGet 패키지 목록은 [빌드](#빌드visual-studio-2019-폐쇄망)에 있습니다.
+
+## PLC 장치 하나 띄우기
+
+어떤 PLC를 어느 포트에 띄울지 YAML 파일에 적습니다. 태그는 시험할 프로그램이 쓰는 MAP 파일에서 읽습니다.
+
+```yaml
+devices:
+  - name: EQ01_PLC
+    listenAddress: 127.0.0.1
+    port: 5000
+    mapFile: EQ01_PLC_MAP.xml
+    workflowFolder: workflows/EQ01_PLC
+```
+
+창 없이 띄우고, 정해 둔 순서대로 주고받는지 시험할 수도 있습니다. 통과하면 종료 코드가 0입니다.
+
+```powershell
+cd dist
+.\NexaEmulator.Console.exe samples\emulator.yaml --check
+.\NexaEmulator.Console.exe samples\emulator.yaml --expect samples\emulator.expect.yaml --report out\expect.xml
+```
+
+시험할 프로그램에서는 PLC 주소와 포트만 이 PC로 바꿉니다.
+
+## 구조
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/structure-dark.svg">
+  <img src="docs/images/readme/structure-light.svg" alt="구성도. 시험할 프로그램이 MC 3E, 4E로 NexaEmulator에, HSMS로 NexaSimulator에 붙는다. 제품마다 화면과 콘솔 실행 파일이 있고, 스크립트와 CI는 콘솔 실행 파일을 쓴다" width="100%">
+</picture>
+
+두 프로그램은 실행 파일, 설정 파일, 사용자 폴더가 따로이고 화면 부품과 결과 파일 코드만 같이 씁니다. 폴더마다 맡는 일은 [레포 구조](#레포-구조)에 있습니다.
+
+## 지금 되는 것
+
+| 기능 | 되는 것 | 아직 안 되는 것 |
+|---|---|---|
+| PLC 대신하기 | MC 3E, 4E의 바이너리와 ASCII, 여러 장치를 포트마다 띄우기 | MELSEC MC가 아닌 PLC 통신 |
+| 설비 동작 | 화면에서 워크플로우 그리기. 시작, 쓰기, 간격으로 실행하고 조건과 반복 쓰기 | 워크플로우에서 SECS 메시지 보내기 |
+| SECS 메시지 | 장비와 호스트, Active와 Passive, 메시지 정의 편집, 자동 응답 | GEM 상태 모델 같은 절차, SECS-I(RS-232), 한 창에서 여러 연결 |
+| 통신 이상 | 응답 지연, 오류 응답, 무응답, 연결 끊기 | SECS의 틀린 응답과 Select 안 함은 화면에서만 됩니다 |
+| 로그 | SECS 로그 읽기와 정의 비교, 로그로 메시지 정의 만들기, PLC 통신 기록 재생 | 바이트 덤프만 있거나 본문이 XML인 SECS 로그 |
+| 자동 시험 | 기대 시험과 JUnit, TRX 결과, HTTP 원격 제어 | NexaSimulator의 Windows 서비스와 MCP 서버 |
+
+확인한 방법과 남은 일은 [확인한 것과 남은 것](#확인한-것과-남은-것)에 적어 두었습니다.
+
+## 사용 설명서
+
+| 찾는 것 | 제목 |
+|---|---|
+| 필요한 패키지, 빌드, 버전, 릴리스 | [빌드](#빌드visual-studio-2019-폐쇄망) |
+| NexaEmulator 실행과 화면 | [PLC 에뮬레이터](#plc-에뮬레이터) |
+| NexaEmulator를 창 없이 쓰기 | [콘솔 모드](#창-없이-띄우기콘솔-모드), [Windows 서비스](#windows-서비스로-두기), [기대 시험](#기대-시험--expect), [원격 제어](#원격-제어http-json) |
+| 설비 동작 만들기 | [워크플로우](#워크플로우), [예제](#예제), [MAP 형식](#map-형식) |
+| PLC 응답 지연, 오류, 끊김 흉내 | [통신 이상 흉내](#통신-이상-흉내) |
+| NexaSimulator 실행과 화면 | [SECS 시뮬레이터](#secs-시뮬레이터) |
+| 메시지 정의와 로그 | [SMD](#smd메시지-정의), [로그 뷰어](#로그-뷰어), [로그로 SMD 만들기](#로그로-smd-만들기) |
+| NexaSimulator를 창 없이 쓰기 | [simulator.yaml](#창-없이-띄우기simulatoryaml) |
+
+이 저장소의 이전 이름은 NexaEmulator다(그전에는 NexaLogic.Emulator).
 
 이 문서에서 **클라이언트**는 시험할 대상이다: 설비 PLC에 MC 프로토콜로 붙거나, 장비·호스트와 HSMS로 SECS 메시지를 주고받는 상위 프로그램(설비 제어·보고 프로그램).
 
@@ -788,7 +900,6 @@ claude mcp add plc -- C:\NexaEmulator\NexaEmulator.Console.exe C:\설비\emulato
 - 여러 번 띄울 수 있다. 같은 PC에서 하나는 장비로 하나는 호스트로 띄워 서로 붙여 볼 때는 `--profile`로 설정을 나눈다.
 - **한 번에 둘 띄우기:** `tools\Start-SecsPair.cmd`를 더블클릭하면 장비 창(Passive)과 호스트 창(Active)이 예제 SMD를 열고 떠서 서로 붙는다. 포트를 바꾸려면 `tools\Start-SecsPair.ps1 -Port 5010`, 붙이지 않고 띄우기만 하려면 `-NoConnect`를 준다.
 - 옵션이 틀리면 사용법을 보이고 끝난다(종료 코드 1).
-```
 
 - **맡는 쪽:** 장비 또는 호스트. HSMS(TCP)의 Passive(포트를 열고 기다림)와 Active(접속함).
 - **하는 일:** 메시지 정의(SMD)를 만들고 고친다. 메시지를 골라 보내고, 받은 요청에 답한다. 오간 메시지를 SMD와 비교한다. 로그 파일을 열어 보고, 로그에서 SMD를 만든다.
