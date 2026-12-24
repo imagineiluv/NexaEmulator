@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
@@ -29,6 +30,12 @@ namespace NexaEmulator.Desktop
         private string _stateText = string.Empty;
         private int _sentCount;
         private int _receivedCount;
+
+        /// <summary>주고받은 메시지 가운데 SMD 정의와 구조가 달랐던 것의 수.</summary>
+        private int _differentCount;
+
+        /// <summary>구조가 다르다고 이미 알린 메시지(방향과 SxFy). 같은 것을 되풀이해 알리지 않는다.</summary>
+        private readonly HashSet<string> _toldDifferent = new HashSet<string>();
 
         /// <summary>HSMS가 연결되어 있는지(Selected).</summary>
         public bool IsConnected => _session is not null && _connected;
@@ -177,6 +184,7 @@ namespace NexaEmulator.Desktop
             _session = session;
             _connected = false;
             _stateText = string.Empty;
+            _toldDifferent.Clear();
             NoticeBar.Hide();
             session.Start();
             ShowState();
@@ -440,6 +448,19 @@ namespace NexaEmulator.Desktop
             if (entry.Direction == LogDirection.Sent) _sentCount++;
             else _receivedCount++;
 
+            // 형식 검사: 정의와 구조(형식, 길이, 리스트의 항목 수)가 다르면 센다. 처음 본 것은 알린다.
+            if (row.Check == SecsCheck.Different)
+            {
+                _differentCount++;
+                var sent = entry.Direction == LogDirection.Sent;
+                if (_toldDifferent.Add((sent ? "S " : "R ") + row.SxFy))
+                {
+                    Notify(NoticeLevel.Warning,
+                        (sent ? "보낸 " : "받은 ") + ("S" + entry.Stream + "F" + entry.Function + " " + row.Name).Trim() + "의 형식이 SMD 정의와 다르다.",
+                        string.Join("\n", row.Differences));
+                }
+            }
+
             // 맨 아래를 보고 있을 때만 따라 내려간다. 위의 줄을 골라 보고 있으면 그대로 둔다.
             var follow = LiveGrid.SelectedItem is null || ReferenceEquals(LiveGrid.SelectedItem, _live.LastOrDefault());
             _live.Add(row);
@@ -456,7 +477,7 @@ namespace NexaEmulator.Desktop
 
         private void ShowLiveCount()
         {
-            LiveCountText.Text = "보냄 " + _sentCount + " · 받음 " + _receivedCount;
+            LiveCountText.Text = "보냄 " + _sentCount + " · 받음 " + _receivedCount + (_differentCount > 0 ? " · 형식 다름 " + _differentCount : string.Empty);
             LiveEmptyText.Visibility = _live.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             LiveFileText.Text = "기록 파일: " + _logWriter.PathFor(DateTime.Now);
         }
@@ -472,6 +493,8 @@ namespace NexaEmulator.Desktop
             _live.Clear();
             _sentCount = 0;
             _receivedCount = 0;
+            _differentCount = 0;
+            _toldDifferent.Clear();
             ShowLiveCount();
         }
 

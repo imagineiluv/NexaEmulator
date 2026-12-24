@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NexaEmulator.Secs;
@@ -134,6 +135,106 @@ namespace NexaEmulator.Tests
             Assert.Contains("2개", Assert.Single(SmdCheck.Compare(Item.L(Item.U4(1), Item.U4(1)), body)));
             body.Fixed = false;
             Assert.Empty(SmdCheck.Compare(Item.L(Item.U4(1), Item.U4(1)), body));
+        }
+
+        [Fact]
+        public void Lint_finds_counts_that_do_not_match_the_items()
+        {
+            // 보기 파일에는 고칠 곳이 없다.
+            Assert.DoesNotContain(SmdLint.Check(SmdFile.Load(ExampleSmd)), p => !p.IsNote);
+
+            const string Head = "<Header><MessageName>{0}</MessageName><Stream>{1}</Stream><Function>{2}</Function><Direction>{3}</Direction><Wait>{4}</Wait></Header>";
+            string Message(string name, int stream, int function, string direction, bool wait, string body) =>
+                "<" + name + ">" + string.Format(Head, name, stream, function, direction.Replace("<", "&lt;").Replace(">", "&gt;"), wait) +
+                "<DataItem>" + body + "</DataItem></" + name + ">";
+
+            var file = SmdFile.Parse("<SECSMessage>" +
+                // 리스트는 3개라고 적혀 있는데 항목이 2개, 글자는 최대 4인데 6글자, 수는 고정 2개인데 1개.
+                Message("Event", 6, 11, "H<-E", true,
+                    "<L ItemName='' Count='3' Fixed='True'>" +
+                    "<A ItemName='LOTID' Count='4' Fixed='False'>LOT001</A>" +
+                    "<U4 ItemName='CEID' Count='2' Fixed='True'>7</U4></L>") +
+                // 응답인데 W, 모르는 방향, 수가 아닌 값.
+                Message("Ack", 6, 12, "sideways", true, "<B ItemName='ACKC6' Count='1' Fixed='True'>zero</B>") +
+                // 가변 리스트: 항목 하나가 되풀이되면 개수를 보지 않는다. 둘이면 꼭 같아야 하는 것으로 본다고 알린다.
+                Message("Lots", 6, 3, "H<-E", false,
+                    "<L ItemName='' Count='2' Fixed='True'>" +
+                    "<L ItemName='REPEAT' Count='5' Fixed='False'><A ItemName='LOT' Count='10' Fixed='False'>A</A></L>" +
+                    "<L ItemName='PAIR' Count='2' Fixed='False'><U1 ItemName='A' Count='1' Fixed='True'>1</U1><U1 ItemName='B' Count='1' Fixed='True'>{seq}</U1></L></L>") +
+                Message("Ask", 1, 3, "H->E", true, string.Empty) +
+                "</SECSMessage>");
+
+            var found = SmdLint.Check(file);
+            string[] Of(string name, bool notes) => found.Where(p => p.Message.Name == name && p.IsNote == notes).Select(p => p.Text).ToArray();
+
+            var problems = Of("Event", false);
+            Assert.Equal(3, problems.Length);
+            Assert.Contains("개수는 3로 적혀 있는데 항목이 2개다", problems[0]);
+            Assert.Contains("LOTID", problems[1]);
+            Assert.Contains("글자가 6개인데 개수는 최대 4", problems[1]);
+            Assert.Contains("CEID", problems[2]);
+            Assert.Contains("수가 1개인데 개수는 고정 2", problems[2]);
+            Assert.Empty(Of("Event", true)); // S6F12 정의가 있고 W도 켜져 있다.
+
+            var ack = Of("Ack", false);
+            Assert.Equal(3, ack.Length);
+            Assert.Contains("sideways", ack[0]);
+            Assert.Contains("W", ack[1]);
+            Assert.Contains("ACKC6", ack[2]);
+
+            Assert.Empty(Of("Lots", false));
+            Assert.Contains("PAIR", Assert.Single(Of("Lots", true)));
+            Assert.Contains("S1F4", Assert.Single(Of("Ask", true)));
+            Assert.Contains("S6F11 Event", found[0].ToString());
+
+            // 같은 이름이 둘이면 둘 다 짚는다.
+            var twice = SmdFile.Create();
+            twice.Add("Same", 1, 1, false, "H<->E");
+            twice.Add("same", 1, 13, false, "H<->E");
+            Assert.All(SmdLint.Check(twice), p => Assert.Contains("같은 이름", p.Text));
+            Assert.Equal(2, SmdLint.Check(twice).Count);
+
+            // 고치면 사라진다.
+            var body = file.Messages[0].Body!;
+            body.Children[0].Count = 6;
+            body.Children[1].Value = "7 8";
+            body.Add("U1").Value = "1";
+            Assert.DoesNotContain(SmdLint.Check(file), p => p.Message.Name == "Event");
+        }
+
+        [Fact]
+        public void Text_with_a_count_that_does_not_match_is_read_and_reported()
+        {
+            var notes = new List<string>();
+            var read = SmlText.Read("<L [4] CEID=<U4 [1] 7> <L,2 <A [5] 'LOT01'> <A,3 \"AB\"> <B [2] 0x01>> <U2 [1..3] 1 2 3 4>>", notes);
+
+            // 내용은 적힌 대로 읽는다.
+            Assert.Equal(Item.L(Item.U4(7), Item.L(Item.A("LOT01"), Item.A("AB"), Item.B(1)), Item.U2(1, 2, 3, 4)), read.Item);
+            Assert.Equal(5, notes.Count);
+            Assert.Equal("L/L[2]: 개수 표기는 2인데 항목이 3개다.", notes[2]);
+            Assert.Equal("L/L[2]/A[2]: 개수 표기는 3인데 글자가 2개다.", notes[0]);
+            Assert.Equal("L/L[2]/B[3]: 개수 표기는 2인데 값이 1개다.", notes[1]);
+            Assert.Equal("L/U2[3]: 개수 표기는 1..3인데 값이 4개다.", notes[3]);
+            Assert.Equal("L: 개수 표기는 4인데 항목이 3개다.", notes[4]);
+
+            // 맞는 표기, 바이트 수로 적은 표기, 범위 표기, 길이 바이트 수를 붙인 표기, 한글, 값인 쉼표는 짚지 않는다.
+            foreach (var text in new[]
+            {
+                "<L [2] <A [5] 'START'> <L,1 <A,2 \"OK\">>>",
+                "<L [3/1] <U4 [4] 1> <U2 [2] 7> <F8 [8] 1.5>>",
+                "<L [0..n] <A [1..20] 'x'>>",
+                "<L [1] <A [4] '한글'>>",
+                "<U4,7>",
+                "<L <U4 1> <A>>",
+            })
+            {
+                notes.Clear();
+                SmlText.Read(text, notes);
+                Assert.True(notes.Count == 0, text + " → " + string.Join(" / ", notes));
+            }
+
+            // 적을 곳을 주지 않으면 전처럼 읽기만 한다.
+            Assert.Equal(Item.L(Item.U4(1)), SmlText.Read("<L [5] <U4 1>>").Item);
         }
 
         [Fact]

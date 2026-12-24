@@ -55,6 +55,13 @@ namespace NexaEmulator.Desktop.ViewModels
                 Differences = found.Differences;
                 Check = found.Definition is null ? SecsCheck.Unknown : found.Differences.Count == 0 ? SecsCheck.Same : SecsCheck.Different;
             }
+
+            // 로그에 적힌 개수와 내용이 다른 곳(<L [3]인데 항목이 2개)도 다른 점으로 보인다. SMD가 없어도 본다.
+            if (entry.Problem is null && entry.Notes.Count > 0)
+            {
+                Differences = entry.Notes.Concat(Differences).ToList();
+                if (Check == SecsCheck.None || Check == SecsCheck.Same) Check = SecsCheck.Different;
+            }
         }
 
         public LogEntry Entry { get; }

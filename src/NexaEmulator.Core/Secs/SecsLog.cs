@@ -25,10 +25,13 @@ namespace NexaEmulator.Secs
     /// <summary>로그 한 건(메시지 하나). 어느 업체의 로그든 이 형식으로 바꿔서 쓴다.</summary>
     public sealed class LogEntry
     {
+        private static readonly IReadOnlyList<string> NoNotes = new string[0];
+
         public LogEntry(
             string? time, LogDirection direction, byte stream, byte function, bool wait, uint? systemBytes,
-            NamedItem? body = null, string? problem = null)
+            NamedItem? body = null, string? problem = null, IReadOnlyList<string>? notes = null)
         {
+            Notes = notes ?? NoNotes;
             Time = time;
             Direction = direction;
             Stream = stream;
@@ -63,6 +66,9 @@ namespace NexaEmulator.Secs
         /// <summary>본문을 읽지 못한 까닭, 또는 통신에서 생긴 문제.</summary>
         public string? Problem { get; }
 
+        /// <summary>본문은 읽었지만 로그에 적힌 개수와 내용이 다른 곳(<c>&lt;L [3]</c>인데 항목이 2개). 없으면 비어 있다.</summary>
+        public IReadOnlyList<string> Notes { get; }
+
         /// <summary>S1F13 W 같은 표기.</summary>
         public string SxFy => "S" + Stream + "F" + Function + (Wait ? " W" : string.Empty);
 
@@ -73,8 +79,8 @@ namespace NexaEmulator.Secs
         public string SystemBytesText => SystemBytes?.ToString("X8", CultureInfo.InvariantCulture) ?? string.Empty;
 
         /// <summary>본문만 바꾼 사본.</summary>
-        public LogEntry WithBody(NamedItem? body, string? problem) =>
-            new LogEntry(Time, Direction, Stream, Function, Wait, SystemBytes, body, problem);
+        public LogEntry WithBody(NamedItem? body, string? problem, IReadOnlyList<string>? notes = null) =>
+            new LogEntry(Time, Direction, Stream, Function, Wait, SystemBytes, body, problem, notes);
 
         /// <summary>파일에 남길 글. <see cref="SecsLog.Read"/>로 되돌릴 수 있다.</summary>
         public string ToText(SmdItem? names = null)
@@ -298,7 +304,8 @@ namespace NexaEmulator.Secs
                     try
                     {
                         var position = 0;
-                        entry = entry.WithBody(SmlText.Read(body.ToString(), ref position), null);
+                        var notes = new List<string>();
+                        entry = entry.WithBody(SmlText.Read(body.ToString(), ref position, notes), null, notes.Count == 0 ? null : notes);
                     }
                     catch (FormatException ex)
                     {
@@ -310,7 +317,7 @@ namespace NexaEmulator.Secs
                 var last = separateBody
                     ? entries.FindLastIndex(e => e.Direction == entry.Direction && e.Stream == entry.Stream && e.Function == entry.Function)
                     : -1;
-                if (last >= 0 && entries[last].Body is null && entries[last].Problem is null) entries[last] = entries[last].WithBody(entry.Body, entry.Problem);
+                if (last >= 0 && entries[last].Body is null && entries[last].Problem is null) entries[last] = entries[last].WithBody(entry.Body, entry.Problem, entry.Notes);
                 else entries.Add(entry);
                 open = null;
                 body.Clear();

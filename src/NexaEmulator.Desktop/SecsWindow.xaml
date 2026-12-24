@@ -225,6 +225,8 @@
                     <Button x:Name="OpenSmdButton" Style="{StaticResource Nx.IconButton}" Content="&#xE8E5;" Click="OnOpenSmd" ToolTip="SMD 열기" />
                     <Button x:Name="SaveSmdButton" Style="{StaticResource Nx.IconButton}" Content="&#xE74E;" Click="OnSaveSmd" ToolTip="SMD 저장(Ctrl+S)" />
                     <Button x:Name="SaveSmdAsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE792;" Click="OnSaveSmdAs" ToolTip="다른 이름으로 저장" />
+                    <Button x:Name="CheckSmdButton" Style="{StaticResource Nx.IconButton}" Content="&#xE9D5;" Click="OnCheckSmd" AutomationProperties.Name="SMD 검사"
+                            ToolTip="SMD 검사: 정의가 앞뒤가 맞는지 본다(적힌 개수와 항목 수, 값의 길이와 개수, W와 응답 정의, 방향, 겹치는 이름)" />
                   </StackPanel>
                   <TextBlock x:Name="SmdNameText" Style="{StaticResource Nx.H2}" Text="새 SMD" TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
                 </DockPanel>

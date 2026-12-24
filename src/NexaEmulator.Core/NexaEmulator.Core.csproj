@@ -110,6 +110,7 @@
     <Compile Include="Secs\SmdCheck.cs" />
     <Compile Include="Secs\SmdFile.cs" />
     <Compile Include="Secs\SmdFromLog.cs" />
+    <Compile Include="Secs\SmdLint.cs" />
     <Compile Include="Secs\SmdValues.cs" />
     <Compile Include="Secs\SmlText.cs" />
     <Compile Include="Tags\ItemCodec.cs" />

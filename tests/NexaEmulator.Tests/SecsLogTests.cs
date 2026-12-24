@@ -208,6 +208,24 @@ namespace NexaEmulator.Tests
         }
 
         [Fact]
+        public void A_count_in_the_log_that_does_not_match_the_body_is_noted()
+        {
+            var read = SecsLog.Read(Lines(
+                "10:00:00 RECV S6F11 W",
+                "  <L [3]",
+                "    <U4 [1] 7>",
+                "    <A [6] 'LOT01'>",
+                "  >.",
+                "10:00:01 SEND S6F12 <B [1] 0x00>"));
+            Assert.Equal(Item.L(Item.U4(7), Item.A("LOT01")), read[0].Body!.Item);
+            Assert.Null(read[0].Problem);
+            Assert.Equal(
+                new[] { "L/A[2]: 개수 표기는 6인데 글자가 5개다.", "L: 개수 표기는 3인데 항목이 2개다." },
+                read[0].Notes);
+            Assert.Empty(read[1].Notes);
+        }
+
+        [Fact]
         public void Reads_a_code_page_949_log() => WithFile(path =>
         {
             File.WriteAllBytes(path, Encoding.GetEncoding(949).GetBytes("10:00:00 송신 S1F1 W"));

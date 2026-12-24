@@ -222,19 +222,24 @@ namespace NexaEmulator.Secs
         }
 
         /// <summary><paramref name="position"/>부터 항목 하나를 읽고, 그 뒤로 자리를 옮긴다.</summary>
-        public static NamedItem Read(string text, ref int position)
+        /// <param name="text">본문 글.</param>
+        /// <param name="position">읽기 시작할 자리.</param>
+        /// <param name="countNotes">
+        /// 주면, 적힌 개수(<c>[3]</c>, <c>,3</c>, <c>[1..20]</c>)와 실제 내용이 다른 곳을 여기에 적는다. 내용은 적힌 대로 읽는다.
+        /// </param>
+        public static NamedItem Read(string text, ref int position, ICollection<string>? countNotes = null)
         {
-            var reader = new Reader(text ?? string.Empty, position);
-            var item = reader.Item(0);
+            var reader = new Reader(text ?? string.Empty, position, countNotes);
+            var item = reader.Item(0, null, 0);
             position = reader.Position;
             return item;
         }
 
         /// <summary>글 전체를 항목 하나로 읽는다. 항목 뒤에 다른 글이 남으면 틀린 것으로 본다.</summary>
-        public static NamedItem Read(string text)
+        public static NamedItem Read(string text, ICollection<string>? countNotes = null)
         {
             var position = 0;
-            var item = Read(text, ref position);
+            var item = Read(text, ref position, countNotes);
             var rest = (text ?? string.Empty).Substring(position).Trim();
             if (rest.Length > 0) throw new FormatException("항목 뒤에 '" + (rest.Length > 20 ? rest.Substring(0, 20) + "…" : rest) + "'이 남았다.");
             return item;
@@ -243,10 +248,12 @@ namespace NexaEmulator.Secs
         private sealed class Reader
         {
             private readonly string _text;
+            private readonly ICollection<string>? _countNotes;
 
-            public Reader(string text, int position)
+            public Reader(string text, int position, ICollection<string>? countNotes)
             {
                 _text = text;
+                _countNotes = countNotes;
                 Position = position;
             }
 
@@ -256,7 +263,10 @@ namespace NexaEmulator.Secs
 
             private char Now => AtEnd ? throw new FormatException("본문이 중간에 끊겼다.") : _text[Position];
 
-            public NamedItem Item(int depth)
+            /// <param name="depth">리스트 깊이.</param>
+            /// <param name="parent">이 항목이 든 리스트의 자리. 맨 위면 null.</param>
+            /// <param name="index">리스트 안에서 몇 번째인지(1부터).</param>
+            public NamedItem Item(int depth, string? parent, int index)
             {
                 if (depth > MaxDepth) throw new FormatException("리스트가 너무 깊다.");
                 Skip();
@@ -266,24 +276,43 @@ namespace NexaEmulator.Secs
                 var start = Position;
                 while (IsAsciiLetterOrDigit(Now)) Position++;
                 var format = FormatOf(_text.Substring(start, Position - start));
-                SkipCommaCount(format);
+                var declared = SkipCommaCount(format);
                 Skip();
                 if (Now == '[')
                 {
+                    var open = Position + 1;
                     while (Now != ']') Position++;
+                    declared = DeclaredCount(_text.Substring(open, Position - open)) ?? declared;
                     Position++;
                 }
 
+                var own = name.Length > 0 ? name : parent is null ? TagOf(format) : TagOf(format) + "[" + index + "]";
+                var path = parent is null ? own : parent + "/" + own;
                 NamedItem result;
                 if (format == SecsFormat.List)
                 {
                     var children = new List<NamedItem>();
-                    for (Skip(); Now != '>'; Skip()) children.Add(Item(depth + 1));
+                    for (Skip(); Now != '>'; Skip()) children.Add(Item(depth + 1, path, children.Count + 1));
                     result = new NamedItem(NexaGEM.Abstractions.Item.L(children.Select(c => c.Item)), name, children);
+                    if (declared is not null && (children.Count < declared.Value.Min || children.Count > declared.Value.Max))
+                        _countNotes?.Add(path + ": 개수 표기는 " + CountText(declared.Value) + "인데 항목이 " + children.Count + "개다.");
                 }
                 else
                 {
-                    result = new NamedItem(Leaf(format), name);
+                    var from = Position;
+                    var leaf = Leaf(format);
+                    result = new NamedItem(leaf, name);
+                    var text = format == SecsFormat.ASCII || format == SecsFormat.JIS8;
+
+                    // 한글처럼 한 글자가 여러 바이트인 글은 로그마다 세는 법이 달라 보지 않는다.
+                    var countable = !text || IsAscii(from, Position);
+
+                    // 바이트 수로 적는 로그도 있다(<U4 [4] 1>). 값의 수와 바이트 수 가운데 하나만 맞으면 된다.
+                    if (declared is not null && countable && (leaf.Count < declared.Value.Min || leaf.Count > declared.Value.Max) &&
+                        !(declared.Value.Min == declared.Value.Max && declared.Value.Min == (long)leaf.Count * SizeOf(format)))
+                    {
+                        _countNotes?.Add(path + ": 개수 표기는 " + CountText(declared.Value) + "인데 " + (text ? "글자가 " : "값이 ") + leaf.Count + "개다.");
+                    }
                 }
 
                 Skip();
@@ -291,16 +320,76 @@ namespace NexaEmulator.Secs
                 return result;
             }
 
-            /// <summary><c>&lt;L,2</c>, <c>&lt;A,5 "…"&gt;</c>처럼 쉼표로 적은 개수를 건너뛴다. <c>&lt;U4,7&gt;</c>의 7은 값이다.</summary>
-            private void SkipCommaCount(SecsFormat format)
+            private bool IsAscii(int from, int to)
             {
-                if (Now != ',') return;
+                for (var i = from; i < to && i < _text.Length; i++)
+                {
+                    if (_text[i] > 127) return false;
+                }
+
+                return true;
+            }
+
+            private static string CountText((int Min, int Max) count) =>
+                count.Min == count.Max ? count.Min.ToString(CultureInfo.InvariantCulture)
+                : count.Min + ".." + (count.Max == int.MaxValue ? "n" : count.Max.ToString(CultureInfo.InvariantCulture));
+
+            /// <summary>대괄호 안의 개수. <c>3</c>, <c>3/1</c>(개수/길이 바이트 수), <c>1..20</c>, <c>0..n</c>을 읽는다. 그 밖의 글이면 null.</summary>
+            private static (int Min, int Max)? DeclaredCount(string inside)
+            {
+                var text = inside.Trim();
+                var slash = text.IndexOf('/');
+                if (slash >= 0) text = text.Substring(0, slash).Trim();
+                var dots = text.IndexOf("..", StringComparison.Ordinal);
+                var first = dots < 0 ? text : text.Substring(0, dots).Trim();
+                var last = dots < 0 ? first : text.Substring(dots + 2).Trim();
+                if (!Small(first, out var min)) return null;
+                if (Small(last, out var max)) return max < min ? ((int, int)?)null : (min, max);
+                return dots >= 0 && last.Length > 0 && last.All(char.IsLetter) ? (min, int.MaxValue) : ((int, int)?)null;
+            }
+
+            private static bool Small(string digits, out int number)
+            {
+                number = 0;
+                return digits.Length > 0 && digits.Length <= 9 && digits.All(ch => ch >= '0' && ch <= '9') &&
+                       int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+            }
+
+            private static int SizeOf(SecsFormat format)
+            {
+                switch (format)
+                {
+                    case SecsFormat.U2:
+                    case SecsFormat.I2:
+                        return 2;
+                    case SecsFormat.U4:
+                    case SecsFormat.I4:
+                    case SecsFormat.F4:
+                        return 4;
+                    case SecsFormat.U8:
+                    case SecsFormat.I8:
+                    case SecsFormat.F8:
+                        return 8;
+                    default:
+                        return 1;
+                }
+            }
+
+            /// <summary>
+            /// <c>&lt;L,2</c>, <c>&lt;A,5 "…"&gt;</c>처럼 쉼표로 적은 개수를 건너뛰고 그 수를 돌려준다. <c>&lt;U4,7&gt;</c>의 7은 값이라 건너뛰지 않는다.
+            /// </summary>
+            private (int Min, int Max)? SkipCommaCount(SecsFormat format)
+            {
+                if (Now != ',') return null;
                 var end = Position + 1;
                 while (end < _text.Length && _text[end] >= '0' && _text[end] <= '9') end++;
-                if (end == Position + 1) return;
+                if (end == Position + 1) return null;
                 var after = end;
                 while (after < _text.Length && char.IsWhiteSpace(_text[after])) after++;
-                if (format == SecsFormat.List || (after < _text.Length && _text[after] != '>' && _text[after] != ',')) Position = end;
+                if (format != SecsFormat.List && (after >= _text.Length || _text[after] == '>' || _text[after] == ',')) return null;
+                var counted = Small(_text.Substring(Position + 1, end - Position - 1), out var count);
+                Position = end;
+                return counted ? (count, count) : ((int, int)?)null;
             }
 
             private Item Leaf(SecsFormat format)

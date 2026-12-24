@@ -215,6 +215,8 @@ namespace NexaEmulator.Desktop
 
             var unreadable = _viewerRows.Count(r => r.Check == SecsCheck.Unreadable);
             if (unreadable > 0) text += ", 읽지 못함 " + unreadable;
+            var miscounted = _viewerRows.Count(r => r.Entry.Problem is null && r.Entry.Notes.Count > 0);
+            if (miscounted > 0) text += " · 적힌 개수와 내용이 다름 " + miscounted;
             var requests = _viewerRows.Where(r => r.Pair.Kind == PairKind.Request).ToList();
             if (requests.Count > 0 || _viewerRows.Any(r => r.IsUnpaired))
             {
