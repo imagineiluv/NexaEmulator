@@ -33,6 +33,12 @@ namespace NexaEmulator.Workflows
         public TriggerKind Kind { get; set; } = TriggerKind.Manual;
 
         /// <summary>
+        /// 파일에 trigger가 적혀 있었는지. 없으면 손으로 돌릴 때만 돈다: 검사(<see cref="WorkflowChecker"/>)가 경고한다(작은 모델이 트리거를 빠뜨린다).
+        /// 화면이 저장한 파일에는 늘 적힌다.
+        /// </summary>
+        public bool Written { get; set; }
+
+        /// <summary>
         /// Write: 지켜볼 IOName 또는 블록 이름. <c>PORT_MOVE_REQUEST_{$port}_BLOCK</c>처럼 변수를 넣으면 맞는 블록을 모두 지켜보고,
         /// 쓰인 블록의 그 자리 글을 변수에 넣어 실행한다. 항목·값·함께 볼 조건에서도 그 변수를 쓴다.
         /// </summary>
@@ -163,6 +169,7 @@ namespace NexaEmulator.Workflows
             var spec = new TriggerSpec();
             if (extensions is null || !extensions.TryGetValue(ExtensionKey, out var root) || root.ValueKind != JsonValueKind.Object) return spec;
             if (!root.TryGetProperty("trigger", out var trigger) || trigger.ValueKind != JsonValueKind.Object) return spec;
+            spec.Written = true;
 
             var on = Text(trigger, "on");
             // 앞선 형식 { tag, item, equals }도 받는다.

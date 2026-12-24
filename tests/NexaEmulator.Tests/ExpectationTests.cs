@@ -121,6 +121,52 @@ namespace NexaEmulator.Tests
             Assert.Throws<InvalidOperationException>(() => runner.Start());
         }
 
+        /// <summary>
+        /// 기대 파일에 항목 이름만 적으면(8K 모델이 그랬다) 그 항목이 있는 블록 하나로 읽고, 무엇으로 읽었는지 남긴다.
+        /// 그 이름의 항목이 있는 블록이 둘 이상이면 그대로 두고 검사가 없는 태그로 알린다.
+        /// </summary>
+        [Fact]
+        public async Task Runner_reads_a_bare_item_name_as_the_one_block_that_has_it()
+        {
+            await using (var host = await StartSampleAsync())
+            {
+                var file = ExpectationFile.Parse(
+                    "client:\n  - write: QTY = 7\n  - wait: QTY = 7\n" +
+                    "expectations:\n  - when: QTY = 7\n    then: REPLY = {QTY}\n  - never: LOT_START_REQ.LOT_ID = X\n");
+                using var runner = new ExpectationRunner(file, host);
+                Assert.Empty(runner.Check());
+                Assert.Equal("LOT_START_REQ.QTY = 7", file.Client[0].Write);
+                Assert.Equal("LOT_START_REQ.QTY = 7", file.Client[1].Wait);
+                Assert.Equal("LOT_START_REQ.QTY = 7", file.Expectations[0].When);
+                Assert.Equal("LOT_START_REPLY.REPLY = {LOT_START_REQ.QTY}", file.Expectations[0].Then);
+                Assert.Equal("LOT_START_REQ.LOT_ID = X", file.Expectations[1].Never);
+                Assert.Equal(new[] { "기대 파일의 QTY는 LOT_START_REQ.QTY로 읽었다(항목 이름만 적으면 그 항목이 있는 블록을 찾는다).",
+                                     "기대 파일의 REPLY는 LOT_START_REPLY.REPLY로 읽었다(항목 이름만 적으면 그 항목이 있는 블록을 찾는다)." },
+                    runner.Notes.Select(n => n.Text));
+            }
+
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-bare-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                File.WriteAllText(Path.Combine(folder, "M.xml"),
+                    "<Root><Block Name='A' DeviceCode='D' HeadDevice='100'><Item Name='REQ' Offset='0' Points='1' Representation='I' /></Block>" +
+                    "<Block Name='B' DeviceCode='D' HeadDevice='200'><Item Name='REQ' Offset='0' Points='1' Representation='I' /></Block></Root>");
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: M.xml\nlogs:\n  enabled: false\n");
+                await using var host = await EmulatorHost.StartAsync(EmulatorSettings.Load(yaml));
+                var file = ExpectationFile.Parse("expectations:\n  - then: REQ = 1\n");
+                using var runner = new ExpectationRunner(file, host);
+                Assert.Contains(runner.Check(), p => p.Contains("'REQ'가 없다"));
+                Assert.Equal("REQ = 1", file.Expectations[0].Then);
+                Assert.Empty(runner.Notes);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         /// <summary>샘플 장치에 MC로 LOT 시작을 요청하고, 맞는 기대는 통과·틀린 기대는 실패, 끝나면 일찍 닫고 JUnit·TRX로 낸다.</summary>
         [Fact]
         public async Task Runner_passes_and_fails_expectations_from_client_writes_and_reports_junit_and_trx()
@@ -411,6 +457,42 @@ namespace NexaEmulator.Tests
             finally
             {
                 taken.Stop();
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
+        /// 맨 끝 폴더를 **로 적으면 하위 폴더의 기대 파일도 고른다(키트의 자동 검사가 쓴다: 모델이 워크플로우 폴더에 쓴 기대 파일도 돌린다).
+        /// 그 폴더 것이 먼저, 하위 폴더는 이름 순. 숨은 폴더와 다른 설정 파일이 있는 폴더(다른 설비)는 보지 않는다.
+        /// </summary>
+        [Fact]
+        public void Double_star_folder_also_picks_expect_files_in_subfolders_but_not_other_setups()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-deep-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(folder, "workflows", "EQ01", "more"));
+                Directory.CreateDirectory(Path.Combine(folder, "other"));
+                Directory.CreateDirectory(Path.Combine(folder, ".nexacoder"));
+                foreach (var file in new[] { "b.expect.yaml", "a.expect.yaml", "notes.yaml", @"workflows\EQ01\c.expect.yaml", @"workflows\EQ01\x.workflow",
+                             @"workflows\EQ01\more\d.expect.yaml", @"other\emulator.yaml", @"other\e.expect.yaml", @".nexacoder\f.expect.yaml" })
+                    File.WriteAllText(Path.Combine(folder, file), "x: 1\n");
+
+                string Relative(string path) => path.Substring(folder.Length + 1).Replace('\\', '/');
+                Assert.Equal(new[] { "a.expect.yaml", "b.expect.yaml", "workflows/EQ01/c.expect.yaml", "workflows/EQ01/more/d.expect.yaml" },
+                    ExpectationFile.Resolve(Path.Combine(folder, "**", "*.expect.yaml")).Select(Relative));
+                // **가 없으면 전처럼 그 폴더 바로 안만 본다.
+                Assert.Equal(new[] { "a.expect.yaml", "b.expect.yaml" }, ExpectationFile.Resolve(Path.Combine(folder, "*.expect.yaml")).Select(Relative));
+                // 이름에 * ?가 없어도 **면 하위 폴더에서 그 이름을 모두 찾는다. 나눔표는 /도 된다.
+                Assert.True(ExpectationFile.IsPattern("**/c.expect.yaml"));
+                Assert.Equal(new[] { "workflows/EQ01/c.expect.yaml" }, ExpectationFile.Resolve(folder + "/**/c.expect.yaml").Select(Relative));
+                Assert.Equal(Path.Combine(folder, "**", "*.expect.yaml"), ExpectationFile.FullPath(folder + "/workflows/../**/*.expect.yaml"));
+                // **는 맨 끝 폴더로만 쓴다.
+                var middle = Assert.Throws<ArgumentException>(() => ExpectationFile.Resolve(Path.Combine(folder, "**", "EQ01", "*.expect.yaml")));
+                Assert.Contains("맨 끝 폴더를 **로", middle.Message);
+            }
+            finally
+            {
                 Directory.Delete(folder, true);
             }
         }
