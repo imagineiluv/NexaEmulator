@@ -46,13 +46,18 @@ namespace NexaSimulator.Secs
             if (file is null) throw new ArgumentNullException(nameof(file));
             var message = file.Add(file.UniqueName(Name), Stream, Function, Wait, Direction);
             message.Description = Description;
-            if (Body is not null)
-            {
-                var body = SmlText.Read(Body);
-                message.SetBody(body.Item, body);
-            }
-
+            FillBody(message);
             return message;
+        }
+
+        /// <summary>메시지의 본문을 예시로 바꾼다. 본문이 없는 종류면 그대로 두고 거짓을 돌려준다.</summary>
+        public bool FillBody(SmdMessage message)
+        {
+            if (message is null) throw new ArgumentNullException(nameof(message));
+            if (Body is null) return false;
+            var body = SmlText.Read(Body);
+            message.SetBody(body.Item, body);
+            return true;
         }
     }
 

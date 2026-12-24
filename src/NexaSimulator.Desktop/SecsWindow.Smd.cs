@@ -285,12 +285,13 @@ namespace NexaSimulator.Desktop
             if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(MessageGrid, source) is DataGridRow && IsConnected) OnSend(sender, e);
         }
 
+        private const string NewMessageName = "NewMessage";
+
         private void OnAddMessage(object sender, RoutedEventArgs e)
         {
-            var message = _smd.Add(_smd.UniqueName("NewMessage"), 1, 1, true, SelectedRole() == EquipmentRole.Host ? "H->E" : "H<-E");
-            AfterMessageAdded(message, "빈 메시지를 넣었다. 이름과 Stream·Function을 고친다.");
-            NameBox.Focus();
-            NameBox.SelectAll();
+            var message = _smd.Add(_smd.UniqueName(NewMessageName), 1, 1, true, SelectedRole() == EquipmentRole.Host ? "H->E" : "H<-E");
+            AfterMessageAdded(message, "빈 메시지 추가됨. 종류 선택 필요.");
+            KindBox.Input.Focus();
         }
 
         private void OnPresetPicked(object sender, SelectionChangedEventArgs e)
@@ -368,14 +369,21 @@ namespace NexaSimulator.Desktop
                 return;
             }
 
+            ShowHeader(message);
+            RefreshItems(message.Body);
+            RefreshBodyText();
+            ShowSendHint();
+        }
+
+        private void ShowHeader(SmdMessage message)
+        {
             var before = _loading;
             _loading = true;
             try
             {
                 NameBox.Text = message.Name;
                 DescriptionBox.Text = message.Description;
-                StreamBox.Text = Text(message.Stream);
-                FunctionBox.Text = Text(message.Function);
+                KindBox.Show(message.Stream, message.Function);
                 var direction = message.Direction.Replace(" ", string.Empty);
                 DirectionBox.SelectedItem = SmdMessage.Directions.Contains(direction) ? direction : null;
                 WaitBox.IsChecked = message.Wait;
@@ -387,10 +395,53 @@ namespace NexaSimulator.Desktop
             {
                 _loading = before;
             }
+        }
 
-            RefreshItems(message.Body);
-            RefreshBodyText();
-            ShowSendHint();
+        /// <summary>
+        /// 종류를 골랐다. 이름을 아는 종류면 W와 방향도 그 종류에 맞춘다.
+        /// 막 만든 빈 메시지면 이름, 설명, 본문 예시까지 채운다.
+        /// </summary>
+        private void OnKindChanged(object? sender, EventArgs e)
+        {
+            if (_loading || _message is null) return;
+            var message = _message;
+            var fresh = message.Body is null && !_bodyTextPending && message.Description.Length == 0 && message.Name.StartsWith(NewMessageName, StringComparison.Ordinal);
+            if (!fresh && message.Stream == KindBox.Stream && message.Function == KindBox.Function) return;
+            var bodyAdded = false;
+            message.Stream = KindBox.Stream;
+            message.Function = KindBox.Function;
+            var kind = SecsKinds.Find(KindBox.Stream, KindBox.Function);
+            if (kind is null)
+            {
+                if (!message.IsPrimary) message.Wait = false;
+            }
+            else
+            {
+                message.Wait = kind.Wait;
+                message.Direction = kind.Direction;
+                if (fresh)
+                {
+                    message.Name = _smd.UniqueName(kind.Key);
+                    message.Description = kind.Name;
+                    bodyAdded = SecsPresets.Find(kind.Stream, kind.Function)?.FillBody(message) == true;
+                }
+            }
+
+            ShowEditorError(null);
+            ShowHeader(message);
+            if (bodyAdded)
+            {
+                RefreshItems(message.Body);
+                RefreshBodyText();
+                Notify(NoticeLevel.Info, "본문 예시 추가: " + kind!.SxFy + " " + kind.Name + ". 값 확인 필요.");
+            }
+
+            AfterHeaderChanged();
+        }
+
+        private void OnKindRejected(object? sender, EventArgs e)
+        {
+            if (!_loading && _message is not null) ShowEditorError("메시지 종류를 찾지 못함: " + KindBox.Input.Text.Trim() + ". 목록에서 고르거나 S6F11처럼 입력(Stream 0~127, Function 0~255).");
         }
 
         private void OnHeaderEdited(object sender, RoutedEventArgs e)
@@ -406,17 +457,6 @@ namespace NexaSimulator.Desktop
                     if (_smd.Messages.Any(m => m != message && string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)))
                         throw new SmdException("같은 이름의 메시지가 이미 있다: " + name);
                     message.Name = name;
-                    changed = true;
-                }
-
-                if (!byte.TryParse(StreamBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var stream) || stream > 127)
-                    throw new SmdException("Stream은 0~127 사이의 수여야 한다.");
-                if (!byte.TryParse(FunctionBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var function))
-                    throw new SmdException("Function은 0~255 사이의 수여야 한다.");
-                if (stream != message.Stream || function != message.Function)
-                {
-                    message.Stream = stream;
-                    message.Function = function;
                     changed = true;
                 }
 
@@ -444,8 +484,11 @@ namespace NexaSimulator.Desktop
                     changed = true;
                 }
             });
-            if (!changed) return;
+            if (changed) AfterHeaderChanged();
+        }
 
+        private void AfterHeaderChanged()
+        {
             Changed();
             var before = _loading;
             _loading = true;

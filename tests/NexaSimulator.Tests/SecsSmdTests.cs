@@ -367,10 +367,46 @@ namespace NexaSimulator.Tests
             }
 
             // 요청마다 답이 바로 뒤에 있다.
+            // 이름으로 고르는 종류: 겹치지 않고, 요청에는 답이 있다.
+            Assert.Equal(SecsKinds.All.Count, SecsKinds.All.Select(k => k.SxFy).Distinct().Count());
+            Assert.All(SecsPresets.All, p => Assert.Equal(p.Description, SecsKinds.Find(p.Stream, p.Function)!.Name));
+            foreach (var kind in SecsKinds.All)
+            {
+                Assert.StartsWith(kind.SxFy + "_", kind.Key);
+                Assert.Contains(kind.Direction, SmdMessage.Directions);
+                if (kind.Wait) Assert.False(SecsKinds.Find(kind.Stream, (byte)(kind.Function + 1))!.Wait);
+            }
+
             foreach (var request in SecsPresets.All.Where(p => p.Wait))
                 Assert.NotNull(SecsPresets.Find(request.Stream, (byte)(request.Function + 1)));
             // 두 번 넣으면 이름이 겹치지 않게 붙는다.
             Assert.Equal("S1F1_AreYouThere_2", SecsPresets.All[0].AddTo(file).Name);
+        }
+
+        [Theory]
+        [InlineData("S5F1", "S5F1")]                    // 번호를 다 적으면 그 번호로 시작하는 것
+        [InlineData("6/11", "S6F11")]
+        [InlineData("s5f1 알람 알림", "S5F1")]             // 고른 뒤의 글 그대로
+        [InlineData("알람 알림", "S5F1,S5F2")]            // 낱말이 모두 든 것
+        [InlineData("terminaldisplaymulti", "S10F5,S10F6")]
+        [InlineData("s7 삭제", "S7F17,S7F18")]
+        [InlineData("없는것", "")]
+        public void Kinds_are_found_by_name_and_number(string text, string expected) =>
+            Assert.Equal(expected, string.Join(",", SecsKinds.Search(text).Select(k => k.SxFy)));
+
+        [Theory]
+        [InlineData("S6F11", true, 6, 11)]
+        [InlineData(" s99f0 ", true, 99, 0)]
+        [InlineData("S6F11 이벤트", true, 6, 11)]
+        [InlineData("S128F1", false, 0, 0)]
+        [InlineData("S1F256", false, 0, 0)]
+        [InlineData("S6F11x", false, 0, 0)]
+        [InlineData("알람", false, 0, 0)]
+        [InlineData("", false, 0, 0)]
+        public void Kind_notation_is_read_from_the_front(string text, bool ok, int stream, int function)
+        {
+            Assert.Equal(ok, SecsKinds.TryParse(text, out var s, out var f));
+            if (ok) Assert.Equal((stream, function), (s, f));
         }
 
         private static string Describe(SmdMessageDefinition m) =>

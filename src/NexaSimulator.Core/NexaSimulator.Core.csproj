@@ -74,6 +74,7 @@
     <Compile Include="Secs\SecsLog.cs" />
     <Compile Include="Secs\SecsLogWriter.cs" />
     <Compile Include="Secs\SecsPairs.cs" />
+    <Compile Include="Secs\SecsKinds.cs" />
     <Compile Include="Secs\SecsPresets.cs" />
     <Compile Include="Secs\SecsSession.cs" />
     <Compile Include="Secs\SmdCheck.cs" />
