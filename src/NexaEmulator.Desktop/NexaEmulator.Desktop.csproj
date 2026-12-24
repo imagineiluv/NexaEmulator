@@ -93,6 +93,7 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <EmbeddedResource Include="Help.txt" />
     <Resource Include="Assets\NexaEmulator.ico" />
     <None Include="Assets\NexaEmulator-16.svg" />
     <None Include="Assets\NexaEmulator.svg" />

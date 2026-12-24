@@ -6,6 +6,7 @@ namespace NexaEmulator.Desktop
     public enum EmulatorCommand
     {
         None,
+        Help,
         OpenSettings,
         NewWorkflow,
         Save,
@@ -41,6 +42,7 @@ namespace NexaEmulator.Desktop
         /// <param name="editing">워크플로우를 열어 두었는지.</param>
         public static EmulatorCommand Of(Key key, ModifierKeys modifiers, int tab, bool editing, KeyFocus focus)
         {
+            if (modifiers == ModifierKeys.None && key == Key.F1) return EmulatorCommand.Help;
             if (modifiers == ModifierKeys.Control)
             {
                 switch (key)

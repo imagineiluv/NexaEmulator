@@ -29,6 +29,7 @@ namespace NexaEmulator.Tests
         {
             foreach (var focus in new[] { KeyFocus.Other, KeyFocus.Text, KeyFocus.LogGrid })
             {
+                Assert.Equal(EmulatorCommand.Help, Of(Key.F1, ModifierKeys.None, tab, editing: false, focus: focus));
                 Assert.Equal(EmulatorCommand.OpenSettings, Of(Key.O, tab: tab, editing: false, focus: focus));
                 Assert.Equal(EmulatorCommand.NewWorkflow, Of(Key.N, tab: tab, editing: false, focus: focus));
                 Assert.Equal(EmulatorCommand.Find, Of(Key.F, tab: tab, editing: false, focus: focus));

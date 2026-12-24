@@ -94,6 +94,7 @@
     <Compile Include="ViewModels\SecsRows.cs" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Help.txt" />
     <Resource Include="Assets\NexaSimulator.ico" />
     <None Include="Assets\NexaSimulator-16.svg" />
     <None Include="Assets\NexaSimulator.svg" />
