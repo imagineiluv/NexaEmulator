@@ -16,6 +16,71 @@ namespace NexaEmulator.Tests
             Item.U1(1), Item.U2(2, 3), Item.U4(4), Item.U8(ulong.MaxValue), Item.I1(-1), Item.I2(-2), Item.I4(-3), Item.I8(long.MinValue),
             Item.F4(1.5f), Item.F8(0.1), Item.L(), Item.A(string.Empty), Item.U4(), Item.A("S1F1 W"));
 
+        private static LogEntry Line(string? time, LogDirection direction, byte stream, byte function, bool wait, uint? systemBytes) =>
+            new LogEntry(time, direction, stream, function, wait, systemBytes);
+
+        [Fact]
+        public void Requests_and_replies_are_paired_by_system_bytes()
+        {
+            var entries = new[]
+            {
+                Line("2026-12-24 10:00:00.000", LogDirection.Sent, 1, 13, true, 1),      // 0: 답이 늦게 온다
+                Line("2026-12-24 10:00:00.010", LogDirection.Sent, 1, 13, true, 2),      // 1
+                Line("2026-12-24 10:00:00.022", LogDirection.Received, 1, 14, false, 2), // 2: 1의 답
+                Line("2026-12-24 10:00:01.500", LogDirection.Received, 1, 14, false, 1), // 3: 0의 답
+                Line("2026-12-24 10:00:02.000", LogDirection.Received, 2, 41, true, 1),  // 4: 상대가 같은 번호를 쓴다
+                Line("2026-12-24 10:00:02.000", LogDirection.Sent, 6, 11, true, 9),      // 5: 답이 없다
+                Line("2026-12-24 10:00:02.005", LogDirection.Sent, 2, 0, false, 1),      // 6: 4를 중단
+                Line("2026-12-24 10:00:03.000", LogDirection.Received, 6, 12, false, 77),// 7: 요청이 없다
+                Line("2026-12-24 10:00:04.000", LogDirection.Sent, 6, 11, false, 10),    // 8: 답을 바라지 않는다
+                Line("2026-12-24 10:00:05.000", LogDirection.Sent, 5, 1, true, 11),      // 9
+                Line("2026-12-24 10:00:05.001", LogDirection.Sent, 5, 2, false, 11),     // 10: 같은 쪽이 보낸 것은 답이 아니다
+            };
+            var pairs = SecsPairs.Find(entries);
+            Assert.Equal(
+                new[]
+                {
+                    "Request 3 1.50 s", "Request 2 12 ms", "Reply 1 12 ms", "Reply 0 1.50 s", "Request 6 5 ms", "NoReply -1 답 없음", "Reply 4 5 ms",
+                    "NoRequest -1 요청 없음", "None -1 ", "NoReply -1 답 없음", "NoRequest -1 요청 없음",
+                },
+                pairs.Select(p => p.Kind + " " + p.Partner + " " + p.Text));
+        }
+
+        [Fact]
+        public void Without_system_bytes_replies_go_to_the_oldest_waiting_request()
+        {
+            var entries = new[]
+            {
+                Line("10:00:00", LogDirection.Unknown, 6, 11, false, null), // W를 적지 않는 로그
+                Line("10:00:00", LogDirection.Unknown, 6, 11, false, null),
+                Line("10:00:01", LogDirection.Unknown, 6, 12, false, null),
+                Line(null, LogDirection.Unknown, 6, 12, false, null),
+                Line("10:00:09", LogDirection.Unknown, 6, 12, false, null),
+            };
+            var pairs = SecsPairs.Find(entries);
+            Assert.Equal(new[] { 2, 3, 0, 1, -1 }, pairs.Select(p => p.Partner));
+            Assert.Equal(new[] { "1.00 s", "짝 있음", "1.00 s", "짝 있음", "요청 없음" }, pairs.Select(p => p.Text));
+            Assert.Empty(SecsPairs.Find(new LogEntry[0]));
+        }
+
+        [Theory]
+        [InlineData("2026-12-24 23:59:59.900", "2026-12-25 00:00:00.100", "200 ms")]
+        [InlineData("23:59:59.900", "00:00:00.100", "200 ms")] // 날짜 없는 로그가 자정을 넘겼다
+        [InlineData("221530123", "221530200", "77 ms")]
+        [InlineData("[20261224 221530]", "[20261224 221542]", "짝 있음")] // 읽지 못하는 모양
+        [InlineData("20261224221530123", "20261224221542623", "12.5 s")]
+        [InlineData("2026/12/24T10:00:00,5", "2026/12/24T10:00:00,75", "250 ms")]
+        [InlineData("2026-12-24 10:00:01.000", "2026-12-24 10:00:00.000", "짝 있음")] // 시각이 거꾸로다
+        [InlineData("2026-12-24 10:00:01.000", "10:00:02.000", "짝 있음")] // 한쪽만 날짜가 있다
+        [InlineData("25:00:00", "25:00:01", "짝 있음")]
+        [InlineData("999999999", "999999999", "짝 있음")]
+        public void Reply_time_is_read_from_the_usual_time_texts(string from, string to, string expected)
+        {
+            var pairs = SecsPairs.Find(new[] { Line(from, LogDirection.Sent, 1, 1, true, 5), Line(to, LogDirection.Received, 1, 2, false, 5) });
+            Assert.Equal(expected, pairs[0].Text);
+            Assert.Equal(expected, pairs[1].Text);
+        }
+
         [Fact]
         public void Own_log_reads_back_the_same()
         {

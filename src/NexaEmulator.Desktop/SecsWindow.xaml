@@ -48,6 +48,16 @@
         </DataTrigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="PairCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
+      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="False" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsUnanswered}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource Nx.Warning}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="BodyBox" TargetType="TextBox" BasedOn="{StaticResource Nx.MultilineBox}">
       <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
       <Setter Property="TextWrapping" Value="NoWrap" />
@@ -521,6 +531,8 @@
                 </StackPanel>
                 <CheckBox x:Name="ProblemsOnlyBox" Content="SMD와 다른 것만" VerticalAlignment="Bottom" Margin="0,0,10,12" Click="OnViewerFilterChanged"
                           ToolTip="정의와 다르거나, 정의가 없거나, 읽지 못한 메시지만 보인다" />
+                <CheckBox x:Name="UnpairedOnlyBox" Content="짝 없는 것만" VerticalAlignment="Bottom" Margin="0,0,10,12" Click="OnViewerFilterChanged"
+                          ToolTip="응답이 없는 요청(W)과 요청이 없는 응답만 보인다" />
               </WrapPanel>
             </DockPanel>
           </Border>
@@ -543,6 +555,13 @@
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <TextBlock Text="{Binding CheckText}" ToolTip="{Binding CheckTip}" Style="{StaticResource CheckCell}" />
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTemplateColumn Header="응답" Width="84" SortMemberPath="Pair.Elapsed">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding PairText}" ToolTip="{Binding PairTip}" Style="{StaticResource PairCell}" />
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>

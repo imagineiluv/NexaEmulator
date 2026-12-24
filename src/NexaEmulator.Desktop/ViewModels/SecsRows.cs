@@ -111,6 +111,34 @@ namespace NexaEmulator.Desktop.ViewModels
         /// <summary>문제가 있는 줄인지(다름, 정의 없음, 읽지 못함).</summary>
         public bool IsProblem => Check == SecsCheck.Different || Check == SecsCheck.Unknown || Check == SecsCheck.Unreadable;
 
+        /// <summary>요청·응답 짝. 로그 뷰어가 채운다.</summary>
+        public SecsPair Pair { get; set; } = SecsPair.None;
+
+        /// <summary>응답 칸의 글(걸린 시간, 답 없음, 요청 없음).</summary>
+        public string PairText => Pair.Text;
+
+        /// <summary>응답 칸의 풍선 도움말.</summary>
+        public string? PairTip
+        {
+            get
+            {
+                switch (Pair.Kind)
+                {
+                    case PairKind.Request: return "응답을 받았다" + (Pair.Elapsed is null ? "(시각을 읽지 못해 걸린 시간은 모른다)." : ". 요청에서 응답까지 걸린 시간이다.");
+                    case PairKind.Reply: return "요청에 맞는 응답이다" + (Pair.Elapsed is null ? "(시각을 읽지 못해 걸린 시간은 모른다)." : ". 요청에서 이 응답까지 걸린 시간이다.");
+                    case PairKind.NoReply: return "응답을 바란 요청(W)인데 로그에 응답이 없다.";
+                    case PairKind.NoRequest: return "로그에 이 응답의 요청이 없다(로그가 중간부터 시작했을 수 있다).";
+                    default: return null;
+                }
+            }
+        }
+
+        /// <summary>응답이 없는 요청인지(색을 고를 때 쓴다).</summary>
+        public bool IsUnanswered => Pair.Kind == PairKind.NoReply;
+
+        /// <summary>짝이 없는 줄인지(답 없는 요청, 요청 없는 응답).</summary>
+        public bool IsUnpaired => Pair.Kind == PairKind.NoReply || Pair.Kind == PairKind.NoRequest;
+
         /// <summary>본문 미리 보기 한 줄.</summary>
         public string Preview => Entry.Body is null ? string.Empty : SmlText.WriteLine(Entry.Body.Item);
 
@@ -140,7 +168,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public bool Matches(string search)
         {
             if (string.IsNullOrWhiteSpace(search)) return true;
-            var text = Time + " " + DirectionText + " " + SxFy.Replace(" ", string.Empty) + " " + SxFy + " " + Name + " " + SystemBytes + " " + CheckText + " " + Preview;
+            var text = Time + " " + DirectionText + " " + SxFy.Replace(" ", string.Empty) + " " + SxFy + " " + Name + " " + SystemBytes + " " + CheckText + " " + PairText + " " + Preview;
             return search.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).All(word => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
