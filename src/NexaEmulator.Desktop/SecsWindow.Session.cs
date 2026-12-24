@@ -65,13 +65,16 @@ namespace NexaEmulator.Desktop
             ReplyDelayBox.Text = _layout["secs.replydelay"] ?? "0";
             ReplyFaultBox.SelectedIndex = int.TryParse(_layout["secs.replyfault"], NumberStyles.None, CultureInfo.InvariantCulture, out var fault) && fault < ReplyFaultBox.Items.Count ? fault : 0;
             HoldSelectBox.IsChecked = _layout["secs.holdselect"] == "1";
+            MoreBox.IsChecked = _layout["secs.more"] == "1";
+            ShowMore();
+            ShowFaultChips();
             if (double.TryParse(_layout["secs.live"], NumberStyles.Float, CultureInfo.InvariantCulture, out var height) && height >= LiveRow.MinHeight)
                 LiveRow.Height = new GridLength(Math.Min(height, 600));
             if (double.TryParse(_layout["secs.livebody"], NumberStyles.Float, CultureInfo.InvariantCulture, out var width) && width >= LiveBodyColumn.MinWidth)
                 LiveBodyColumn.Width = new GridLength(Math.Min(width, 900));
 
             LiveGrid.ItemsSource = _live;
-            LiveFileText.Text = "기록 파일: " + _logWriter.PathFor(DateTime.Now);
+            ShowLiveFile();
             ShowState();
         }
 
@@ -93,6 +96,7 @@ namespace NexaEmulator.Desktop
             _layout["secs.replydelay"] = ReplyDelay() is TimeSpan delay ? Text((int)delay.TotalMilliseconds) : null;
             _layout["secs.replyfault"] = Text(Math.Max(ReplyFaultBox.SelectedIndex, 0));
             _layout["secs.holdselect"] = HoldSelectBox.IsChecked == true ? "1" : "0";
+            _layout["secs.more"] = MoreBox.IsChecked == true ? "1" : "0";
             _layout["secs.live"] = Math.Round(LiveRow.ActualHeight).ToString(CultureInfo.InvariantCulture);
             _layout["secs.livebody"] = Math.Round(LiveBodyColumn.ActualWidth).ToString(CultureInfo.InvariantCulture);
         }
@@ -335,6 +339,7 @@ namespace NexaEmulator.Desktop
             }
 
             if (_session is not null) _session.ReplyDelay = delay.Value;
+            ShowFaultChips();
             Notify(NoticeLevel.Info, delay.Value == TimeSpan.Zero ? "자동 응답을 바로 보낸다." : "자동 응답을 " + Text((int)delay.Value.TotalMilliseconds) + "ms 늦춘다.");
         }
 
@@ -345,6 +350,7 @@ namespace NexaEmulator.Desktop
             if (_loading) return;
             var fault = SelectedReplyFault();
             if (_session is not null) _session.ReplyFault = fault;
+            ShowFaultChips();
             Notify(NoticeLevel.Info, fault == ReplyFault.None ? "자동 응답을 바르게 보낸다."
                 : fault == ReplyFault.WrongSystemBytes ? "자동 응답을 틀린 SystemBytes로 보낸다."
                 : "자동 응답 대신 " + fault + "을 보낸다.");
@@ -354,7 +360,46 @@ namespace NexaEmulator.Desktop
         {
             var hold = HoldSelectBox.IsChecked == true;
             if (_session is not null) _session.HoldSelect = hold;
+            ShowFaultChips();
             Notify(NoticeLevel.Info, hold ? "다음 연결부터 Select를 하지 않는다. 지금 연결은 그대로다('끊기'를 누르면 바로 본다)." : "다음 연결부터 Select를 한다.");
+        }
+
+        private void OnMoreChanged(object sender, RoutedEventArgs e) => ShowMore();
+
+        /// <summary>덜 쓰는 설정(타이머, 통신 이상 흉내)을 펴거나 접는다.</summary>
+        private void ShowMore() => MorePanel.Visibility = MoreBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>켜 둔 통신 이상을 칩으로 보인다. 설정을 접어 두어도 켜져 있는 것을 잊지 않게 한다.</summary>
+        private void ShowFaultChips()
+        {
+            var delay = ReplyDelay();
+            DelayChip.Visibility = delay is TimeSpan wait && wait > TimeSpan.Zero ? Visibility.Visible : Visibility.Collapsed;
+            if (delay is TimeSpan shown) DelayChipText.Text = "응답 지연 " + Text((int)shown.TotalMilliseconds) + "ms";
+            var fault = ReplyFaultBox.SelectedIndex > 0 ? (ReplyFaultBox.SelectedItem as ComboBoxItem)?.Content as string : null;
+            FaultChip.Visibility = fault is null ? Visibility.Collapsed : Visibility.Visible;
+            FaultChipText.Text = fault is null ? string.Empty : "틀린 응답: " + fault;
+            HoldChip.Visibility = HoldSelectBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>오늘의 기록 파일. 이름만 보이고 전체 경로는 풍선 도움말에 둔다.</summary>
+        private void ShowLiveFile()
+        {
+            var path = _logWriter.PathFor(DateTime.Now);
+            LiveFileText.Text = "기록 파일: " + System.IO.Path.GetFileName(path);
+            LiveFileText.ToolTip = path;
+        }
+
+        private void OnOpenLogFolder(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(_logWriter.Folder);
+                System.Diagnostics.Process.Start(_logWriter.Folder);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
+            {
+                Notify(NoticeLevel.Warning, "기록 폴더를 열지 못했다.", ex.Message);
+            }
         }
 
         private void OnDrop(object sender, RoutedEventArgs e) => DropConnection();
@@ -477,9 +522,11 @@ namespace NexaEmulator.Desktop
 
         private void ShowLiveCount()
         {
-            LiveCountText.Text = "보냄 " + _sentCount + " · 받음 " + _receivedCount + (_differentCount > 0 ? " · 형식 다름 " + _differentCount : string.Empty);
+            LiveCountText.Text = "보냄 " + _sentCount + " · 받음 " + _receivedCount;
+            LiveDifferentText.Text = "형식 다름 " + _differentCount;
+            LiveDifferentPill.Visibility = _differentCount > 0 ? Visibility.Visible : Visibility.Collapsed;
             LiveEmptyText.Visibility = _live.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            LiveFileText.Text = "기록 파일: " + _logWriter.PathFor(DateTime.Now);
+            ShowLiveFile();
         }
 
         private void OnLiveSelected(object sender, SelectionChangedEventArgs e)

@@ -377,10 +377,14 @@ namespace NexaEmulator.Tests
 
                 // 요청과 응답을 짝짓고 걸린 시간을 보인다. 고른 요청 아래에 응답이 나온다.
                 Assert.Equal(new[] { "77 ms", "77 ms", "40 ms", "40 ms" }, grid.Items.Cast<SecsLogRow>().Select(r => r.PairText));
-                Assert.Contains("── 응답 S6F12 · 221530200 · 77 ms 뒤 ──", Box(window, "ViewerBodyBox").Text);
+                Assert.Contains("── 응답 S6F12 · 22:15:30.200 · 77 ms 뒤 ──", Box(window, "ViewerBodyBox").Text);
+                // 붙여 쓴 시각은 읽기 쉽게 끊어 보이고, 찾기는 어느 쪽으로 적어도 된다.
+                Assert.Equal("22:15:30.123", grid.Items.Cast<SecsLogRow>().First().TimeText);
+                Assert.True(grid.Items.Cast<SecsLogRow>().First().Matches("22:15:30"));
+                Assert.True(grid.Items.Cast<SecsLogRow>().First().Matches("221530123"));
                 Assert.Contains("요청·응답 2쌍, 답 없는 요청 0, 가장 느린 응답 77 ms(S6F11 W)", ((TextBlock)window.FindName("ViewerSummaryText")).Text);
                 grid.SelectedIndex = 3;
-                Assert.Contains("── 요청 S2F41 W · 221531000 · 40 ms 앞 ──", Box(window, "ViewerBodyBox").Text);
+                Assert.Contains("── 요청 S2F41 W · 22:15:31.000 · 40 ms 앞 ──", Box(window, "ViewerBodyBox").Text);
                 Assert.Contains("LOT001", Box(window, "ViewerBodyBox").Text);
                 ((CheckBox)window.FindName("UnpairedOnlyBox")).IsChecked = true;
                 ((CheckBox)window.FindName("UnpairedOnlyBox")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -525,14 +529,15 @@ namespace NexaEmulator.Tests
                     Assert.StartsWith("받은 S2F41", bar.Current.Title);
                     Assert.Contains("형식이 SMD 정의와 다르다", bar.Current.Title);
                     Assert.Contains("개", bar.Current.Detail);
-                    Assert.EndsWith("형식 다름 1", ((TextBlock)window.FindName("LiveCountText")).Text);
+                    Assert.Equal("형식 다름 1", ((TextBlock)window.FindName("LiveDifferentText")).Text);
+                    Assert.Equal(Visibility.Visible, ((FrameworkElement)window.FindName("LiveDifferentPill")).Visibility);
                     bar.Hide();
                 });
                 await Within(host.SendAsync(2, 41, false, Item.L(Item.A("START"))));
                 await TestSupport.EventuallyAsync(() => On(() => window.LiveCount) == 9, "두 번째 메시지가 보이지 않는다");
                 _wpf.Run(() =>
                 {
-                    Assert.EndsWith("형식 다름 2", ((TextBlock)window.FindName("LiveCountText")).Text);
+                    Assert.Equal("형식 다름 2", ((TextBlock)window.FindName("LiveDifferentText")).Text);
                     Assert.Null(((NexaEmulator.Desktop.Controls.NoticeBar)window.FindName("NoticeBar")).Current);
                 });
             }
@@ -696,6 +701,62 @@ namespace NexaEmulator.Tests
             Assert.Equal("7002", saved["secs.port"]);
             Assert.Equal("본문", saved["grid.SecsLive.@hidden"]);
             Assert.EndsWith("example.smd", saved["secs.smd"]);
+        });
+
+        /// <summary>덜 쓰는 설정은 접혀 있고, 켜 둔 통신 이상은 접혀 있어도 칩으로 보인다. 펴 둔 것과 켜 둔 것은 다음 창에서도 같다.</summary>
+        [Fact]
+        public void Rarely_used_settings_fold_away_and_faults_left_on_stay_in_sight() => _wpf.Run(() =>
+        {
+            var layout = new LayoutStore();
+            Visibility Shown(Window w, string name) => ((FrameworkElement)w.FindName(name)).Visibility;
+            var window = Open(layout);
+            try
+            {
+                Assert.Equal(Visibility.Collapsed, Shown(window, "MorePanel"));
+                Assert.All(new[] { "DelayChip", "FaultChip", "HoldChip" }, chip => Assert.Equal(Visibility.Collapsed, Shown(window, chip)));
+
+                var more = (CheckBox)window.FindName("MoreBox");
+                more.IsChecked = true;
+                more.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal(Visibility.Visible, Shown(window, "MorePanel"));
+
+                Box(window, "ReplyDelayBox").Text = "300";
+                Assert.Equal(Visibility.Visible, Shown(window, "DelayChip"));
+                Assert.Equal("응답 지연 300ms", ((TextBlock)window.FindName("DelayChipText")).Text);
+                ((ComboBox)window.FindName("ReplyFaultBox")).SelectedIndex = (int)ReplyFault.S9F7;
+                Assert.Equal("틀린 응답: S9F7 틀린 데이터", ((TextBlock)window.FindName("FaultChipText")).Text);
+                var hold = (CheckBox)window.FindName("HoldSelectBox");
+                hold.IsChecked = true;
+                hold.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Equal(Visibility.Visible, Shown(window, "HoldChip"));
+
+                // 끄면 칩도 사라진다.
+                Box(window, "ReplyDelayBox").Text = "0";
+                Assert.Equal(Visibility.Collapsed, Shown(window, "DelayChip"));
+
+                // 기록 파일은 이름만 보이고 전체 경로는 풍선 도움말에 있다.
+                var file = (TextBlock)window.FindName("LiveFileText");
+                Assert.StartsWith("기록 파일: secs-", file.Text);
+                Assert.DoesNotContain(_folder, file.Text);
+                Assert.StartsWith(_folder, (string)file.ToolTip);
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            var next = Open(layout);
+            try
+            {
+                Assert.Equal(Visibility.Visible, Shown(next, "MorePanel"));
+                Assert.Equal(Visibility.Visible, Shown(next, "FaultChip"));
+                Assert.Equal(Visibility.Visible, Shown(next, "HoldChip"));
+                Assert.Equal(Visibility.Collapsed, Shown(next, "DelayChip"));
+            }
+            finally
+            {
+                next.Close();
+            }
         });
 
         [Fact]

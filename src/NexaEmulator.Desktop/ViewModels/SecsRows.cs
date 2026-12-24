@@ -76,17 +76,42 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Time => Entry.Time ?? string.Empty;
 
-        /// <summary>날짜를 뺀 시각(HH:mm:ss.fff). 날짜로 시작하지 않으면 그대로다.</summary>
+        /// <summary>날짜를 뺀 시각(HH:mm:ss.fff). 날짜로 시작하지 않으면 <see cref="TimeText"/> 그대로다.</summary>
         public string ShortTime
         {
             get
             {
-                var time = Time;
+                var time = TimeText;
                 return time.Length > 11 && time[4] == '-' && time[7] == '-' && time[10] == ' ' ? time.Substring(11) : time;
             }
         }
 
+        /// <summary>로그 뷰어의 시각. 구분 글자 없이 붙여 쓴 시각(221530123)은 읽기 쉽게 끊어 보인다(22:15:30.123). 그 밖에는 적힌 대로다.</summary>
+        public string TimeText
+        {
+            get
+            {
+                var time = Time.Trim();
+                if (time.Length == 0 || !time.All(c => c >= '0' && c <= '9')) return Time;
+                string Clock(string text) => text.Substring(0, 2) + ":" + text.Substring(2, 2) + ":" + text.Substring(4, 2) + (text.Length > 6 ? "." + text.Substring(6) : string.Empty);
+                switch (time.Length)
+                {
+                    case 6:
+                    case 9:
+                        return Clock(time);
+                    case 14:
+                    case 17:
+                        return time.Substring(0, 4) + "-" + time.Substring(4, 2) + "-" + time.Substring(6, 2) + " " + Clock(time.Substring(8));
+                    default:
+                        return Time;
+                }
+            }
+        }
+
         public string DirectionText => Entry.DirectionText;
+
+        /// <summary>방향 그림(Segoe MDL2): 보냄은 위로, 받음은 아래로. 방향을 모르면 없다.</summary>
+        public string DirectionGlyph => Entry.Direction == LogDirection.Sent ? "\uE74A" : Entry.Direction == LogDirection.Received ? "\uE74B" : string.Empty;
 
         /// <summary>보냄이면 참(색을 고를 때 쓴다).</summary>
         public bool IsSent => Entry.Direction == LogDirection.Sent;
@@ -108,6 +133,22 @@ namespace NexaEmulator.Desktop.ViewModels
                     case SecsCheck.Different: return "다름 " + Differences.Count;
                     case SecsCheck.Unknown: return "정의 없음";
                     case SecsCheck.Unreadable: return "읽지 못함";
+                    default: return string.Empty;
+                }
+            }
+        }
+
+        /// <summary>비교 칸의 색: 맞음은 success, 다름은 warning, 읽지 못함은 danger, 정의 없음은 muted. 비교하지 않았으면 빈 글(칸을 비운다).</summary>
+        public string CheckTone
+        {
+            get
+            {
+                switch (Check)
+                {
+                    case SecsCheck.Same: return "success";
+                    case SecsCheck.Different: return "warning";
+                    case SecsCheck.Unreadable: return "danger";
+                    case SecsCheck.Unknown: return "muted";
                     default: return string.Empty;
                 }
             }
@@ -176,7 +217,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public bool Matches(string search)
         {
             if (string.IsNullOrWhiteSpace(search)) return true;
-            var text = Time + " " + DirectionText + " " + SxFy.Replace(" ", string.Empty) + " " + SxFy + " " + Name + " " + SystemBytes + " " + CheckText + " " + PairText + " " + Preview;
+            var text = Time + " " + TimeText + " " + DirectionText + " " + SxFy.Replace(" ", string.Empty) + " " + SxFy + " " + Name + " " + SystemBytes + " " + CheckText + " " + PairText + " " + Preview;
             return search.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).All(word => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
