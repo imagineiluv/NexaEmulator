@@ -117,7 +117,11 @@ namespace NexaSimulator.Desktop
             FormatBox.SelectedIndex = 0;
             WriterBox.SelectedIndex = writer == EquipmentRole.Host ? 1 : 0;
             _loading = false;
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            SourceInitialized += (s, e) =>
+            {
+                ThemeManager.ApplyTitleBar(this);
+                ScreenFit.Apply(this);
+            };
             Loaded += (s, e) => LogBox.Focus();
             Closed += (s, e) => _typing.Stop();
             Build();

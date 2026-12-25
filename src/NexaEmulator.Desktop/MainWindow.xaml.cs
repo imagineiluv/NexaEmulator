@@ -109,7 +109,11 @@ namespace NexaEmulator.Desktop
             (ThemeManager.IsDark ? DarkThemeButton : LightThemeButton).IsChecked = true;
             _loading = false;
             ThemeManager.Changed += OnThemeApplied;
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            SourceInitialized += (s, e) =>
+            {
+                ThemeManager.ApplyTitleBar(this);
+                ScreenFit.Apply(this);
+            };
 
             DeviceList.ItemsSource = _devices;
             WorkflowList.ItemsSource = _workflowRows;

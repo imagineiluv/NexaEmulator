@@ -17,7 +17,11 @@ namespace NexaOps.Common.Wpf
             _topics = topics ?? throw new ArgumentNullException(nameof(topics));
             InitializeComponent();
             Title = product + " 도움말";
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            SourceInitialized += (s, e) =>
+            {
+                ThemeManager.ApplyTitleBar(this);
+                ScreenFit.Apply(this);
+            };
             PreviewKeyDown += OnKeyDown;
             TopicList.ItemsSource = _topics;
             TopicList.SelectedIndex = 0;

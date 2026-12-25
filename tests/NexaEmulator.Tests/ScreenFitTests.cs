@@ -50,5 +50,50 @@ namespace NexaEmulator.Tests
                 window.Close();
             }
         });
+
+        [Fact]
+        public void The_help_window_opens_inside_the_work_area() => _wpf.Run(() =>
+        {
+            var area = SystemParameters.WorkArea;
+            var window = Help(area.Left, area.Top);
+            window.Height = 5000;
+            window.Show();
+            try
+            {
+                WpfThread.Settle();
+                var bounds = new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight);
+                Assert.True(area.Contains(bounds), "창 " + bounds + "이 작업 영역 " + area + " 밖에 있다.");
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        /// <summary>시험과 캡처는 창을 일부러 모든 모니터 밖에 띄운다. 그 창을 사람이 보는 화면으로 끌어오지 않는다.</summary>
+        [Fact]
+        public void A_window_placed_outside_every_monitor_stays_there() => _wpf.Run(() =>
+        {
+            var window = Help(-10000, -10000);
+            window.Show();
+            try
+            {
+                WpfThread.Settle();
+                Assert.Equal(new Point(-10000, -10000), new Point(window.Left, window.Top));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        private static HelpWindow Help(double left, double top) =>
+            new HelpWindow("시험", HelpText.Load(typeof(SettingsWindow).Assembly))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = left,
+                Top = top,
+                ShowActivated = false,
+            };
     }
 }

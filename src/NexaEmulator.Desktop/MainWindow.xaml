@@ -331,47 +331,10 @@
     </Style>
   </Window.Resources>
 
-  <DockPanel>
+  <DockPanel SizeChanged="OnRootSizeChanged">
     <!-- ───────── 머리 ───────── -->
     <Border DockPanel.Dock="Top" Style="{StaticResource Nx.HeaderBar}">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-          <!-- 로고. 앱 아이콘(Assets\NexaEmulator.svg)과 같은 그림이다. 색은 테마를 따른다. -->
-          <Viewbox Width="30" Height="30" Margin="0,0,12,0">
-            <Canvas Width="96" Height="96">
-              <Rectangle Width="96" Height="96" RadiusX="20" RadiusY="20" Fill="{DynamicResource Nx.Accent}" />
-              <Path Stroke="{DynamicResource Nx.AccentText}" StrokeThickness="4">
-                <Path.Data>
-                  <RectangleGeometry Rect="16,34,46,46" RadiusX="5" RadiusY="5" />
-                </Path.Data>
-              </Path>
-              <Path Data="M68,18 A10,10 0 0 1 78,28 M68,8 A20,20 0 0 1 88,28" Stroke="{DynamicResource Nx.AccentText}" StrokeThickness="4"
-                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-              <Path Fill="{DynamicResource Nx.AccentText}">
-                <Path.Data>
-                  <GeometryGroup>
-                    <RectangleGeometry Rect="24,43,30,8" RadiusX="2" RadiusY="2" />
-                    <EllipseGeometry Center="27,67" RadiusX="3.5" RadiusY="3.5" />
-                    <EllipseGeometry Center="39,67" RadiusX="3.5" RadiusY="3.5" />
-                    <EllipseGeometry Center="51,67" RadiusX="3.5" RadiusY="3.5" />
-                    <EllipseGeometry Center="68,28" RadiusX="3.5" RadiusY="3.5" />
-                  </GeometryGroup>
-                </Path.Data>
-              </Path>
-            </Canvas>
-          </Viewbox>
-          <TextBlock Text="NexaEmulator" FontSize="{StaticResource Nx.FontTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <TextBlock x:Name="VersionText" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" Margin="8,4,0,0"
-                     VerticalAlignment="Center" />
-          <Border x:Name="SettingsChip" Style="{StaticResource Nx.Pill}" Margin="16,0,0,0" Padding="10,3">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="{StaticResource Nx.FontSmall}" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
-              <TextBlock x:Name="SettingsPathText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" MaxWidth="420"
-                         TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="OpenSettingsButton" AutomationProperties.Name="설정 열기" Click="OnOpenSettings" ToolTip="에뮬레이터 설정(emulator.yaml)을 골라 장치를 다시 띄운다 (Ctrl+O)">
             <StackPanel Orientation="Horizontal">
@@ -414,7 +377,42 @@
           <Button x:Name="HelpButton" Style="{StaticResource Nx.IconButton}" Margin="8,0,0,0" Content="&#xE897;" Click="OnHelp" AutomationProperties.Name="도움말"
                   ToolTip="도움말 (F1)" />
         </StackPanel>
-        <Grid />
+        <DockPanel VerticalAlignment="Center">
+          <!-- 로고. 앱 아이콘(Assets\NexaEmulator.svg)과 같은 그림이다. 색은 테마를 따른다. -->
+          <Viewbox Width="30" Height="30" Margin="0,0,12,0">
+            <Canvas Width="96" Height="96">
+              <Rectangle Width="96" Height="96" RadiusX="20" RadiusY="20" Fill="{DynamicResource Nx.Accent}" />
+              <Path Stroke="{DynamicResource Nx.AccentText}" StrokeThickness="4">
+                <Path.Data>
+                  <RectangleGeometry Rect="16,34,46,46" RadiusX="5" RadiusY="5" />
+                </Path.Data>
+              </Path>
+              <Path Data="M68,18 A10,10 0 0 1 78,28 M68,8 A20,20 0 0 1 88,28" Stroke="{DynamicResource Nx.AccentText}" StrokeThickness="4"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+              <Path Fill="{DynamicResource Nx.AccentText}">
+                <Path.Data>
+                  <GeometryGroup>
+                    <RectangleGeometry Rect="24,43,30,8" RadiusX="2" RadiusY="2" />
+                    <EllipseGeometry Center="27,67" RadiusX="3.5" RadiusY="3.5" />
+                    <EllipseGeometry Center="39,67" RadiusX="3.5" RadiusY="3.5" />
+                    <EllipseGeometry Center="51,67" RadiusX="3.5" RadiusY="3.5" />
+                    <EllipseGeometry Center="68,28" RadiusX="3.5" RadiusY="3.5" />
+                  </GeometryGroup>
+                </Path.Data>
+              </Path>
+            </Canvas>
+          </Viewbox>
+          <TextBlock Text="NexaEmulator" FontSize="{StaticResource Nx.FontTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock x:Name="VersionText" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" Margin="8,4,0,0"
+                     VerticalAlignment="Center" />
+          <Border x:Name="SettingsChip" Style="{StaticResource Nx.Pill}" Margin="16,0,0,0" Padding="10,3" HorizontalAlignment="Left">
+            <DockPanel>
+              <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8A5;" FontSize="{StaticResource Nx.FontSmall}" Margin="0,0,6,0" Foreground="{DynamicResource Nx.TextMuted}" />
+              <TextBlock x:Name="SettingsPathText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" MaxWidth="420"
+                         TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+          </Border>
+        </DockPanel>
       </DockPanel>
     </Border>
 
@@ -667,7 +665,7 @@
                     ToolTip="끌어서 옆 칸 너비를 바꾼다(두 번 누르면 처음 너비)" />
 
       <!-- ───────── 탭 ───────── -->
-      <TabControl Grid.Column="1" x:Name="Tabs" Style="{StaticResource Nx.Tabs}" SelectionChanged="OnTabChanged">
+      <TabControl Grid.Column="1" x:Name="Tabs" Style="{StaticResource Nx.Tabs}" SelectionChanged="OnTabChanged" SizeChanged="OnTabsSizeChanged">
 
         <!-- ── 워크플로우 ── -->
         <TabItem Header="워크플로우">
