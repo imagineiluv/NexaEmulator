@@ -182,6 +182,10 @@ namespace NexaSimulator.Desktop
                 AddLive(entry, settings.Role);
                 if (ReferenceEquals(_session, session)) TellScenarios(entry);
             }));
+            session.NoReply += systemBytes => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_closed) MarkNoReply(systemBytes, settings.T3);
+            }));
             // SMD는 화면 스레드에서만 만지므로 답도 화면 스레드에서 고른다. 도는 시나리오가 답할 것이 있으면 그것이 먼저다.
             session.ReplyPicker = async request =>
             {
@@ -376,6 +380,11 @@ namespace NexaSimulator.Desktop
             catch (OperationCanceledException)
             {
                 Notify(NoticeLevel.Warning, what + ": 연결을 멈춰서 그만뒀다.");
+            }
+            catch (SecsTimeoutException ex) when (SecsSession.IsNoReply(ex))
+            {
+                // 요청은 이미 나갔다. 보내지 못했다고 하면 같은 명령을 다시 보내게 된다.
+                Notify(NoticeLevel.Warning, what + " 답 없음.", "T3 " + session.Settings.T3 + "초 지남. 상대 상태 확인.");
             }
             catch (Exception ex) when (ex is SecsException || ex is System.IO.IOException || ex is ObjectDisposedException)
             {
@@ -592,6 +601,13 @@ namespace NexaSimulator.Desktop
 
             ShowLiveCount();
             ShowSendHint();
+        }
+
+        /// <summary>답을 받지 못한 요청의 줄에 표시한다. '기록 안 함'이거나 이미 지운 줄이면 없다.</summary>
+        private void MarkNoReply(uint systemBytes, int t3)
+        {
+            var row = _live.LastOrDefault(r => r.IsSent && r.Entry.Wait && r.Entry.SystemBytes == systemBytes);
+            row?.MarkNoReply("요청은 보냄. T3 " + t3 + "초 안에 답 없음.");
         }
 
         private void ShowLiveCount()

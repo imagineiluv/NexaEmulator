@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -705,6 +706,85 @@ namespace NexaSimulator.Tests
             var entries = SecsLog.Open(file).Entries;
             Assert.Equal(new[] { "S1F1 W", "S1F2", "S6F11 W", "S6F12", "S1F2", "S2F17 W", "S2F18", "S2F41", "S2F41" }, entries.Select(e => e.SxFy));
             Assert.All(entries, e => Assert.Null(e.Problem));
+        }
+
+        /// <summary>T3이 지난 것은 보내지 못한 것이 아니다. "보내지 못했다"로 알리면 같은 명령을 두 번 보내게 된다.</summary>
+        [Fact]
+        public async Task A_missing_reply_is_not_told_as_a_failed_send()
+        {
+            var port = FreePort();
+            SecsWindow window = null!;
+            _wpf.Run(() =>
+            {
+                window = Open();
+                Assert.True(window.OpenSmd(SampleSmd()));
+                Box(window, "PortBox").Text = port.ToString();
+                Box(window, "DeviceIdBox").Text = "3";
+                Box(window, "T3Box").Text = "1";
+                Assert.True(window.StartSession());
+            });
+
+            var received = 0;
+            var host = new SecsSession(new SecsSessionSettings { Role = EquipmentRole.Host, Mode = ConnectionMode.Active, Port = port, DeviceId = 3, T3 = 3, T5 = 1 })
+            {
+                // 첫 요청에만 답한다.
+                ReplyPicker = request => Task.FromResult(request.Stream == 6 && Interlocked.Increment(ref received) == 1 ? request.CreateReply(Item.B(0)) : null),
+            };
+            try
+            {
+                host.Start();
+                await TestSupport.EventuallyAsync(() => On(() => window.IsConnected), "창이 연결되지 않았다", 15000);
+                Task Send()
+                {
+                    Task send = Task.CompletedTask;
+                    _wpf.Run(() =>
+                    {
+                        Grid(window, "MessageGrid").SelectedItem = window.Smd.Messages.First(m => m.Name == "S6F11_LotStarted");
+                        send = window.SendSelectedAsync();
+                    });
+                    return Within(send);
+                }
+
+                await Send();
+                await Send();
+                Assert.Equal(2, Volatile.Read(ref received)); // 상대는 두 번째 요청도 받았다.
+                await TestSupport.EventuallyAsync(
+                    () => On(() => Grid(window, "LiveGrid").Items.Cast<SecsLogRow>().Count(r => r.IsUnanswered)) == 1, "답 없는 줄이 표시되지 않는다");
+                _wpf.Run(() =>
+                {
+                    var notice = ((NoticeBar)window.FindName("NoticeBar")).Current!;
+                    Assert.Equal(NoticeLevel.Warning, notice.Level);
+                    Assert.Equal("S6F11 S6F11_LotStarted 답 없음.", notice.Title);
+                    Assert.Equal("T3 1초 지남. 상대 상태 확인.", notice.Detail);
+                    var rows = Grid(window, "LiveGrid").Items.Cast<SecsLogRow>().ToArray();
+                    Assert.Equal(new[] { "S6F11 W", "S6F12", "S6F11 W" }, rows.Select(r => r.SxFy));
+                    Assert.Equal(new[] { "", "", "답 없음" }, rows.Select(r => r.PairText)); // 답을 받은 첫 줄은 그대로다.
+                    Assert.Equal("요청은 보냄. T3 1초 안에 답 없음.", rows[2].PairTip);
+                });
+
+                // 보낼 수 없는 것은 여전히 보내지 못했다고 알린다: 답할 요청이 없는 응답.
+                Task failed = Task.CompletedTask;
+                _wpf.Run(() =>
+                {
+                    Grid(window, "MessageGrid").SelectedItem = window.Smd.Messages.First(m => m.Name == "S2F18_DateTimeData");
+                    failed = window.SendSelectedAsync();
+                });
+                await Within(failed);
+                _wpf.Run(() =>
+                {
+                    Assert.Contains("보내지 못했다", ((NoticeBar)window.FindName("NoticeBar")).Current!.Title);
+                    Assert.Equal(3, window.LiveCount);
+                });
+            }
+            finally
+            {
+                await Within(host.DisposeAsync().AsTask());
+                _wpf.Run(() =>
+                {
+                    window.StopSession();
+                    window.Close();
+                });
+            }
         }
 
         [Fact]
