@@ -246,7 +246,7 @@ namespace NexaSimulator.Desktop.ViewModels
                 var parts = new List<string>();
                 if (Step.IsSend && !string.IsNullOrWhiteSpace(Step.Reply)) parts.Add("답 " + Step.Reply);
                 if (Step.IsReceive && !string.IsNullOrWhiteSpace(Step.Answer)) parts.Add("답 " + Step.Answer);
-                if (Step.Set is { Count: > 0 } set) parts.Add(set.Count == 1 ? set.Keys.First() + "=" + set.Values.First() : "값 " + set.Count + "개 변경");
+                if (Step.Set is { Count: > 0 } set) parts.Add(set.Count == 1 ? set.Keys.First() + "=" + ReceivedValues.Brief(set.Values.First() ?? string.Empty) : "값 " + set.Count + "개 변경");
                 if (Step.IsReceive || Step.IsWait) parts.Add(Step.WithinValue == TimeSpan.Zero ? "제한 없이 대기" : DurationText.Words(Step.WithinValue) + "까지 대기");
                 if (Step.UsesLink && Step.DelayValue > TimeSpan.Zero) parts.Add(DurationText.Words(Step.DelayValue) + " 쉬고 시작");
                 return parts.Count == 0 ? string.Empty : "   " + string.Join(" · ", parts);
@@ -325,6 +325,9 @@ namespace NexaSimulator.Desktop.ViewModels
 
         public string Default { get; }
 
+        /// <summary>좁은 칸에서 잘린 값을 모두 보인다. 비었으면 null.</summary>
+        public string? ValueTip => _value.Length == 0 ? null : _value;
+
         /// <summary>바꿔 보낼 값. 비우면 SMD의 값을 보낸다.</summary>
         public string Value
         {
@@ -334,6 +337,7 @@ namespace NexaSimulator.Desktop.ViewModels
                 if (_value == value) return;
                 _value = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ValueTip)));
                 _changed(Key, value);
             }
         }

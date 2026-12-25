@@ -334,10 +334,13 @@
                           <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="2*" />
                             <ColumnDefinition Width="3*" />
+                            <ColumnDefinition Width="Auto" />
                           </Grid.ColumnDefinitions>
                           <TextBlock Style="{StaticResource MonoCell}" FontSize="{StaticResource Nx.FontSmall}" Text="{Binding Label}" ToolTip="{Binding Path}" Margin="0,0,8,0" />
                           <TextBox Grid.Column="1" Padding="8,3" FontFamily="{StaticResource Nx.MonoFont}" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
-                                   AutomationProperties.Name="{Binding Path}" />
+                                   AutomationProperties.Name="{Binding Path}" ToolTip="{Binding ValueTip}" />
+                          <Button Grid.Column="2" Style="{StaticResource Nx.IconButton}" FontSize="{StaticResource Nx.FontSmall}" Width="28" Height="28" Margin="4,0,0,0"
+                                  Content="&#xE74B;" ToolTip="받은 값 넣기" Click="OnPickReceived" />
                           <TextBlock Grid.Column="1" FontFamily="{StaticResource Nx.MonoFont}" Margin="10,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                      Foreground="{DynamicResource Nx.TextSubtle}" TextTrimming="CharacterEllipsis" Text="{Binding Default}">
                             <TextBlock.Style>
@@ -356,7 +359,7 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <TextBlock Style="{StaticResource Nx.Muted}" FontSize="{StaticResource Nx.FontSmall}" TextWrapping="Wrap" Margin="0,2,0,0"
-                             Text="{}{n}: 되풀이 번호, {n:000}: 세 자리로, {now}: 지금 시각" />
+                             Text="{}{n}: 되풀이 번호, {n:000}: 세 자리로, {now}: 지금 시각, ↓ 단추: 앞 단계에서 받은 값" />
                 </StackPanel>
               </StackPanel>
             </ScrollViewer>

@@ -14,14 +14,21 @@ namespace NexaSimulator.Scenarios
 
         /// <summary>값을 바꾼 사본. 바꿀 것이 없으면 정의를 그대로 준다. 항목을 찾지 못하면 <see cref="SmdException"/>.</summary>
         /// <param name="round">되풀이 번호(<c>{n}</c>).</param>
-        public static SmdMessage Apply(SmdMessage definition, IReadOnlyDictionary<string, string>? values, long round)
+        public static SmdMessage Apply(SmdMessage definition, IReadOnlyDictionary<string, string>? values, long round) => Apply(definition, values, round, ReceivedBodies.None, false);
+
+        /// <param name="received">이 실행에서 받은 것(<c>{received:메시지/항목}</c>).</param>
+        /// <param name="sending">참이면 <c>{seq}</c>의 번호를 쓰고 넘긴다.</param>
+        internal static SmdMessage Apply(SmdMessage definition, IReadOnlyDictionary<string, string>? values, long round, ReceivedBodies received, bool sending)
         {
             if (values is null || values.Count == 0) return definition;
             var copy = SmdFile.Create().AddCopy(definition, definition.Name);
             foreach (var pair in values)
             {
                 var item = Find(copy, pair.Key, out var problem) ?? throw new SmdException(problem);
-                item.Value = Fill(pair.Value ?? string.Empty, round);
+                var text = Fill(pair.Value ?? string.Empty, round);
+                // 받은 값에 자리표시처럼 생긴 글자가 있어도 그대로 보내도록, 자리표시를 먼저 바꾼다.
+                if (ReceivedValues.IsIn(text)) item.SetLiteral(ReceivedValues.Fill(SmdValues.Resolve(text, sending), (message, key) => received.Read(message, key, item.Format)));
+                else item.Value = text;
             }
 
             return copy;

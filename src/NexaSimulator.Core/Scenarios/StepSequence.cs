@@ -88,6 +88,9 @@ namespace NexaSimulator.Scenarios
 
         // receive가 맞춘 메시지와 그 단계. 답을 고를 때(AnswerFor) 단계가 이미 지나갔어도 찾을 수 있게 둔다.
         private readonly List<Claim> _claims = new List<Claim>();
+
+        // 이름으로 받은 메시지의 본문. 보낼 값의 {received:메시지/항목}이 여기서 온다.
+        private ReceivedBodies _received = ReceivedBodies.None;
         private bool _entered;
 
         /// <param name="steps">검사를 마친 단계.</param>
@@ -133,33 +136,45 @@ namespace NexaSimulator.Scenarios
         {
             SecsStep? step = null;
             long round = 0;
+            ReceivedBodies received;
             lock (_gate)
             {
                 var number = link.Received.NumberOf(request);
                 var claim = _claims.LastOrDefault(c => ReferenceEquals(c.Link, link) && c.Number == number);
                 if (claim != null)
                 {
-                    (step, round) = (claim.Step, claim.Round);
+                    (step, round, received) = (claim.Step, claim.Round, claim.Received);
                 }
                 else
                 {
+                    received = _received;
+                    _cursors.TryGetValue(link, out var cursor);
                     foreach (var (next, at) in Upcoming())
                     {
                         if (!next.IsReceive || !ReferenceEquals(_link(next), link)) continue;
-                        if (!Matches(link.Smd, next.Receive!, request.Stream, request.Function, request.Root, next.Values).Same) continue;
-                        (step, round) = (next, at);
-                        break;
+                        if (Matches(link.Smd, next.Receive!, request.Stream, request.Function, request.Root, next.Values).Same)
+                        {
+                            (step, round) = (next, at);
+                            received = received.With(link.Smd, next.Receive!, request.Root);
+                            break;
+                        }
+
+                        // 이 요청보다 먼저 왔지만 아직 그 단계에 이르지 않은 메시지의 값도 답에 쓸 수 있다.
+                        var earlier = link.Received.After(cursor).FirstOrDefault(m => m.Number < number && Matches(link.Smd, next.Receive!, m.Entry.Stream, m.Entry.Function, m.Entry.Body?.Item, next.Values).Same);
+                        if (earlier is null) continue;
+                        cursor = earlier.Number;
+                        received = received.With(link.Smd, next.Receive!, earlier.Entry.Body?.Item);
                     }
                 }
             }
 
-            return step is null ? null : Answer(link, step, round, request);
+            return step is null ? null : Answer(link, step, round, received, request);
         }
 
         /// <summary>돌기 전에, 이 메시지는 첫 단계(receive)가 맞춘 것으로 적어 둔다. 메시지를 받아 시작하는 시나리오가 쓴다.</summary>
         internal void ClaimFirst(IStepLink link, ReceivedMessage message)
         {
-            lock (_gate) _claims.Add(new Claim(link, message.Number, _steps[0], 0));
+            lock (_gate) _claims.Add(new Claim(link, message.Number, _steps[0], 0, _received.With(link.Smd, _steps[0].Receive!, message.Entry.Body?.Item)));
         }
 
         /// <summary>메시지가 적어 둔 것(SxFy 또는 SMD의 이름)과 맞는지. 이름이면 그 정의와 형식이(시키면 값도) 맞아야 한다.</summary>
@@ -172,12 +187,12 @@ namespace NexaSimulator.Scenarios
             return (differences.Count == 0, true, string.Join(" / ", differences));
         }
 
-        private static SecsMessage? Answer(IStepLink link, SecsStep step, long round, SecsMessage request)
+        private static SecsMessage? Answer(IStepLink link, SecsStep step, long round, ReceivedBodies received, SecsMessage request)
         {
             if (string.IsNullOrWhiteSpace(step.Answer)) return null;
             var definition = StepChecker.Find(link.Smd, step.Answer!);
             if (definition is null) return null;
-            return definition.Function == 0 ? request.CreateAbort() : request.CreateReply(StepValues.Apply(definition, step.Set, round).Body?.ToItem(sending: true));
+            return definition.Function == 0 ? request.CreateAbort() : request.CreateReply(StepValues.Apply(definition, step.Set, round, received, true).Body?.ToItem(sending: true));
         }
 
         private async Task<bool> RunListAsync(IReadOnlyList<SecsStep> steps, long rounds, string prefix, CancellationToken stop)
@@ -253,7 +268,7 @@ namespace NexaSimulator.Scenarios
             return (true, "붙었다(" + (DateTimeOffset.Now - started).TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + "초)", "연결됨");
         }
 
-        private static async Task<(bool Ok, string Text, string Brief)> SendAsync(SecsStep step, IStepLink link, long round, CancellationToken stop)
+        private async Task<(bool Ok, string Text, string Brief)> SendAsync(SecsStep step, IStepLink link, long round, CancellationToken stop)
         {
             var definition = StepChecker.Find(link.Smd, step.Send!);
             if (definition is null) return (false, "SMD에 메시지 '" + step.Send!.Trim() + "'가 없다.", "SMD에 메시지 없음");
@@ -261,7 +276,9 @@ namespace NexaSimulator.Scenarios
             SecsMessage? reply;
             try
             {
-                var body = StepValues.Apply(definition, step.Set, round).Body?.ToItem(sending: true);
+                ReceivedBodies received;
+                lock (_gate) received = _received;
+                var body = StepValues.Apply(definition, step.Set, round, received, true).Body?.ToItem(sending: true);
                 reply = await StoppableAsync(link.SendAsync(definition.Stream, definition.Function, definition.Wait, body, definition.Name), stop);
             }
             catch (OperationCanceledException) when (!stop.IsCancellationRequested)
@@ -288,6 +305,7 @@ namespace NexaSimulator.Scenarios
                 if (reply is null) return (false, definition.Name + "은 답을 기다리는 요청(W)이 아니어서 reply를 볼 수 없다.", "답 없는 메시지");
                 var (same, sameSxFy, differences) = Matches(link.Smd, step.Reply!, reply.Stream, reply.Function, reply.Root, step.Values);
                 if (!same) return (false, "답 " + replyText + "이 reply(" + step.Reply!.Trim() + ")와 다르다" + (sameSxFy ? ": " + differences : "."), "답이 다름: " + replyText);
+                lock (_gate) _received = _received.With(link.Smd, step.Reply!, reply.Root);
             }
 
             return (true, "보냄: " + title + (reply is null ? string.Empty : " → 답 " + replyText), reply is null ? "보냄" : "보냄, 답 " + replyText);
@@ -300,6 +318,7 @@ namespace NexaSimulator.Scenarios
             while (true)
             {
                 LogEntry? found = null;
+                var received = ReceivedBodies.None;
                 lock (_gate)
                 {
                     _cursors.TryGetValue(link, out var cursor);
@@ -311,7 +330,8 @@ namespace NexaSimulator.Scenarios
                         {
                             found = entry;
                             _cursors[link] = message.Number;
-                            _claims.Add(new Claim(link, message.Number, step, round));
+                            received = _received = _received.With(link.Smd, step.Receive!, entry.Body?.Item);
+                            _claims.Add(new Claim(link, message.Number, step, round, received));
                             if (_claims.Count > MaxClaims) _claims.RemoveAt(0);
                             frame.Passed = true;
                             break;
@@ -326,6 +346,19 @@ namespace NexaSimulator.Scenarios
                     var other = link.Role == EquipmentRole.Host ? EquipmentRole.Equipment : EquipmentRole.Host;
                     var name = SmdCheck.Find(link.Smd, found.Stream, found.Function, found.Body?.Item, other).Definition?.Name ?? string.Empty;
                     var answer = found.Wait && !string.IsNullOrWhiteSpace(step.Answer) ? StepChecker.Find(link.Smd, step.Answer!) : null;
+                    if (answer != null)
+                    {
+                        try
+                        {
+                            // 답은 연결이 따로 고른다(AnswerFor). 받은 값을 넣지 못해 답이 나가지 않았으면 여기서 알린다.
+                            _ = StepValues.Apply(answer, step.Set, round, received, false).Body?.ToItem();
+                        }
+                        catch (SmdException ex)
+                        {
+                            return (false, found.SxFy + "을 받았지만 답 " + answer.Name + "을 만들지 못했다. " + ex.Message, "답을 만들지 못함");
+                        }
+                    }
+
                     return (true, "받음: " + found.SxFy + (name.Length > 0 ? " " + name : string.Empty) + (answer is null ? string.Empty : " → 답 " + answer.SxFy + " " + answer.Name), answer is null ? "받음" : "받음, 답 " + answer.SxFy);
                 }
 
@@ -430,12 +463,13 @@ namespace NexaSimulator.Scenarios
 
         private sealed class Claim
         {
-            public Claim(IStepLink link, long number, SecsStep step, long round)
+            public Claim(IStepLink link, long number, SecsStep step, long round, ReceivedBodies received)
             {
                 Link = link;
                 Number = number;
                 Step = step;
                 Round = round;
+                Received = received;
             }
 
             public IStepLink Link { get; }
@@ -445,6 +479,9 @@ namespace NexaSimulator.Scenarios
             public SecsStep Step { get; }
 
             public long Round { get; }
+
+            /// <summary>이 메시지까지 받은 것. 답을 늦게 골라도 그 뒤에 받은 값이 섞이지 않는다.</summary>
+            public ReceivedBodies Received { get; }
         }
     }
 }

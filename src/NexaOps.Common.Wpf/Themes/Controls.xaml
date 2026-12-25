@@ -758,7 +758,10 @@
             <Border.Effect>
               <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.15" Direction="270" />
             </Border.Effect>
-            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+            <!-- 항목이 많아 화면보다 길면 스크롤한다. -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" CanContentScroll="True">
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+            </ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
