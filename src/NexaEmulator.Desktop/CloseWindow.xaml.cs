@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using NexaEmulator.Runtime;
-using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
 {
@@ -22,7 +21,7 @@ namespace NexaEmulator.Desktop
         {
             InitializeComponent();
             MessageText.Text = message ?? throw new ArgumentNullException(nameof(message));
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            DesignTheme.Follow(this);
             Loaded += (s, e) => CancelButton.Focus();
         }
 
@@ -36,8 +35,8 @@ namespace NexaEmulator.Desktop
             var listening = devices.Where(d => d.IsListening).ToList();
             if (listening.Count == 0) return null;
             var clients = listening.Sum(d => d.ConnectedClientCount);
-            return "장치 " + listening.Count + "대가 접속을 받는 중이다. " +
-                   (clients == 0 ? "끄면 클라이언트가 붙지 못한다." : "지금 붙어 있는 클라이언트 연결 " + clients + "개가 끊긴다.");
+            return "장치 " + listening.Count + "대 접속 대기 중. " +
+                   (clients == 0 ? "끄면 클라이언트 접속 불가." : "끄면 클라이언트 연결 " + clients + "개 끊김.");
         }
 
         private void OnCloseClick(object sender, RoutedEventArgs e) => DialogResult = true;

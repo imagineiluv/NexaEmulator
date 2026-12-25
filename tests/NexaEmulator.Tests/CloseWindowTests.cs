@@ -36,13 +36,13 @@ namespace NexaEmulator.Tests
             Assert.Null(CloseWindow.Describe(devices)); // 아직 띄우지 않았다.
 
             await first.StartAsync();
-            Assert.Equal("장치 1대가 접속을 받는 중이다. 끄면 클라이언트가 붙지 못한다.", CloseWindow.Describe(devices));
+            Assert.Equal("장치 1대 접속 대기 중. 끄면 클라이언트 접속 불가.", CloseWindow.Describe(devices));
 
             await second.StartAsync();
             using var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, second.LocalEndPoint!.Port);
             await TestSupport.EventuallyAsync(() => second.ConnectedClientCount == 1, "클라이언트가 붙지 않았다");
-            Assert.Equal("장치 2대가 접속을 받는 중이다. 지금 붙어 있는 클라이언트 연결 1개가 끊긴다.", CloseWindow.Describe(devices));
+            Assert.Equal("장치 2대 접속 대기 중. 끄면 클라이언트 연결 1개 끊김.", CloseWindow.Describe(devices));
         }
 
         [Theory]

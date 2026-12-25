@@ -84,6 +84,7 @@
     <Compile Include="ClientToolSafetyTests.cs" />
     <Compile Include="ClientToolTests.cs" />
     <Compile Include="CloseWindowTests.cs" />
+    <Compile Include="DesignWindowTests.cs" />
     <Compile Include="ClientWriterTests.cs" />
     <Compile Include="CommFaultTests.cs" />
     <Compile Include="CompactWorkflowTests.cs" />

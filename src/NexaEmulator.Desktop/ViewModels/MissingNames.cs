@@ -95,7 +95,7 @@ namespace NexaEmulator.Desktop.ViewModels
 
         /// <summary>파일 모두와, 항목이 다른 블록에 있으면 그 블록.</summary>
         public string Tip => string.Join(Environment.NewLine, Use.Files) +
-            (Use.Elsewhere.Count == 0 ? string.Empty : Environment.NewLine + "같은 이름의 항목이 " + string.Join(", ", Use.Elsewhere) + "에 있다.");
+            (Use.Elsewhere.Count == 0 ? string.Empty : Environment.NewLine + "같은 이름의 항목이 있는 곳: " + string.Join(", ", Use.Elsewhere));
 
         public IReadOnlyList<string> Suggestions => Use.Suggestions;
 

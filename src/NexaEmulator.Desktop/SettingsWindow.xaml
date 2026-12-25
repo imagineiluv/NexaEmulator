@@ -8,8 +8,6 @@
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <!-- 이 창만 NexaFramework.Design.Wpf를 쓴다. 다른 창은 NexaOps.Common.Wpf의 모양 그대로다.
-             밝게/어둡게는 ThemeManager를 따라 코드에서 맞춘다. nexa-default가 이 제품의 파란색과 가장 가깝다. -->
         <nexa:NexaTheme Density="Compact" Profile="nexa-default" />
       </ResourceDictionary.MergedDictionaries>
 
