@@ -75,6 +75,7 @@
       <DependentUpon>NoticeBar.xaml</DependentUpon>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="ScreenFit.cs" />
     <Compile Include="ThemeManager.cs" />
     <Compile Include="TrimmedToolTip.cs" />
   </ItemGroup>
