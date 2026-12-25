@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Threading.Tasks;
 using NexaOps.Common;
 using NexaSimulator.Configuration;
+using NexaSimulator.Scenarios;
 using NexaSimulator.Secs;
 
 namespace NexaSimulator.Runtime
@@ -134,6 +135,14 @@ namespace NexaSimulator.Runtime
                 if (toFix > 0) warnings.Add("SMD 정의에 고칠 곳이 " + toFix + "군데 있다(" + smdPath + "). 화면의 \"SMD 검사\"로 본다.");
             }
 
+            var scenarios = new List<Scenario>();
+            if (root.Resolve(settings.ScenarioFolder) is string folder)
+            {
+                // 시나리오가 하나라도 틀리면 띄우지 않는다. 빠진 채로 돌면 알아채기 어렵다.
+                var problems = ScenarioSet.Load(folder, smd, scenarios);
+                if (problems.Count > 0) return new SecsRuntime(settings, null, "시나리오에 고칠 곳이 있다. " + string.Join(" / ", problems));
+            }
+
             SecsLogWriter? log = null;
             if (root.Logs?.Enabled != false)
             {
@@ -142,6 +151,7 @@ namespace NexaSimulator.Runtime
             }
 
             var link = new SecsLink(settings, smd, log);
+            link.Scenarios.Use(scenarios);
             beforeStart?.Invoke(link);
             link.Start();
             return new SecsRuntime(settings, link, null, warnings);

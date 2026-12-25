@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NexaSimulator.Configuration;
+using NexaSimulator.Scenarios;
 using NexaSimulator.Secs;
 using NexaGEM.Abstractions;
 
@@ -40,7 +41,7 @@ namespace NexaSimulator.Runtime
     /// 받은 요청에 SMD의 응답 정의로 답하고, 오간 메시지를 기록 파일에 남기고, 가장 최근 것을 기억한다.
     /// </summary>
     /// <remarks>이벤트는 통신 스레드에서 난다.</remarks>
-    public sealed class SecsLink : IAsyncDisposable
+    public sealed class SecsLink : IStepLink, IAsyncDisposable
     {
         /// <summary>기억하는 최근 메시지 수.</summary>
         public const int MaxRecent = 500;
@@ -69,9 +70,11 @@ namespace NexaSimulator.Runtime
             _role = session.Role;
             var mode = settings.ReplyMode();
             _session = new SecsSession(session);
+            Scenarios = new ScenarioEngine(this);
             _session.ReplyPicker = async request =>
             {
-                var reply = ReplyFinder.Find(Smd, request, _role, mode);
+                // 도는 시나리오가 답할 것이 있으면 그것이 먼저다.
+                var reply = Scenarios.AnswerFor(request) ?? ReplyFinder.Find(Smd, request, _role, mode);
                 // 그 요청의 정의에 적힌 응답 지연.
                 var delay = ReplyFinder.DelayFor(Smd, request, _role);
                 if (reply is not null && delay > TimeSpan.Zero) await Task.Delay(delay).ConfigureAwait(false);
@@ -81,6 +84,7 @@ namespace NexaSimulator.Runtime
             {
                 _state = text;
                 StateChanged?.Invoke(this, connected, text);
+                Scenarios.OnConnected(connected);
             };
             _session.Message += OnMessage;
         }
@@ -91,6 +95,15 @@ namespace NexaSimulator.Runtime
 
         /// <summary>메시지 정의.</summary>
         public SmdFile Smd { get; }
+
+        /// <summary>이 연결이 맡은 쪽.</summary>
+        public EquipmentRole Role => _role;
+
+        /// <summary>받은 메시지("기록 안 함"도 넣는다). 단계의 receive가 여기서 찾는다.</summary>
+        public ReceivedMessages Received { get; } = new ReceivedMessages();
+
+        /// <summary>이 연결에서 도는 시나리오.</summary>
+        public ScenarioEngine Scenarios { get; }
 
         /// <summary>HSMS Selected 상태인지.</summary>
         public bool IsConnected => _session.IsConnected;
@@ -150,6 +163,7 @@ namespace NexaSimulator.Runtime
         public async ValueTask DisposeAsync()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            Scenarios.StopAll("연결을 닫아 멈췄다.");
             try
             {
                 await _session.DisposeAsync().ConfigureAwait(false);
@@ -161,6 +175,14 @@ namespace NexaSimulator.Runtime
         }
 
         private void OnMessage(LogEntry entry)
+        {
+            var received = entry.Direction == LogDirection.Received ? Received.Add(entry) : null;
+            Record(entry);
+            if (received != null) Scenarios.OnReceived(received);
+        }
+
+        /// <summary>정의와 견주고, 기록 파일에 남기고, 알린다("기록 안 함" 메시지는 빼고).</summary>
+        private void Record(LogEntry entry)
         {
             var sender = entry.Direction == LogDirection.Sent ? _role : entry.Direction == LogDirection.Received ? Other(_role) : (EquipmentRole?)null;
             SmdMessage? definition = null;

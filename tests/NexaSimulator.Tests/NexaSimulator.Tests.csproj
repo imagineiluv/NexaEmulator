@@ -72,6 +72,7 @@
   <ItemGroup>
     <Compile Include="HelpTests.cs" />
     <Compile Include="ProgramTests.cs" />
+    <Compile Include="ScenarioTests.cs" />
     <Compile Include="SecsLinkTests.cs" />
     <Compile Include="SecsLogTests.cs" />
     <Compile Include="SecsSessionTests.cs" />

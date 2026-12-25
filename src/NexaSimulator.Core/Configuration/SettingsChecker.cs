@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using NexaOps.Common;
+using NexaSimulator.Scenarios;
 using NexaSimulator.Secs;
 
 namespace NexaSimulator.Configuration
@@ -54,6 +55,7 @@ namespace NexaSimulator.Configuration
                     continue;
                 }
 
+                var definitions = SmdFile.Create();
                 var smdPath = settings.Resolve(link.SmdFile);
                 if (smdPath is null)
                 {
@@ -67,14 +69,23 @@ namespace NexaSimulator.Configuration
                 {
                     try
                     {
-                        var smd = SmdFile.Load(smdPath);
+                        var smd = definitions = SmdFile.Load(smdPath);
                         if (smd.Messages.Count == 0) Add(CheckLevel.Warning, "SMD에 메시지가 없다: " + smdPath);
                         foreach (var problem in SmdLint.Check(smd).Where(p => !p.IsNote)) Add(CheckLevel.Warning, "SMD " + problem);
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SmdException || ex is System.Xml.XmlException)
                     {
                         Add(CheckLevel.Error, "SMD를 읽지 못했다(" + smdPath + "): " + ex.Message);
+                        continue; // 시나리오를 견줄 정의가 없다.
                     }
+                }
+
+                if (settings.Resolve(link.ScenarioFolder) is string folder)
+                {
+                    var scenarios = new List<Scenario>();
+                    var problems = ScenarioSet.Load(folder, definitions, scenarios);
+                    foreach (var problem in problems) Add(CheckLevel.Error, "시나리오 " + problem);
+                    if (problems.Count == 0 && scenarios.Count == 0) Add(CheckLevel.Warning, "시나리오 폴더에 *" + Scenario.Extension + " 파일이 없다: " + folder);
                 }
             }
 

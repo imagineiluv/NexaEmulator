@@ -1,0 +1,16 @@
+# 시나리오 예제(지어낸 것): 호스트가 시작 명령을 보내면 답하고, LOT 시작과 끝 이벤트를 보낸다.
+name: LOT 진행
+start: received                    # 첫 단계의 메시지를 받으면. manual(직접), connected(연결되면), every 10s(10초마다)도 있다
+steps:
+  - receive: S2F41_Start
+    answer: S2F42_HostCommandAck   # 자동 응답 대신 보낼 답
+    set: { HCACK: 4 }              # 보낼 값만 바꾼다. SMD는 그대로다
+  - delay: 500ms
+  - send: S6F11_LotStarted
+    reply: S6F12
+  - repeat: 3                      # 0이면 멈출 때까지
+    steps:
+      - send: S6F11_LotEnded
+        set: { DATAID: "{n}", LOTID: "LOT{n:000}" }   # {n}은 되풀이 번호
+        reply: S6F12
+      - delay: 200ms

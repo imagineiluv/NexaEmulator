@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using NexaGEM.Abstractions;
 using NexaOps.Common;
 using NexaSimulator.Configuration;
+using NexaSimulator.Scenarios;
 using NexaSimulator.Secs;
 using NexaSimulator.Testing;
 
@@ -56,6 +57,7 @@ namespace NexaSimulator.Runtime
     {
         public const string Usage =
             "사용법: NexaSimulator.Console.exe <설정 파일.yaml> [--check [--strict]] [--verbose] [--seconds N] [--remote 포트]\n" +
+            "        NexaSimulator.Console.exe <설정 파일.yaml> --run <시나리오 이름> [--verbose] [--seconds N]\n" +
             "        NexaSimulator.Console.exe <설정 파일.yaml> --expect <기대 파일.yaml> [--report <결과.xml|.trx>]\n" +
             "        NexaSimulator.Console.exe --smd-from-log <SECS 로그> [--out <파일.smd>] [--log-format 이름] [--log-writer host] [--names <기존.smd>] [--formats 폴더]\n" +
             "        NexaSimulator.Console.exe --version\n" +
@@ -63,10 +65,12 @@ namespace NexaSimulator.Runtime
             "  창 없이 설정 파일의 SECS 연결(HSMS)을 띄운다. Ctrl+C(또는 창 닫기)로 끝낸다.\n" +
             "  받은 요청에는 연결의 SMD로 답하고, 오간 메시지는 기록 폴더의 secs-이름-날짜.log에 남긴다.\n" +
             "\n" +
-            "  --check       띄우지 않고 설정과 SMD를 검사한다(없는 파일, 읽지 못한 SMD, 겹치는 포트). 오류가 있으면 종료 코드 2.\n" +
+            "  --check       띄우지 않고 설정과 SMD, 시나리오를 검사한다(없는 파일, 읽지 못한 SMD, 겹치는 포트). 오류가 있으면 종료 코드 2.\n" +
             "  --strict      --check에서 경고가 있어도 종료 코드 2로 끝낸다.\n" +
             "  --verbose, -v 오간 메시지를 모두 보인다. 없으면 연결 상태와, SMD 정의와 형식이 다른 메시지만.\n" +
             "  --seconds N   N초 돌고 끝낸다(시험·스크립트용). --expect와 같이 쓰면 기대 파일의 timeout보다 짧을 때 그만큼만 본다.\n" +
+            "  --run N       이름(또는 확장자를 뺀 파일 이름)이 N인 시나리오를, 붙은 뒤 한 번 돌리고 끝낸다. 저절로 시작하는 시나리오는 돌리지 않는다.\n" +
+            "                실패하거나 --seconds 안에 끝나지 않으면 종료 코드 4, 그 전에 멈추면 8.\n" +
             "  --expect F    기대 시험: 띄운 뒤 기대 파일 F의 secs 단계(붙을 때까지 기다리기, 보내고 답 보기, 받을 때까지 기다리기)를 차례로 한다.\n" +
             "                F에 * ?를 쓰면(예: \"*.expect.yaml\") 맞는 파일을 이름 순으로 하나씩 돌린다(파일마다 새로 띄운다).\n" +
             "                끝나면 닫고, 실패한 단계가 있으면 종료 코드 4, 그 전에 멈추면 8.\n" +
@@ -102,6 +106,9 @@ namespace NexaSimulator.Runtime
 
         /// <summary><c>--seconds</c>: 이만큼 돌고 끝낸다. 없으면 멈추라고 할 때까지.</summary>
         public TimeSpan? Duration { get; set; }
+
+        /// <summary><c>--run</c>: 한 번 돌리고 끝낼 시나리오의 이름.</summary>
+        public string? RunName { get; set; }
 
         /// <summary><c>--expect</c>: 기대 파일(파일 이름에 * ?를 쓸 수 있다).</summary>
         public string? ExpectPath { get; set; }
@@ -179,6 +186,9 @@ namespace NexaSimulator.Runtime
                         break;
                     }
 
+                    case "--run":
+                        options.RunName = Value(ref i, arg, "\"LOT 진행\"");
+                        break;
                     case "--expect":
                         options.ExpectPath = Value(ref i, arg, "lot.expect.yaml");
                         break;
@@ -239,6 +249,7 @@ namespace NexaSimulator.Runtime
             if (!options.Help && !options.ShowVersion && options.SettingsPath.Length == 0) throw new ArgumentException("설정 파일을 준다.");
             if (options.Strict && !options.CheckOnly) throw new ArgumentException("--strict는 --check와 같이 쓴다.");
             if (options.ReportPath != null && options.ExpectPath is null) throw new ArgumentException("--report는 --expect와 같이 쓴다.");
+            if (options.RunName != null && (options.CheckOnly || options.ExpectPath != null)) throw new ArgumentException("--run은 --check나 --expect와 같이 쓰지 않는다.");
             if (options.ExpectPath != null && options.CheckOnly) throw new ArgumentException("--expect는 --check와 같이 쓰지 않는다(띄워야 본다).");
             return options;
         }
@@ -320,6 +331,8 @@ namespace NexaSimulator.Runtime
             AppLog.Logged += OnLogged;
             try
             {
+                if (options.RunName != null)
+                    return await RunHostAsync(settings, options, console, (host, failed) => RunScenarioAsync(options, console, stop, host)).ConfigureAwait(false);
                 if (expectations is null)
                     return await RunHostAsync(settings, options, console, (host, failed) => WaitAsync(options, console, failed, stop, host)).ConfigureAwait(false);
                 if (expectations.Count == 1)
@@ -350,7 +363,11 @@ namespace NexaSimulator.Runtime
             {
                 try
                 {
-                    host = SimulatorHost.Start(settings, link => Watch(link, console, options.Verbose));
+                    host = SimulatorHost.Start(settings, link =>
+                    {
+                        link.Scenarios.AutoStart = options.RunName is null;
+                        Watch(link, console, options.Verbose, options.Verbose || options.RunName != null);
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -405,6 +422,50 @@ namespace NexaSimulator.Runtime
 
             console.Write(null, null, "닫는 중…");
             return failed ? HeadlessExitCode.Link : HeadlessExitCode.Ok;
+        }
+
+        /// <summary><c>--run</c>: 붙기를 기다려 시나리오를 한 번 돌리고 결과를 종료 코드로 낸다. 같은 이름이 여러 연결에 있으면 모두 돌린다.</summary>
+        private static async Task<int> RunScenarioAsync(HeadlessOptions options, ConsoleLines console, CancellationToken stop, SimulatorHost host)
+        {
+            var name = options.RunName!.Trim();
+            bool Same(string text) => string.Equals(text, name, StringComparison.OrdinalIgnoreCase);
+            var all = host.Secs.Where(s => s.Link != null).SelectMany(s => s.Link!.Scenarios.Scenarios.Select(x => (Link: s.Link!, Scenario: x))).ToList();
+            var chosen = all.Where(x => Same(x.Scenario.DisplayName)).ToList();
+            if (chosen.Count == 0) chosen = all.Where(x => x.Scenario.Path != null && Same(Scenario.NameOf(x.Scenario.Path))).ToList();
+            if (chosen.Count == 0)
+            {
+                console.Write(null, "오류", "시나리오 '" + name + "'가 없다. " + (all.Count == 0
+                    ? "설정의 연결에 scenarioFolder를 적는다."
+                    : "있는 시나리오: " + string.Join(", ", all.Select(x => x.Scenario.DisplayName).Distinct())));
+                return HeadlessExitCode.Settings;
+            }
+
+            options.Started?.Invoke(host);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            if (options.Duration is TimeSpan duration) limit.CancelAfter(duration);
+            var runs = await Task.WhenAll(chosen.Select(x => RunOnceAsync(x.Link, x.Scenario, limit.Token))).ConfigureAwait(false);
+            console.Write(null, null, "닫는 중…");
+            if (stop.IsCancellationRequested) return HeadlessExitCode.Stopped;
+            if (runs.All(r => r?.State == ScenarioRunState.Done)) return HeadlessExitCode.Ok;
+            if (limit.IsCancellationRequested) console.Write(null, "실패", options.Duration!.Value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초 안에 끝나지 않았다.");
+            return HeadlessExitCode.ExpectationFailed;
+        }
+
+        private static async Task<ScenarioRun?> RunOnceAsync(SecsLink link, Scenario scenario, CancellationToken stop)
+        {
+            try
+            {
+                while (!link.IsConnected) await Task.Delay(StepSequence.PollInterval, stop).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+
+            var run = link.Scenarios.Start(scenario, "--run");
+            if (run is null) return null;
+            using (stop.Register(() => run.Stop())) await run.Completion.ConfigureAwait(false);
+            return run;
         }
 
         /// <summary>
@@ -531,17 +592,33 @@ namespace NexaSimulator.Runtime
                 console.Write(runtime.Name, null,
                     (settings.IsHost ? "호스트" : "장비") + " · " +
                     (session.Mode == ConnectionMode.Active ? "접속할 곳 " : "받는 곳 ") + session.Address + ":" + session.Port.ToString(CultureInfo.InvariantCulture) +
-                    " · 정의 " + runtime.Link.Smd.Messages.Count + "개");
+                    " · 정의 " + runtime.Link.Smd.Messages.Count + "개" +
+                    (runtime.Link.Scenarios.Scenarios.Count == 0 ? string.Empty : " · 시나리오 " + runtime.Link.Scenarios.Scenarios.Count + "개(저절로 시작 " + runtime.Link.Scenarios.Scenarios.Count(s => s.IsAutomatic) + "개)"));
                 foreach (var warning in runtime.Warnings) console.Write(runtime.Name, "경고", warning);
             }
 
             return failed;
         }
 
-        /// <summary>연결의 상태와, 정의와 형식이 다른 메시지를 적는다. <paramref name="verbose"/>면 오간 메시지를 모두 적는다.</summary>
-        private static void Watch(SecsLink link, ConsoleLines console, bool verbose)
+        /// <summary>
+        /// 연결의 상태와, 정의와 형식이 다른 메시지와, 시나리오의 시작·끝을 적는다. <paramref name="verbose"/>면 오간 메시지를 모두,
+        /// <paramref name="steps"/>면 시나리오가 끝낸 단계도 적는다.
+        /// </summary>
+        private static void Watch(SecsLink link, ConsoleLines console, bool verbose, bool steps)
         {
             var name = link.Name;
+            link.Scenarios.Started += run => console.Write(name, null, "시나리오 " + run.Scenario.DisplayName + " 시작(" + run.Reason + ")");
+            link.Scenarios.Skipped += (scenario, reason) => console.Write(name, null, "시나리오 " + scenario.DisplayName + ": 아직 돌고 있어 건너뛰었다(" + reason + ")");
+            link.Scenarios.Ended += run => console.Write(name, run.State == ScenarioRunState.Failed ? "실패" : null, "시나리오 " + run.Scenario.DisplayName +
+                (run.State == ScenarioRunState.Done ? " 끝(" + run.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "초)" : ": " + run.Problem));
+            if (steps)
+            {
+                link.Scenarios.Stepped += (run, step) =>
+                {
+                    if (step.State == StepState.Done) console.Write(name, null, "  " + step.Number + ". " + step.Text);
+                };
+            }
+
             link.StateChanged += (l, connected, text) => console.Write(name, null, text);
             link.Message += (l, message) =>
             {

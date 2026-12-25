@@ -9,6 +9,7 @@ secs:
     deviceId: 0                     # 클라이언트와 같게
     smdFile: example.smd            # 메시지 정의. 받은 요청에 여기 적힌 응답으로 답한다
     autoReply: all                  # all(응답 정의가 있으면 모두), marked(자동 응답을 켠 메시지만), off(답하지 않음)
+    scenarioFolder: scenarios       # 이 연결에서 돌릴 시나리오(*.scenario.yaml)가 있는 폴더
     # t3: 45                        # 초. t5, t6, t7, t8도 적을 수 있다
     # linkTest: 30                  # 링크 테스트 간격(초). 0이면 보내지 않는다
     # sendS1F13: true               # 연결되자마자 S1F13을 먼저 보낸다
