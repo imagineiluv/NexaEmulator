@@ -148,25 +148,38 @@
           </nexa:FormFieldWidget>
 
           <TextBlock Text="파일" Style="{StaticResource Section}" />
+          <!-- 글 상자를 먼저 적는다. DockPanel은 오른쪽 단추를 먼저 적어야 해서 Tab이 단추부터 잡는다. -->
           <nexa:FormFieldWidget Label="MAP 파일" Hint="클라이언트 PLC 드라이버가 쓰는 MAP XML. 블록과 항목의 출처.">
-            <DockPanel>
-              <Button x:Name="BrowseMapButton" DockPanel.Dock="Right" Content="찾아보기…" AutomationProperties.Name="MAP 파일 찾아보기" Click="OnBrowseMap" Margin="8,0,0,0" />
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
               <TextBox x:Name="MapBox" Text="{Binding MapFile, UpdateSourceTrigger=PropertyChanged}" />
-            </DockPanel>
+              <Button x:Name="BrowseMapButton" Grid.Column="1" Content="찾아보기…" AutomationProperties.Name="MAP 파일 찾아보기" Click="OnBrowseMap" Margin="8,0,0,0" />
+            </Grid>
           </nexa:FormFieldWidget>
           <nexa:FormFieldWidget Label="메모리 상태 (선택)" Hint="시작할 때 블록에 쓸 값. 태그 탭의 &quot;상태 저장…&quot;으로 만든 파일. 빈 칸이면 쓰지 않음.">
-            <DockPanel>
-              <Button x:Name="BrowseSnapshotButton" DockPanel.Dock="Right" Content="찾아보기…" AutomationProperties.Name="메모리 상태 파일 찾아보기"
-                      Click="OnBrowseSnapshot" Margin="8,0,0,0" />
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
               <TextBox x:Name="SnapshotBox" Text="{Binding SnapshotFile, UpdateSourceTrigger=PropertyChanged}" />
-            </DockPanel>
+              <Button x:Name="BrowseSnapshotButton" Grid.Column="1" Content="찾아보기…" AutomationProperties.Name="메모리 상태 파일 찾아보기"
+                      Click="OnBrowseSnapshot" Margin="8,0,0,0" />
+            </Grid>
           </nexa:FormFieldWidget>
           <nexa:FormFieldWidget Label="워크플로우 폴더" Hint="이 장치의 *.workflow 폴더. 없으면 저장할 때 생성.">
-            <DockPanel>
-              <Button x:Name="BrowseWorkflowFolderButton" DockPanel.Dock="Right" Content="찾아보기…" AutomationProperties.Name="워크플로우 폴더 찾아보기"
-                      Click="OnBrowseWorkflowFolder" Margin="8,0,0,0" />
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
               <TextBox x:Name="WorkflowFolderBox" Text="{Binding WorkflowFolder, UpdateSourceTrigger=PropertyChanged}" />
-            </DockPanel>
+              <Button x:Name="BrowseWorkflowFolderButton" Grid.Column="1" Content="찾아보기…" AutomationProperties.Name="워크플로우 폴더 찾아보기"
+                      Click="OnBrowseWorkflowFolder" Margin="8,0,0,0" />
+            </Grid>
           </nexa:FormFieldWidget>
           <TextBlock Style="{DynamicResource {x:Static nexa:TextStyles.Muted}}" Text="상대 경로의 기준은 설정 파일이 있는 폴더. 그 아래의 파일은 저장할 때 상대 경로로 기록." />
 
@@ -175,11 +188,15 @@
               <TextBlock Style="{DynamicResource {x:Static nexa:TextStyles.Muted}}" Margin="0,0,0,10"
                          Text="워크플로우에서 클라이언트의 IOName으로 블록을 가리킬 때만 필요. 블록과 항목은 MAP만으로 충분." />
               <nexa:FormFieldWidget Label="IOConfig 파일">
-                <DockPanel>
-                  <Button x:Name="BrowseIoConfigButton" DockPanel.Dock="Right" Content="찾아보기…" AutomationProperties.Name="IOConfig 파일 찾아보기"
-                          Click="OnBrowseIoConfig" Margin="8,0,0,0" />
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
                   <TextBox x:Name="IoConfigBox" Text="{Binding IoConfigFile, UpdateSourceTrigger=PropertyChanged}" />
-                </DockPanel>
+                  <Button x:Name="BrowseIoConfigButton" Grid.Column="1" Content="찾아보기…" AutomationProperties.Name="IOConfig 파일 찾아보기"
+                          Click="OnBrowseIoConfig" Margin="8,0,0,0" />
+                </Grid>
               </nexa:FormFieldWidget>
               <nexa:FormFieldWidget Label="드라이버 이름" Hint="IOConfig의 indriver, outdriver에 적힌 name. 빈 칸이면 모든 태그 사용.">
                 <ComboBox x:Name="DriverBox" IsEditable="True" Width="280" HorizontalAlignment="Left" ItemsSource="{Binding DriverNames}"

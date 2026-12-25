@@ -6,8 +6,8 @@
 | --- | --- | --- | --- |
 | `NexaLogic/NexaLogic.Plc.Simulator.dll` | NexaLogic `src/NexaLogic.Plc.Simulator` (netstandard2.0) | 0.2.0, `main` 커밋 `7872e5e10014800f6585a962ea9d570f42dbb938`(PR #80 병합) | `b8fd6769a58c71571c0e7da5f96cbfe3697abb3d7ca06fc9bc868e9a83e600a7` |
 | `NexaFramework/NexaFramework.Workflow.dll` | NexaFramework `NexaFramework.Workflow` (net48) | 2.0.0-preview.1, 커밋 `48ad2df9bdaf1ff26f48d68352a0e13b617e2802` | `806b2ed869aba0fe1ee67f6c8cdda9d55ce98f2f34cba915d768899b834ea9d0` |
-| `NexaFramework/NexaFramework.Design.Core.dll` | NexaFramework `src/NexaFramework.Design.Core` (netstandard2.0) | 0.1.0-preview.1, 커밋 `87c8a3ebfc8a6bad4f9a6d415764883795011686`(PR #1106) | `85eacad51ddeff83bf70f5797c6ace97206021d610fbe1bf4bf88b60bda80bf2` |
-| `NexaFramework/NexaFramework.Design.Wpf.dll` | NexaFramework `src/NexaFramework.Design.Wpf` (net48) | 위와 같다 | `bf0b90d7608a4125ad70cdcfd5fa56d8cca74c2ca23ddd5f5b2319dcd3e9f77d` |
+| `NexaFramework/NexaFramework.Design.Core.dll` | NexaFramework `src/NexaFramework.Design.Core` (netstandard2.0) | 0.1.0-preview.1, 커밋 `ae52823771955b5646b25097e3c73f5bddb6f7c6`(PR #1106) | `37cee9649226374dfba56b557fead02998c569071a5f5d5354280e6f06d4337c` |
+| `NexaFramework/NexaFramework.Design.Wpf.dll` | NexaFramework `src/NexaFramework.Design.Wpf` (net48) | 위와 같다 | `d967ee5e8cc10655242915f384095e4d4a8ab34c0d8c2d8f2feda6daa3a72a2d` |
 | `NexaGEM/NexaGEM.Abstractions.dll` | NexaGEM `src/NexaGEM.Abstractions` (netstandard2.0) | 0.1.0, 커밋 `362e76d635dd5a788e04b978d4b18cde9eac608d`(PR #12의 병합 커밋) | `6758db0682706e08bc7f2059ff29ec34313a815239e241756e6182b9f9a342f5` |
 | `NexaGEM/NexaGEM.SecsCore.dll` | NexaGEM `src/NexaGEM.SecsCore` (netstandard2.0) | 위와 같다 | `2d71747b1a41d7be4ad4f65b2a0028e209073cb2a781b359f8991e636840bd68` |
 

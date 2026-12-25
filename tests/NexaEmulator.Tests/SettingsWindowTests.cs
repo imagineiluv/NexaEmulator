@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop;
@@ -70,6 +71,23 @@ namespace NexaEmulator.Tests
                 .Select(e => e.Name)
                 .ToList();
             Assert.Empty(nameless);
+        });
+
+        /// <summary>Tab은 화면에 적힌 차례대로 간다. 오른쪽에 붙인 단추를 먼저 적으면 글 상자보다 먼저 잡힌다.</summary>
+        [Fact]
+        public void Tab_reaches_the_path_before_its_browse_button() => WithWindow((window, _) =>
+        {
+            Find<Expander>(window, "IoConfigExpander").IsExpanded = true;
+            WpfThread.Settle();
+            foreach (var (box, button) in new[]
+            {
+                ("MapBox", "BrowseMapButton"), ("SnapshotBox", "BrowseSnapshotButton"),
+                ("WorkflowFolderBox", "BrowseWorkflowFolderButton"), ("IoConfigBox", "BrowseIoConfigButton"),
+            })
+            {
+                Find<TextBox>(window, box).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+                Assert.Equal(button, (FocusManager.GetFocusedElement(window) as FrameworkElement)?.Name);
+            }
         });
 
         [Fact]
