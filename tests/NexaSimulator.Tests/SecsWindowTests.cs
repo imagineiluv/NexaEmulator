@@ -1469,6 +1469,8 @@ namespace NexaSimulator.Tests
                 window.Left = area.Left;
                 window.Top = area.Top;
                 window.Height = 5000;
+                // CI의 화면(너비 1024)은 메인 창의 최소 너비보다 좁다. 최소 크기는 이 시험이 보는 것이 아니므로 화면까지만 둔다.
+                window.MinWidth = Math.Min(window.MinWidth, area.Width);
                 window.ShowActivated = false;
                 window.ShowInTaskbar = false;
                 window.Show();
