@@ -776,6 +776,13 @@
                               </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                           </DataGridTemplateColumn>
+                          <DataGridTemplateColumn Header="응답" Width="72" SortMemberPath="PairText">
+                            <DataGridTemplateColumn.CellTemplate>
+                              <DataTemplate>
+                                <TextBlock Text="{Binding PairText}" ToolTip="{Binding PairTip}" Style="{StaticResource PairCell}" />
+                              </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                          </DataGridTemplateColumn>
                           <DataGridTextColumn Header="본문" Binding="{Binding Preview}" Width="*" MinWidth="60" ElementStyle="{StaticResource MutedCell}" />
                         </DataGrid.Columns>
                       </DataGrid>

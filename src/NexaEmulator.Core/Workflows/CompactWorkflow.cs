@@ -11,7 +11,7 @@ namespace NexaEmulator.Workflows
     /// 손으로(또는 에이전트가) 적은 축약형 워크플로우를 NexaFramework.Workflow가 읽는 모양으로 채운다.
     /// <list type="bullet">
     /// <item>보통 모양에서 빼도 되는 것: <c>version</c>(2.0), <c>metadata</c>·<c>metadata.id</c>(파일 이름), <c>graph.edges</c>(없음),
-    /// 노드의 <c>joinPolicy</c>(all)·<c>properties</c>(빈 것)·<c>ports</c>(노드 형식의 포트), 연결의 <c>id</c>(e1, e2, …),
+    /// 노드의 <c>joinPolicy</c>(all, 갈라진 길이 다시 만나는 노드는 any: <see cref="BranchJoins"/>)·<c>properties</c>(빈 것)·<c>ports</c>(노드 형식의 포트), 연결의 <c>id</c>(e1, e2, …),
     /// <c>from.portId</c>(나가는 포트가 하나뿐인 노드면 그것), <c>to.portId</c>(in), 기본값이 있는 속성(비교 eq, 제한 시간 5000).</item>
     /// <item>정수 속성은 "3000"처럼 글로, 비교는 "&gt;="처럼 적어도 된다.</item>
     /// <item>노드에 <c>label</c>을 적으면 화면에 보일 이름(editor)으로 옮긴다. <c>typeId</c> 대신 <c>type</c>도 받는다.
@@ -214,17 +214,20 @@ namespace NexaEmulator.Workflows
             // 노드 id → 나가는 포트(형식을 모르고 포트도 안 적었으면 null).
             var outputs = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
             var labels = new List<KeyValuePair<string, JsonNode?>>();
+            var policies = new List<JsonObject>();
             if (graph["nodes"] is JsonArray nodes)
             {
                 var number = 0;
                 foreach (var node in nodes.OfType<JsonObject>())
                 {
                     number++;
+                    if (!node.ContainsKey("joinPolicy")) policies.Add(node);
                     changed |= FillNode(node, number, outputs, labels, errors);
                 }
             }
 
             if (graph["edges"] is JsonArray edges) changed |= FillEdges(graph, edges, outputs, errors);
+            if (policies.Count > 0 && errors.Count == 0) JoinBranches(graph, policies, outputs);
 
             if (labels.Count > 0)
             {
@@ -255,6 +258,23 @@ namespace NexaEmulator.Workflows
             }
 
             return changed;
+        }
+
+        /// <summary>
+        /// joinPolicy를 적지 않은 노드에서 갈라진 길이 다시 만나면 any로 채운다. all이면 그 노드는 영영 돌지 않는데 실행은 성공으로 끝난다.
+        /// 적어 둔 all은 그대로 두고 검사(<see cref="WorkflowChecker"/>)가 알린다.
+        /// </summary>
+        private static void JoinBranches(JsonObject graph, List<JsonObject> policies, Dictionary<string, IReadOnlyList<string>?> outputs)
+        {
+            var nodes = ((JsonArray)graph["nodes"]!).OfType<JsonObject>().Select(n => (Id: Text(n["id"]) ?? string.Empty, Any: Text(n["joinPolicy"]) == "any"))
+                .Select(n => new BranchJoins.Node(n.Id, outputs.TryGetValue(n.Id, out var ports) && ports?.Count > 1, n.Any)).ToList();
+            var edges = (graph["edges"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+                .Select(e => (Text((e["from"] as JsonObject)?["nodeId"]) ?? string.Empty, Text((e["from"] as JsonObject)?["portId"]) ?? string.Empty,
+                    Text((e["to"] as JsonObject)?["nodeId"]) ?? string.Empty)).ToList();
+            foreach (var join in BranchJoins.Find(nodes, edges).Where(j => j.OneAtATime))
+            {
+                if (policies.FirstOrDefault(n => Text(n["id"]) == join.Node) is { } node) node["joinPolicy"] = "any";
+            }
         }
 
         private static bool FillNode(JsonObject node, int number, Dictionary<string, IReadOnlyList<string>?> outputs, List<KeyValuePair<string, JsonNode?>> labels, List<string> errors)
@@ -405,6 +425,12 @@ namespace NexaEmulator.Workflows
                     continue;
                 }
 
+                if (IsOutside(Loose(item["to"]), Ends, outputs) || IsOutside(Loose(item["from"]), Starts, outputs))
+                {
+                    changed = true;
+                    continue;
+                }
+
                 changed |= FillEnd(item, "from", where, outputs, errors);
                 changed |= FillEnd(item, "to", where, outputs, errors);
                 result.Add(item);
@@ -431,6 +457,18 @@ namespace NexaEmulator.Workflows
             graph["edges"] = array;
             return true;
         }
+
+        // 끝과 시작을 노드처럼 적는 형식이 많아 작은 모델은 노드가 하나뿐이어도 "answer -> end"를 적는다. 그 한 줄로 파일 전체를 읽지 못하면,
+        // 이름이 틀렸다는 것 같은 다른 잘못은 나오지도 않는다. 그런 id의 노드가 없으면 적은 뜻 그대로 거기서 시작하고 끝난다.
+        private static readonly HashSet<string> Ends = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "end", "finish", "stop", "끝", "종료" };
+        private static readonly HashSet<string> Starts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "start", "begin", "trigger", "시작", "트리거" };
+
+        private static bool IsOutside(string? node, HashSet<string> words, Dictionary<string, IReadOnlyList<string>?> outputs) =>
+            node != null && words.Contains(node.Trim()) && !outputs.ContainsKey(node.Trim());
+
+        /// <summary>글로 적었거나 포트 없이 적은 한쪽의 노드. 포트까지 다 적은 연결은 고치지 않는다.</summary>
+        private static string? Loose(JsonNode? end) =>
+            end is JsonObject item ? (item.ContainsKey("portId") ? null : Text(item["nodeId"])) : Text(end);
 
         /// <summary>연결 객체의 from·to 한쪽: 글이면 {nodeId, portId}로, portId가 없으면 채운다.</summary>
         private static bool FillEnd(JsonObject edge, string side, string where, Dictionary<string, IReadOnlyList<string>?> outputs, List<string> errors)
@@ -470,13 +508,19 @@ namespace NexaEmulator.Workflows
                 yield break;
             }
 
+            var hasEnd = IsOutside(parts[parts.Count - 1], Ends, outputs);
+            if (hasEnd) parts.RemoveAt(parts.Count - 1);
+            if (parts.Count > 0 && IsOutside(parts[0], Starts, outputs)) parts.RemoveAt(0);
             var ends = parts.Select(p => SplitEnd(p, outputs)).ToList();
+            // 이어지는 곳이 없어도 적은 노드와 포트는 있어야 한다("check.no -> end"의 no).
+            if (hasEnd && ends.Count > 0 && ends[ends.Count - 1] is { Port: { } } final) FromPort(final.Node, final.Port, "end", where, outputs, errors);
+            else if (ends.Count == 1) ToPort(ends[0].Node, null, where, outputs, errors);
             for (var i = 0; i + 1 < ends.Count; i++)
             {
                 var (fromNode, fromPort) = ends[i];
                 var (toNode, toPort) = ends[i + 1];
                 // 가운데 노드의 포트는 다음 연결의 보내는 포트이므로 받는 쪽에서는 보지 않는다.
-                var last = i + 1 == ends.Count - 1;
+                var last = i + 1 == ends.Count - 1 && !hasEnd;
                 yield return new JsonObject
                 {
                     ["from"] = End(fromNode, FromPort(fromNode, fromPort, toNode, where, outputs, errors)),

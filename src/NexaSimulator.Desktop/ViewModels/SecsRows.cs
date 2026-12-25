@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using NexaSimulator.Secs;
@@ -27,9 +28,10 @@ namespace NexaSimulator.Desktop.ViewModels
     }
 
     /// <summary>주고받은 메시지 목록과 로그 뷰어의 한 줄.</summary>
-    public sealed class SecsLogRow
+    public sealed class SecsLogRow : INotifyPropertyChanged
     {
         private string? _body;
+        private string? _noReplyTip;
 
         /// <param name="entry">메시지.</param>
         /// <param name="smd">비교할 SMD. 메시지가 하나도 없으면 비교하지 않는다.</param>
@@ -63,6 +65,9 @@ namespace NexaSimulator.Desktop.ViewModels
                 if (Check == SecsCheck.None || Check == SecsCheck.Same) Check = SecsCheck.Different;
             }
         }
+
+        /// <inheritdoc />
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public LogEntry Entry { get; }
 
@@ -160,8 +165,16 @@ namespace NexaSimulator.Desktop.ViewModels
         /// <summary>문제가 있는 줄인지(다름, 정의 없음, 읽지 못함).</summary>
         public bool IsProblem => Check == SecsCheck.Different || Check == SecsCheck.Unknown || Check == SecsCheck.Unreadable;
 
-        /// <summary>요청·응답 짝. 로그 뷰어가 채운다.</summary>
+        /// <summary>요청·응답 짝. 로그 뷰어가 채운다. 주고받은 메시지 목록에서는 답을 받지 못한 요청만 채운다.</summary>
         public SecsPair Pair { get; set; } = SecsPair.None;
+
+        /// <summary>이미 보이는 줄을 답을 받지 못한 요청으로 바꾼다.</summary>
+        public void MarkNoReply(string tip)
+        {
+            Pair = SecsPair.Unanswered;
+            _noReplyTip = tip;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
 
         /// <summary>응답 칸의 글(걸린 시간, 답 없음, 요청 없음).</summary>
         public string PairText => Pair.Text;
@@ -175,7 +188,7 @@ namespace NexaSimulator.Desktop.ViewModels
                 {
                     case PairKind.Request: return "응답을 받았다" + (Pair.Elapsed is null ? "(시각을 읽지 못해 걸린 시간은 모른다)." : ". 요청에서 응답까지 걸린 시간이다.");
                     case PairKind.Reply: return "요청에 맞는 응답이다" + (Pair.Elapsed is null ? "(시각을 읽지 못해 걸린 시간은 모른다)." : ". 요청에서 이 응답까지 걸린 시간이다.");
-                    case PairKind.NoReply: return "응답을 바란 요청(W)인데 로그에 응답이 없다.";
+                    case PairKind.NoReply: return _noReplyTip ?? "응답을 바란 요청(W)인데 로그에 응답이 없다.";
                     case PairKind.NoRequest: return "로그에 이 응답의 요청이 없다(로그가 중간부터 시작했을 수 있다).";
                     default: return null;
                 }

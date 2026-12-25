@@ -84,7 +84,7 @@ namespace NexaEmulator.Mcp
             "4. emu_check: 형식·포트·연결·없는 태그를 고칠 때까지 검사한다.\n" +
             "5. emu_expect: 기대 시험으로 주고받기를 확인한다. 실패하면 진행 기록을 보고 고친다(verbose: true면 더 자세히).\n" +
             "필요하면 emu_start로 띄워 두고 emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log로 살펴본다.\n" +
-            "쓰는 법은 emu_nodes가 보인다: 워크플로우(노드 목록까지)는 part: workflow, 기대 파일은 part: expect.";
+            "쓰는 법은 emu_nodes가 보인다: 워크플로우(노드 목록까지)는 {\"part\": \"workflow\"}, 기대 파일은 {\"part\": \"expect\"}로 부른다.";
 
         /// <summary>워크플로우 축약형 쓰는 법(emu_nodes 기본).</summary>
         public const string WorkflowGuide =
@@ -93,18 +93,19 @@ namespace NexaEmulator.Mcp
             "  \"id\": \"lot-start-reply\", \"name\": \"LOT 시작 요청 응답\",\n" +
             "  \"trigger\": { \"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" },\n" +
             "  \"nodes\": [\n" +
-            "    { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"QTY\", \"op\": \">\", \"value\": \"0\" } },\n" +
-            "    { \"id\": \"ok\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 1; LOT_START_REPLY.REPLY = 1\" } },\n" +
-            "    { \"id\": \"ng\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 2; LOT_START_REPLY.REPLY = 1\" } },\n" +
-            "    { \"id\": \"wait_off\", \"type\": \"plc.wait\", \"joinPolicy\": \"any\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"0\", \"timeoutMs\": \"5000\" } },\n" +
-            "    { \"id\": \"clear\", \"type\": \"plc.write\", \"joinPolicy\": \"any\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 0; LOT_START_REPLY.REPLY = 0\" } },\n" +
-            "    { \"id\": \"late\", \"type\": \"log\", \"properties\": { \"message\": \"REQ가 5초 안에 내려가지 않았다.\" } }\n" +
+            "    { \"id\": \"answer\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.RESULT = 1; LOT_START_REPLY.REPLY = 1\" } },\n" +
+            "    { \"id\": \"clear\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REQ.REQ = 0\" } }\n" +
             "  ],\n" +
-            "  \"edges\": [ \"check.true -> ok -> wait_off\", \"check.false -> ng -> wait_off\", \"wait_off.matched -> clear\", \"wait_off.timeout -> late -> clear\" ]\n" +
+            "  \"edges\": [ \"answer -> clear\" ]\n" +
             "}\n" +
+            "요구에 조건이나 기다리기가 있을 때만 이런 노드를 더한다. 나가는 포트가 둘이라 edges에 포트를 적는다:\n" +
+            "    { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"QTY\", \"op\": \">\", \"value\": \"0\" } },\n" +
+            "    { \"id\": \"wait_off\", \"type\": \"plc.wait\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"0\", \"timeoutMs\": \"5000\" } },\n" +
+            "    { \"id\": \"late\", \"type\": \"log\", \"properties\": { \"message\": \"REQ가 5초 안에 내려가지 않았다.\" } }\n" +
+            "  \"edges\": [ \"check.true -> ok -> wait_off\", \"check.false -> ng -> wait_off\", \"wait_off.matched -> clear\", \"wait_off.timeout -> late -> clear\" ]\n" +
             "- trigger.on: startup(시작할 때 한 번) | write(클라이언트가 블록에 써서 조건이 거짓→참이 될 때: tag, item, op, value, source client|any, also, match, whileRunning skip|queue) | interval(intervalMs, 50 이상) | manual(실행할 때만).\n" +
             "- 연결: \"보내는노드.포트 -> 받는노드\". 나가는 포트가 하나뿐인 노드는 포트를 빼고 \"a -> b -> c\"로 잇는다. 받는 포트는 늘 in. 되돌아가는 연결은 안 된다(반복은 flow.repeat·flow.call로 다른 워크플로우를 부른다).\n" +
-            "- 두 갈래가 다시 만나는 노드는 \"joinPolicy\": \"any\"(기본 all은 들어오는 연결을 모두 기다린다).\n" +
+            "- joinPolicy를 적지 않으면 all(들어오는 연결을 모두 기다린다)이고, 갈라진 두 갈래가 다시 만나는 노드만 any(하나만 와도 돈다)다.\n" +
             "- 생략하면 채운다: version, metadata, ports, joinPolicy all, 기본값 있는 속성(op eq, timeoutMs 5000 등), 연결 id. type은 typeId, label은 화면 이름.\n" +
             "- tag는 MAP의 블록 이름(IOConfig가 있으면 IOName도), item은 그 블록의 항목. 값 자리표시 {태그.항목}은 지금 값, {태그.항목+1}은 더한 값, {$변수}는 실행 변수.\n" +
             "- 조건(also, while, 기대 파일): \"태그.항목 = 값; 태그.항목 >= 값\". 비교 = != > >= < <=. match: all(기본)|any.\n" +
@@ -131,8 +132,9 @@ namespace NexaEmulator.Mcp
             "    then: EQ01_STATUS.MODE = 1         # when 없이: 시작부터 within 안에\n" +
             "  - name: 거절하지 않는다\n" +
             "    never: LOT_START_REPLY.RESULT = 2\n" +
-            "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 기대와 client 단계에 device를 적는다.\n" +
-            "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.";
+            "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 맨 위에 device: 장치이름을 적는다(기대나 client 단계마다 따로 적어도 된다).\n" +
+            "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.\n" +
+            "- 클라이언트가 답하지 않는 경우는 client에 그 쓰기를 적지 않는 것으로 시험한다(파일을 따로 둔다). within은 워크플로우가 기다리는 시간보다 길게 적는다(3초를 기다리면 5s). 조건에는 태그.항목의 값만 적는다.";
 
         /// <summary>쓰는 법 모두(예전 emu_nodes와 같다).</summary>
         public const string Guide = Overview + "\n\n" + WorkflowGuide + "\n" + ExpectGuide;
@@ -159,10 +161,10 @@ namespace NexaEmulator.Mcp
                 new McpTool("emu_tags", "MAP에서 태그 찾기",
                     "MAP에서 블록(태그)과 항목을 찾는다. 사양서의 신호가 MAP에서 어느 이름인지 찾을 때 쓴다. 띄어 쓴 낱말이 모두 맞는 것을 가까운 순서로 주소·형식과 함께 보인다. " +
                     "낱말은 이름의 일부, 밑줄 낱말의 머리글자, 주소(D2000)에 맞추고, 하나도 없으면 줄임말(status→STATE, req→REQUEST)과 MAP 주석의 설명(한글도)으로 다시 찾는다. 블록 이름을 주면 그 항목이 모두 나온다.",
-                    Schema(device, P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
-                        P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50.")), true, TagsAsync),
+                    Schema(P("device", "string", "장치 이름. 비우면 모든 장치에서 찾는다."), P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
+                        P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50, 장치 여럿에서 찾으면 장치마다 10.")), true, TagsAsync),
                 new McpTool("emu_nodes", "쓰는 법과 노드 목록",
-                    "쓰는 법을 보인다. 워크플로우(.workflow)를 쓰기 전에는 part: workflow(축약형 JSON과 노드 목록), 기대 파일(.expect.yaml)을 쓰기 전에는 part: expect로 부른다. 노드 하나의 속성 뜻과 기본값은 type.",
+                    "쓰는 법을 보인다. 워크플로우(.workflow)를 쓰기 전에는 {\"part\": \"workflow\"}(축약형 JSON과 노드 목록), 기대 파일(.expect.yaml)을 쓰기 전에는 {\"part\": \"expect\"}로 부른다. 노드 하나의 속성 뜻과 기본값은 type.",
                     Schema(P("type", "string", "노드 하나만 자세히 볼 때 그 typeId(예: plc.wait)."),
                         P("part", "string", "workflow(기본, 워크플로우 쓰는 법) | expect(기대 파일 쓰는 법) | all(모두, 일하는 순서와 노드 속성 설명까지).")), true, NodesAsync),
                 new McpTool("emu_check", "설정·워크플로우 검사",
@@ -291,13 +293,41 @@ namespace NexaEmulator.Mcp
         private Task<McpToolResult> TagsAsync(JsonObject args, CancellationToken cancel)
         {
             var settings = LoadSettings();
-            var device = PickDevice(settings, Str(args, "device"));
-            var catalog = new EditorCatalog().Get(settings, device)
-                          ?? throw new InvalidDataException("장치 " + device.Name + "의 MAP(" + settings.Resolve(device.MapFile) + ")을 읽지 못했다. emu_check가 까닭을 보인다.");
             var query = Str(args, "query");
-            var max = Number(args, "max", 50, 1, TagSearch.MaxCount);
-            var found = TagSearch.Find(catalog, query, max + 1);
+            // 신호가 어느 장치의 것인지 모르고 찾는 일이 많다. 장치를 적으라고 하면 작은 모델은 다시 부르지 않고 사용자에게 되묻는다.
+            var everywhere = string.IsNullOrWhiteSpace(Str(args, "device")) && settings.Devices.Count > 1 && !string.IsNullOrWhiteSpace(query);
+            var max = Number(args, "max", everywhere ? 10 : 50, 1, TagSearch.MaxCount);
+            if (!everywhere)
+            {
+                var device = PickDevice(settings, Str(args, "device"));
+                return Done(AppendTags(new StringBuilder(), device, Catalog(settings, device), query, max));
+            }
+
             var text = new StringBuilder();
+            var without = new List<string>();
+            var unread = new List<string>();
+            foreach (var device in settings.Devices)
+            {
+                if (new EditorCatalog().Get(settings, device) is not { } catalog) unread.Add(device.Name);
+                else if (TagSearch.Find(catalog, query, 1).Count == 0) without.Add(device.Name);
+                else AppendTags(text, device, catalog, query, max);
+            }
+
+            if (text.Length == 0)
+                text.AppendLine("어느 장치(" + string.Join(", ", without) + ")의 MAP에도 '" + query!.Trim() + "'에 맞는 것이 없다. 낱말을 줄이거나(앞 글자만, 하나만) 주소(D2000)로 찾는다.");
+            else if (without.Count > 0)
+                text.AppendLine("맞는 것이 없는 장치: " + string.Join(", ", without) + ".");
+            if (unread.Count > 0) text.AppendLine("MAP을 읽지 못한 장치: " + string.Join(", ", unread) + "(emu_check가 까닭을 보인다).");
+            return Done(text);
+        }
+
+        private static TagCatalog Catalog(EmulatorSettings settings, DeviceSettings device) =>
+            new EditorCatalog().Get(settings, device)
+            ?? throw new InvalidDataException("장치 " + device.Name + "의 MAP(" + settings.Resolve(device.MapFile) + ")을 읽지 못했다. emu_check가 까닭을 보인다.");
+
+        private static StringBuilder AppendTags(StringBuilder text, DeviceSettings device, TagCatalog catalog, string? query, int max)
+        {
+            var found = TagSearch.Find(catalog, query, max + 1);
             text.AppendLine(string.IsNullOrWhiteSpace(query)
                 ? device.Name + " MAP 블록 " + catalog.Blocks.Count + "개(이름, 주소, 항목 수):"
                 : device.Name + " MAP에서 '" + query!.Trim() + "': " + (found.Count > max ? max + "개 넘게" : found.Count + "개") + "(이름, 주소, 형식):");
@@ -307,7 +337,7 @@ namespace NexaEmulator.Mcp
                                 (match.ByNote ? "  설명: " + match.Block.Note : string.Empty));
             if (found.Count == 0) text.AppendLine("맞는 것이 없다. 낱말을 줄이거나(앞 글자만, 하나만) 주소(D2000)로 찾는다.");
             if (found.Count > max) text.AppendLine("더 있다. 낱말을 더 적거나 max를 늘린다.");
-            return Done(text);
+            return text;
         }
 
         private Task<McpToolResult> NodesAsync(JsonObject args, CancellationToken cancel)
@@ -324,10 +354,10 @@ namespace NexaEmulator.Mcp
             switch ((Str(args, "part") ?? "workflow").Trim().ToLowerInvariant())
             {
                 case "expect":
-                    text.AppendLine(ExpectGuide);
+                    text.AppendLine(ExpectGuideHere());
                     // 8K 모델은 두 번 다 이것만 부르고 워크플로우 형식을 지어냈다.
                     text.AppendLine();
-                    text.AppendLine("이것은 기대 파일 쓰는 법이다. 워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).");
+                    text.AppendLine("이것은 기대 파일 쓰는 법이다. 워크플로우(.workflow)를 쓰려면 먼저 {\"part\": \"workflow\"}로 부른다(모양이 다르다).");
                     break;
                 case "all":
                     text.AppendLine(Guide);
@@ -345,13 +375,32 @@ namespace NexaEmulator.Mcp
                         text.AppendLine(type.TypeId + " (" + type.DisplayName + ") → " + string.Join(", ", type.OutputPorts) + ": " +
                                         string.Join(", ", type.Properties.Select(p => p.Name + (p.Required && p.DefaultValue is null ? "*" : string.Empty))));
                     text.AppendLine();
-                    text.AppendLine("기대 파일 쓰는 법은 part: expect, 모두 한 번에(노드 속성 설명까지)는 part: all.");
+                    text.AppendLine("기대 파일 쓰는 법은 {\"part\": \"expect\"}, 모두 한 번에(노드 속성 설명까지)는 {\"part\": \"all\"}로 부른다.");
                     break;
                 default:
                     throw new ArgumentException("part는 workflow(기본), expect, all 가운데 하나다.");
             }
 
             return Done(text);
+        }
+
+        /// <summary>기대 파일 쓰는 법. 설정에 장치가 여럿이면 예에 device 줄을 넣는다: 작은 모델은 예를 그대로 따라 쓴다.</summary>
+        private string ExpectGuideHere()
+        {
+            const string After = "name: LOT 시작 주고받기\n";
+            List<string> devices;
+            try
+            {
+                devices = LoadSettings().Devices.Where(d => d.Enabled).Select(d => d.Name).ToList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                return ExpectGuide; // 설정을 못 읽어도 쓰는 법은 보인다
+            }
+
+            return devices.Count < 2
+                ? ExpectGuide
+                : ExpectGuide.Replace(After, After + ("device: " + devices[0]).PadRight(29) + "# 시험할 장치: " + string.Join(", ", devices) + " 가운데 하나\n");
         }
 
         private static void AppendNode(StringBuilder text, NodeTypeInfo type)
@@ -416,6 +465,9 @@ namespace NexaEmulator.Mcp
                 {
                     text.Append(lines);
                 }
+
+                // 모양이 틀린 파일이면 쓰는 법을 같이 준다. 8K 모델은 짧은 예만 보고 나머지 키를 지어내 같은 오류를 서너 번 받았다.
+                if (code == HeadlessExitCode.Settings && File.Exists(file) && Unreadable(file)) text.AppendLine().AppendLine(ExpectGuideHere());
                 if (!options.FreePorts && code == HeadlessExitCode.Device && PortTaken(lines)) text.AppendLine(PortHint);
                 var failedToRun = code == HeadlessExitCode.Usage || code == HeadlessExitCode.Settings || code == HeadlessExitCode.AlreadyRunning;
                 return new McpToolResult(text.ToString().TrimEnd(), failedToRun);
@@ -423,6 +475,19 @@ namespace NexaEmulator.Mcp
             finally
             {
                 _gate.Release();
+            }
+        }
+
+        private static bool Unreadable(string expectFile)
+        {
+            try
+            {
+                ExpectationFile.Load(expectFile);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
             }
         }
 

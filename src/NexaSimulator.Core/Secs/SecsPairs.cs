@@ -37,6 +37,9 @@ namespace NexaSimulator.Secs
         /// <summary>짝이 없는 메시지.</summary>
         public static SecsPair None { get; } = new SecsPair(PairKind.None, -1, null);
 
+        /// <summary>답을 받지 못한 요청.</summary>
+        public static SecsPair Unanswered { get; } = new SecsPair(PairKind.NoReply, -1, null);
+
         public PairKind Kind { get; }
 
         /// <summary>짝의 자리(목록에서 몇 번째인지). 없으면 -1.</summary>

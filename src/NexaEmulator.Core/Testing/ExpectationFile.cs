@@ -9,6 +9,7 @@ using NexaEmulator.Workflows;
 using NexaOps.Common;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -44,6 +45,8 @@ namespace NexaEmulator.Testing
 
         public static readonly TimeSpan DefaultWithin = TimeSpan.FromSeconds(3);
 
+        private const int MaxOtherKeys = 8;
+
         private static readonly IDeserializer Deserializer = new DeserializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
             .WithTypeConverter(new ConditionText())
@@ -52,6 +55,9 @@ namespace NexaEmulator.Testing
 
         /// <summary>시험 묶음 이름(JUnit testsuite). 비우면 파일 이름.</summary>
         public string? Name { get; set; }
+
+        /// <summary>device를 적지 않은 기대·단계·run의 장치. 장치가 하나면 생략한다.</summary>
+        public string? Device { get; set; }
 
         /// <summary>전체 제한 시간(예: 60s, 2m). 이 안에 끝나지 않은 기대는 실패한다.</summary>
         public string? Timeout { get; set; }
@@ -104,10 +110,56 @@ namespace NexaEmulator.Testing
             "기대는 이렇게 적는다: expectations: [{ device: 장치, when: 블록.항목 = 1, then: 블록.항목 = 0, within: 3s }]. 쓸 수 있는 키: 맨 위 " + Keys(typeof(ExpectationFile)) +
             " / 기대 " + Keys(typeof(Expectation)) + " / client 단계 " + Keys(typeof(ClientStep)) + ".";
 
-        private static string Keys(Type type) =>
-            string.Join(", ", type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        private static string Keys(Type type) => string.Join(", ", KeyNames(type));
+
+        private static IEnumerable<string> KeyNames(Type type) =>
+            type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(p => p.CanWrite && p.GetSetMethod() != null && !p.IsDefined(typeof(YamlIgnoreAttribute), true))
-                .Select(p => CamelCaseNamingConvention.Instance.Apply(p.Name)));
+                .Select(p => CamelCaseNamingConvention.Instance.Apply(p.Name));
+
+        /// <summary>
+        /// 오류가 난 키 말고도 모르는 키가 더 있으면 줄과 함께 모두 적는다. 읽기는 처음 하나에서 멈춰서, 형식을 지어낸 파일은 키 하나를 고칠 때마다
+        /// 다음 키의 오류를 다시 받았다.
+        /// </summary>
+        private static string OtherUnknownKeys(string yaml, YamlException first)
+        {
+            if (!first.Message.Contains("not found on type")) return string.Empty;
+            var unknown = new List<YamlScalarNode>();
+            try
+            {
+                var stream = new YamlStream();
+                stream.Load(new StringReader(yaml));
+                if (stream.Documents.Count == 0 || !(stream.Documents[0].RootNode is YamlMappingNode root)) return string.Empty;
+                Collect(root, typeof(ExpectationFile));
+                foreach (var pair in root.Children)
+                {
+                    var item = (pair.Key as YamlScalarNode)?.Value switch
+                    {
+                        "expectations" => typeof(Expectation),
+                        "client" => typeof(ClientStep),
+                        "run" => typeof(ExpectationRun),
+                        _ => null,
+                    };
+                    if (item != null && pair.Value is YamlSequenceNode items)
+                        foreach (var entry in items.Children.OfType<YamlMappingNode>()) Collect(entry, item);
+                }
+            }
+            catch (YamlException)
+            {
+                return string.Empty; // 뒤쪽에 문법 오류가 있다. 첫 오류만 알린다.
+            }
+
+            var others = unknown.Where(k => k.Start.Line != first.Start.Line || k.Start.Column != first.Start.Column)
+                .OrderBy(k => k.Start.Line).Select(k => k.Start.Line + "행 " + k.Value).ToList();
+            if (others.Count == 0) return string.Empty;
+            return " 모르는 키가 더 있다: " + string.Join(", ", others.Take(MaxOtherKeys)) + (others.Count > MaxOtherKeys ? " 외 " + (others.Count - MaxOtherKeys) + "개" : string.Empty) + ".";
+
+            void Collect(YamlMappingNode node, Type type)
+            {
+                var known = new HashSet<string>(KeyNames(type), StringComparer.Ordinal);
+                unknown.AddRange(node.Children.Keys.OfType<YamlScalarNode>().Where(k => !known.Contains(k.Value ?? string.Empty)));
+            }
+        }
 
         /// <summary>YAML 글을 읽고 검사한다. 틀리면 이유를 적은 <see cref="InvalidDataException"/>.</summary>
         public static ExpectationFile Parse(string yaml, string source = "기대 조건")
@@ -119,7 +171,7 @@ namespace NexaEmulator.Testing
             }
             catch (YamlException ex)
             {
-                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Configuration.EmulatorSettings.Describe(ex, yaml) + " " + Shape, ex);
+                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Configuration.EmulatorSettings.Describe(ex, yaml) + OtherUnknownKeys(yaml, ex) + " " + Shape, ex);
             }
 
             file ??= new ExpectationFile();
@@ -133,6 +185,13 @@ namespace NexaEmulator.Testing
             catch (FormatException ex)
             {
                 throw new InvalidDataException(source + ": " + ex.Message, ex);
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.Device))
+            {
+                foreach (var run in file.Run.Where(r => string.IsNullOrWhiteSpace(r.Device))) run.Device = file.Device;
+                foreach (var spec in file.Expectations.Where(e => string.IsNullOrWhiteSpace(e.Device))) spec.Device = file.Device;
+                foreach (var step in file.Client.Where(c => string.IsNullOrWhiteSpace(c.Device))) step.Device = file.Device;
             }
 
             return file;
@@ -360,6 +419,10 @@ namespace NexaEmulator.Testing
                     continue;
                 }
 
+                // 8K 모델은 then을 "그러면 할 일"로 읽고 action: plc.write, writes: ...를 적었다.
+                if (Compares && block is null && (name == "action" || name == "writes"))
+                    throw Wrong(key, "조건에 할 일(" + name + ")을 적었다. when·then은 시키는 말이 아니라 참이 되어야 할 값이다. 'writes: 블록.항목 = 1'이 아니라 'then: 블록.항목 = 1'로 적는다" +
+                                     "(쓰는 일은 워크플로우가 하고, 기대 파일은 그 결과를 본다).");
                 if (parser.Accept<SequenceStart>(out _)) throw Wrong(key, "'" + name + "'에 값이 목록으로 적혀 있다. '" + name + " = 값'처럼 값 하나를 적는다.");
                 var value = read(typeof(string)) as string;
                 if (value is null)

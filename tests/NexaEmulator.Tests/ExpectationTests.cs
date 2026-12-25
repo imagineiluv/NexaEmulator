@@ -89,6 +89,8 @@ namespace NexaEmulator.Tests
         [InlineData("expectations:\n  - then:\n      A.REQ: [1, 2]\n", "3행", "'A.REQ'에 값이 목록으로 적혀 있다.")]
         [InlineData("expectations:\n  - then:\n      A.REQ: 1; B.REQ = 2\n", "3행", "'A.REQ'의 값에 ;나 줄바꿈이 있다.")]
         [InlineData("expectations:\n  - expect: A = 1\n", "2행", "모르는 키 'expect'")]
+        [InlineData("expectations:\n  - when: A.REQ = 1\n    then:\n      - action: plc.write\n        writes: \"B.REPLY = 1\"\n", "4행", "조건에 할 일(action)을 적었다.")]
+        [InlineData("expectations:\n  - then: { writes: B.REPLY = 1 }\n", "2행", "'writes: 블록.항목 = 1'이 아니라 'then: 블록.항목 = 1'로 적는다")]
         public void Wrong_shapes_come_with_an_example_and_the_keys(string yaml, string where, string what)
         {
             var message = Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml")).Message;
@@ -97,6 +99,15 @@ namespace NexaEmulator.Tests
             Assert.Contains("기대는 이렇게 적는다: expectations: [{ device: 장치, when: 블록.항목 = 1, then: 블록.항목 = 0, within: 3s }].", message);
             Assert.Contains("기대 name, device, when, then, within, never, match, count / client 단계 device, write, wait, match, within, delay.", message);
         }
+
+        /// <summary>읽기는 처음 모르는 키에서 멈춘다. 나머지도 같이 알려야 한 번에 고친다.</summary>
+        [Theory]
+        [InlineData("part: expect\nsteps:\n  - action: write\nexpectations:\n  - then: A = 1\n    timeoutMs: 5\nclient:\n  - tag: A\n", "모르는 키 'part'다(키는 대소문자까지 맞아야 한다). 모르는 키가 더 있다: 2행 steps, 6행 timeoutMs, 8행 tag. 기대는")]
+        [InlineData("part: expect\nexpectations:\n  - then: A = 1\n", "모르는 키 'part'다(키는 대소문자까지 맞아야 한다). 기대는")]
+        [InlineData("part: expect\n- then: A = 1\n", "")]
+        [InlineData("a: 1\nb: 1\nc: 1\nd: 1\ne: 1\nf: 1\ng: 1\nh: 1\ni: 1\nj: 1\nk: 1\n", "2행 b, 3행 c, 4행 d, 5행 e, 6행 f, 7행 g, 8행 h, 9행 i 외 2개. 기대는")]
+        public void All_unknown_keys_are_told_at_once(string yaml, string expected) =>
+            Assert.Contains(expected, Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml")).Message);
 
         /// <summary>오류에 붙이는 예는 그대로 읽혀야 한다.</summary>
         [Fact]
@@ -200,6 +211,51 @@ namespace NexaEmulator.Tests
             Assert.Contains(problems, p => p.Contains("3번째 기대") && p.Contains("항목 'NOPE'가 없다"));
             Assert.Contains(problems, p => p.StartsWith("run missing: ") && p.Contains("워크플로우가 없다"));
             Assert.Throws<InvalidOperationException>(() => runner.Start());
+        }
+
+        /// <summary>
+        /// 장치가 여럿일 때 device는 맨 위에 한 번만 적어도 된다. 적지 않았으면 이름 앞의 장치 이름이나 그 이름이 있는 하나뿐인 장치로 읽고,
+        /// 정할 수 없으면 어디에 무엇을 적는지 한 번만 알린다(8B 모델은 "device를 적어야 한다"만 보고 이름마다 앞에 UNLOADER.를 붙이며 시간을 다 썼다).
+        /// </summary>
+        [Fact]
+        public async Task Device_is_written_once_or_found_from_the_names()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("scenario", "emulator.yaml"));
+            foreach (var d in settings.Devices) d.Port = 0;
+            await using var host = await EmulatorHost.StartAsync(settings);
+
+            const string Steps = "client:\n  - write: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 5\n  - wait: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 0\n" +
+                                 "expectations:\n  - when: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 5\n    then: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 0\n";
+            using (var runner = new ExpectationRunner(ExpectationFile.Parse(Steps), host))
+                Assert.EndsWith(": 어느 장치인지 적지 않았다. 파일 맨 위(name 아래)에 한 줄을 넣는다: device: 장치이름 (띄운 장치 LOADER, MAIN, UNLOADER 가운데 하나). " +
+                                "모든 기대와 client 단계에 쓰이고, 다른 장치를 보는 기대나 단계에는 그 안에 device를 따로 적는다.", Assert.Single(runner.Check()));
+
+            var top = ExpectationFile.Parse("name: x\ndevice: UNLOADER\n" + Steps + "    device: MAIN\n");
+            Assert.Equal(new[] { "UNLOADER", "UNLOADER", "MAIN" }, top.Client.Select(c => c.Device).Concat(top.Expectations.Select(e => e.Device)));
+            using (var runner = new ExpectationRunner(top, host)) Assert.Empty(runner.Check());
+
+            var before = ExpectationFile.Parse(Steps.Replace("OPERATOR_CALL_EVENT_BLOCK.", "UNLOADER.OPERATOR_CALL_EVENT_BLOCK."));
+            using (var runner = new ExpectationRunner(before, host))
+            {
+                Assert.Empty(runner.Check());
+                Assert.All(before.Client.Select(c => c.Device).Concat(before.Expectations.Select(e => e.Device)), d => Assert.Equal("UNLOADER", d));
+                Assert.Equal("OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 5", before.Client[0].Write);
+                Assert.Equal("OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 0", before.Expectations[0].Then);
+                Assert.Equal("기대 파일의 UNLOADER.OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT는 장치 UNLOADER의 OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT로 읽었다(장치 이름은 device에 적는다).",
+                    Assert.Single(runner.Notes).Text);
+            }
+
+            var only = ExpectationFile.Parse("client:\n  - write: REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE = 3\n  - delay: 1s\n");
+            using (var runner = new ExpectationRunner(only, host))
+            {
+                var owners = settings.Devices.Where(d => Tags.TagCatalog.Load(settings.Resolve(d.MapFile)!, null, null).FindBlock("REQUEST_PORT_STATE_BLOCK") != null).Select(d => d.Name).ToList();
+                Assert.Equal(owners.Count == 1 ? 0 : 1, runner.Check().Count);
+                Assert.Equal(owners.Count == 1 ? owners[0] : null, only.Client[0].Device);
+                Assert.Null(only.Client[1].Device);
+            }
+
+            using (var runner = new ExpectationRunner(ExpectationFile.Parse("device: EQ01\n" + Steps), host))
+                Assert.All(runner.Check(), p => Assert.EndsWith("띄운 장치 중에 'EQ01'가 없다. 띄운 장치: LOADER, MAIN, UNLOADER.", p));
         }
 
         /// <summary>
@@ -446,6 +502,49 @@ namespace NexaEmulator.Tests
                 var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", expect, "--report", folder, "--seconds", "1" }), output, CancellationToken.None);
                 Assert.Equal(HeadlessExitCode.ReportFailed, code);
                 Assert.Contains("오류: 결과 파일을 쓰지 못했다", output.ToString());
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
+        /// 읽지 못한 워크플로우를 두고 돌린 기대 시험이 그 말 없이 "when이 0번이었다"로만 실패해, 8B 모델은 워크플로우는 맞고 시험 환경이 잘못됐다고 보았다.
+        /// </summary>
+        [Fact]
+        public async Task A_failed_run_names_the_workflow_that_does_not_run_and_says_that_nobody_wrote()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "nexa-expect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(folder, "workflows"));
+            try
+            {
+                File.Copy(TestSupport.Sample("EQ01_PLC_MAP.xml"), Path.Combine(folder, "EQ01_PLC_MAP.xml"));
+                var yaml = Path.Combine(folder, "emulator.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: EQ01_PLC\n    listenAddress: 127.0.0.1\n    port: 0\n    mapFile: EQ01_PLC_MAP.xml\n    workflowFolder: workflows\nlogs:\n  enabled: false\n");
+                File.WriteAllText(Path.Combine(folder, "workflows", "reply.workflow"),
+                    "{ \"id\": \"reply\", \"trigger\": { \"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" }, \"nodes\": [ { \"id\": \"a\", \"type\": \"plc.none\" } ], \"edges\": [] }");
+                var expect = Path.Combine(folder, "reply.expect.yaml");
+                const string Reply = "expectations:\n  - when: LOT_START_REQ.REQ = 1\n    then: LOT_START_REPLY.REPLY = 1\n    within: 200ms\n";
+                async Task<string> RunAsync(string text)
+                {
+                    File.WriteAllText(expect, "timeout: 500ms\n" + text);
+                    var output = new StringWriter();
+                    var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--expect", expect, "--free-ports" }), TextWriter.Synchronized(output), CancellationToken.None);
+                    Assert.True(code == HeadlessExitCode.ExpectationFailed, output.ToString());
+                    return output.ToString();
+                }
+
+                const string Hint = "client 단계가 없다. 시험이 신호를 쓰게 하려면 expectations 옆에 적는다: ";
+                const string Client = "client: [ { device: EQ01_PLC, write: \"LOT_START_REQ.REQ = 1\" } ]";
+                var failed = await RunAsync(Reply);
+                Assert.Contains("[EQ01_PLC] 오류: 돌지 않는 워크플로우 reply.workflow: ", failed);
+                Assert.Contains("'plc.none'", failed);
+                Assert.Contains("0번이었다. 이 기대 파일에는 클라이언트처럼 쓰는 " + Hint + Client, failed);
+
+                failed = await RunAsync(Reply + Client + "\n"); // 알려 준 글 그대로 읽힌다
+                Assert.DoesNotContain(Hint, failed);
+                Assert.Contains("안에 then이 참이 되지 않았다", failed);
             }
             finally
             {
