@@ -587,7 +587,7 @@ namespace NexaSimulator.Desktop
         {
             switch (format)
             {
-                case "L": return "리스트. '고정'을 끄고 항목을 하나만 두면 그 항목이 되풀이되는 가변 리스트로 본다.";
+                case "L": return "리스트. '고정'을 끄고 항목을 하나만 두면 그 항목이 되풀이되는 가변 리스트로 본다. 로그에서 만든 가변 리스트는 항목이 여럿이어도 되풀이로 본다.";
                 case "A":
                 case "J": return "글자 그대로 적는다.";
                 case "B": return "바이트를 빈칸으로 나눠 적는다. 예: 0x00 0xFF 또는 0 255";

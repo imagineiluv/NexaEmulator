@@ -33,8 +33,9 @@ namespace NexaSimulator.Secs
 
     /// <summary>로그에 지나간 메시지에서 SMD 정의를 만든다.</summary>
     /// <remarks>
-    /// 같은 방향의 같은 SxFy는 구조가 맞으면 정의 하나로 합친다. 개수가 달랐던 리스트는 항목 하나를 되풀이하는 가변 리스트로,
+    /// 같은 방향의 같은 SxFy는 구조가 맞으면 정의 하나로 합친다. 개수가 달랐던 리스트는 항목이 되풀이되는 가변 리스트로,
     /// 길이가 달랐던 값은 가장 긴 길이의 가변 항목으로 적는다. 합칠 수 없으면 이름에 _2, _3을 붙여 따로 적는다.
+    /// 값과 가변 리스트의 항목 수는 로그에서 처음 본 메시지의 것이다. 그대로 보내면 그 메시지가 나간다(빈 리스트였으면 다음에 본 항목을 적는다).
     /// </remarks>
     public static class SmdFromLog
     {
@@ -82,7 +83,7 @@ namespace NexaSimulator.Secs
                     file.UniqueName(known?.Name ?? "S" + group.Stream + "F" + group.Function), group.Stream, group.Function, group.Wait, group.Direction);
                 message.Description = known?.Description ?? SecsKinds.Find(group.Stream, group.Function)?.NameFor(group.Direction) ?? string.Empty;
                 counts[message] = group.Count;
-                if (group.Body is not null) Fill(message.SetBody(SmlText.TagOf(group.Body.Format))!, group.Body, known?.Body);
+                if (group.Body is not null) Fill(message.SetBody(SmlText.TagOf(group.Body.Format))!, group.Body, group.Body.Sample, known?.Body, false);
             }
 
             foreach (var many in groups.GroupBy(g => (g.Stream, g.Function, g.Direction)).Where(g => g.Count() > 1))
@@ -97,14 +98,29 @@ namespace NexaSimulator.Secs
             return (direction == LogDirection.Sent) == (writer == EquipmentRole.Host) ? "H->E" : "H<-E";
         }
 
-        private static void Fill(SmdItem target, Shape shape, SmdItem? known)
+        /// <param name="target">채울 항목.</param>
+        /// <param name="shape">합친 구조. 이름과 개수를 여기서 가져온다.</param>
+        /// <param name="sample">값과 가변 리스트의 항목 수를 가져올 메시지의 항목.</param>
+        /// <param name="known">이름을 가져올 정의.</param>
+        /// <param name="keepEmpty">빈 리스트를 비운 채 둘지. 되풀이되는 리스트의 모양은 첫 항목이 보이므로 둘째부터는 채우지 않는다.</param>
+        private static void Fill(SmdItem target, Shape shape, Item sample, SmdItem? known, bool keepEmpty)
         {
             target.Name = shape.Name.Length > 0 ? shape.Name : known?.Name ?? string.Empty;
-            for (var i = 0; i < shape.Children.Count; i++)
-                Fill(target.Add(SmlText.TagOf(shape.Children[i].Format)), shape.Children[i], SmlText.ChildFor(known, i));
+            if (shape.Format == SecsFormat.List)
+            {
+                // 가변 리스트의 구조에는 되풀이되는 항목 하나만 있다. 빈 리스트로는 그 모양을 적을 수 없어 항목이 있던 것을 쓴다.
+                var items = !keepEmpty && sample.Count == 0 && shape.Children.Count > 0 ? shape.Sample.Items : sample.Items;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var child = shape.Children[shape.Fixed ? i : 0];
+                    Fill(target.Add(SmlText.TagOf(child.Format)), child, items[i], SmlText.ChildFor(known, i), keepEmpty || (!shape.Fixed && i > 0));
+                }
+            }
+
             target.Count = shape.Count;
             target.Fixed = shape.Fixed;
-            if (shape.Format != SecsFormat.List) target.Value = SmlText.ValueOf(shape.Sample);
+            if (shape.Format != SecsFormat.List) target.Value = SmlText.ValueOf(sample);
+            else if (!shape.Fixed && target.Children.Count > 1) target.Repeats = true;
         }
 
         private sealed class Group
@@ -151,6 +167,7 @@ namespace NexaSimulator.Secs
 
             public bool Fixed { get; }
 
+            /// <summary>처음 본 값. 리스트면 항목이 있던 것 가운데 처음 본 것.</summary>
             public Item Sample { get; }
 
             public IReadOnlyList<Shape> Children { get; }
@@ -191,7 +208,7 @@ namespace NexaSimulator.Secs
                     else if (!TryMerge(element, child, out element)) return false;
                 }
 
-                merged = new Shape(a.Format, name, Math.Max(a.Count, b.Count), false, a.Sample, element is null ? None : new[] { element });
+                merged = new Shape(a.Format, name, Math.Max(a.Count, b.Count), false, a.Sample.Count > 0 ? a.Sample : b.Sample, element is null ? None : new[] { element });
                 return true;
             }
         }

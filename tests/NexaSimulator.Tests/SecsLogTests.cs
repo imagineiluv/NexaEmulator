@@ -327,7 +327,7 @@ namespace NexaSimulator.Tests
             Assert.Equal(new[] { "H<-E", "H<-E", "H->E" }, result.File.Messages.Select(m => m.Direction));
             var list = result.File.Messages[0].Body!.Children[1];
             Assert.False(list.Fixed);
-            var element = Assert.Single(list.Children);
+            var element = Assert.Single(list.Children); // 처음 본 메시지의 항목 수
             Assert.Equal((4, false), (element.Count!.Value, element.Fixed));
             Assert.True(result.File.Messages[0].Wait);
             Assert.Equal(4, result.Used);
@@ -340,6 +340,62 @@ namespace NexaSimulator.Tests
                 Assert.NotNull(definition);
                 Assert.Empty(differences);
             }
+        }
+
+        /// <summary>가변 리스트라도 처음 본 메시지의 항목을 모두 적는다. 만든 정의를 그대로 보내면 로그와 같아야 한다.</summary>
+        [Fact]
+        public void Smd_from_log_sends_the_first_message_as_it_was()
+        {
+            var log = SecsLog.Read(Lines(
+                "10:00:00 SEND S6F1 <L <U4 1> <L <L <A \"X\"> <L <U1 1> <U1 2>>> <L <A \"YY\"> <L>>>>",
+                "10:00:01 SEND S6F1 <L <U4 2> <L <L <A \"LONG\"> <L <U1 3>>>>>",
+                "10:00:02 SEND S7F20 <L>",
+                "10:00:03 SEND S7F20 <L <A \"R1\"> <A \"R2\">>",
+                "10:00:04 SEND S7F20 <L <A \"R3\">>"));
+            var made = SmdFromLog.Build(log, EquipmentRole.Equipment).File;
+            Assert.Equal(new[] { "S6F1", "S7F20" }, made.Messages.Select(m => m.Name));
+
+            // 파일로 갔다가 돌아와도 같다.
+            foreach (var file in new[] { made, SmdFile.Parse(made.ToXml()) })
+            {
+                Assert.True(file.Messages[0].Body!.Children[1].Repeats);
+                Assert.Equal(Item.L(Item.U4(1), Item.L(Item.L(Item.A("X"), Item.L(Item.U1(1), Item.U1(2))), Item.L(Item.A("YY"), Item.L()))), file.Messages[0].Body!.ToItem());
+                Assert.Equal(Item.L(Item.A("R1"), Item.A("R2")), file.Messages[1].Body!.ToItem());
+                foreach (var entry in log)
+                    Assert.Empty(SmdCheck.Find(file, entry.Stream, entry.Function, entry.Body!.Item, null).Differences);
+                Assert.NotEmpty(SmdCheck.Compare(Item.L(Item.U4(1)), file.Messages[1].Body)); // 되풀이되는 항목의 모양은 본다.
+                Assert.DoesNotContain(SmdLint.Check(file), p => p.Text.Contains("항목"));
+            }
+        }
+
+        /// <summary>시각과 방향을 적은 줄 다음에 SML 머리가 또 나오는 로그. 두 줄은 한 건이다.</summary>
+        [Fact]
+        public void A_sml_header_after_the_log_line_is_the_same_message()
+        {
+            var read = SecsLog.Read(Lines(
+                "2026-12-25 20:33:05.066 # seq=4 sys=564511B5 dir=Out S6F11W EventReport",
+                "'S6F11'W",
+                "    <L [1] ",
+                "        <U4 [1] 7>",
+                "    >",
+                ".",
+                "",
+                "2026-12-25 20:33:05.070 # seq=5 sys=564511B5 dir=In S6F12 ",
+                "'S6F12'",
+                "    <B [1] 0x00>",
+                ".",
+                "2026-12-25 20:34:33.451 # seq=7 sys=00000003 dir=Out S1F1W ",
+                "'S1F1'W",
+                "."));
+            Assert.Equal(new[] { "S6F11 W", "S6F12", "S1F1 W" }, read.Select(r => r.SxFy));
+            Assert.Equal(new[] { LogDirection.Sent, LogDirection.Received, LogDirection.Sent }, read.Select(r => r.Direction));
+            Assert.Equal(new uint?[] { 0x564511B5, 0x564511B5, 3 }, read.Select(r => r.SystemBytes));
+            Assert.Equal(Item.L(Item.U4(7)), read[0].Body!.Item);
+            Assert.NotNull(read[1].Body);
+
+            // 아무것도 적지 않은 줄끼리는 저마다 한 건이고, 시각이 있는 줄도 그렇다.
+            Assert.Equal(2, SecsLog.Read(Lines("S1F1 W", "S1F1 W")).Count);
+            Assert.Equal(2, SecsLog.Read(Lines("10:00:00 SEND S1F1 W", "10:00:01 SEND S1F1 W")).Count);
         }
 
         [Fact]
