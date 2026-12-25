@@ -88,6 +88,27 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>
+        /// 8B 모델은 "포트 상태 요청"을 PORT_STATUS로 적었다. 경고는 없다고만 했고, 모델은 같은 이름을 여러 번 다시 찾기만 했다.
+        /// 창의 "비슷한 이름으로 채우기"가 쓰는 목록에는 넣지 않는다.
+        /// </summary>
+        [Theory]
+        [InlineData("PORT_STATUS", "REQUEST_PORT_STATE_BLOCK(")]
+        [InlineData("port_status_request", " MAP에서 'port_status_request'로 찾은 블록: REQUEST_PORT_STATE_BLOCK(")]
+        [InlineData("STATUS", null)] // 너무 많다
+        [InlineData("NO_SUCH_THING", null)]
+        public void A_name_that_is_not_alike_names_the_blocks_the_search_finds(string tag, string? expected)
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("scenario", "UNLOADER_MAP.xml"), null, null);
+            var missing = catalog.MissingBlock(tag);
+            Assert.Empty(missing.Suggestions);
+            if (expected is null) Assert.Equal(string.Empty, missing.Hint);
+            else Assert.Contains(expected, missing.Hint);
+
+            var model = new WorkflowModel("w", "w") { Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = tag, Item = "REQ", Value = "3" } };
+            Assert.Equal("트리거: 태그(블록) '" + tag + "'가 없다." + missing.Hint, Assert.Single(model.CheckTags(catalog)));
+        }
+
+        /// <summary>
         /// 목록과 조건의 경고는 그대로 옮겨 적을 글을 보인다. 8B 모델은 "블록.항목"으로 적으라는 말에 REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE.STATE처럼 뒤에 더 붙였다.
         /// </summary>
         [Theory]

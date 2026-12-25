@@ -114,6 +114,9 @@ namespace NexaEmulator.Tags
         /// <summary>MAP에 적힌 블록 설명(주석, Description 속성). 없으면 빈 글. 태그 찾기가 뜻으로도 찾게 한다.</summary>
         public string Note { get; }
 
+        /// <summary>한 줄에 덧붙일 만큼만 자른 <see cref="Note"/>.</summary>
+        internal string BriefNote => Note.Length <= 60 ? Note : Note.Substring(0, 60).TrimEnd() + "...";
+
         public McDevice Device { get; }
 
         /// <summary>블록 머리 장치 번호.</summary>
