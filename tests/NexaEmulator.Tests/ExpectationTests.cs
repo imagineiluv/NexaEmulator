@@ -73,6 +73,8 @@ namespace NexaEmulator.Tests
         [InlineData("when: [A.REQ = 1, A.QTY > 0]\n    then:\n      - B.REPLY = 1\n      - B.RESULT: 1", "A.REQ = 1; A.QTY > 0", "B.REPLY = 1; B.RESULT = 1")]
         [InlineData("when: { A.REQ = 1 }\n    then: { A.TEXT: '' }", "A.REQ = 1", "A.TEXT = ")]
         [InlineData("when: A.REQ = 1\n    then: B.REPLY = 1", "A.REQ = 1", "B.REPLY = 1")]
+        [InlineData("when:\n      tag: A\n      item: REQ\n      value: 3\n    then: [{ tag: B.REPLY, value: '>= 1' }, { item: X, tag: B, value: '' }]", "A.REQ = 3", "B.REPLY >= 1; B.X = ")] // 트리거의 모양
+        [InlineData("when: { tag: 1, A.REQ: 2 }\n    then: { tag: { item: 1 } }", "A.REQ = 2; tag = 1", "tag.item = 1")] // value가 없으면 이름이 tag인 블록
         public void Conditions_written_as_a_mapping_or_a_list_read_as_one_text(string condition, string when, string then)
         {
             var file = ExpectationFile.Parse("client:\n  - write: { A: { TEXT: '>5', REQ: 1 } }\n  - wait: { B.REPLY: 1 }\nexpectations:\n  - " + condition + "\n");
@@ -90,6 +92,8 @@ namespace NexaEmulator.Tests
         [InlineData("expectations:\n  - then:\n      A.REQ: 1; B.REQ = 2\n", "3행", "'A.REQ'의 값에 ;나 줄바꿈이 있다.")]
         [InlineData("expectations:\n  - expect: A = 1\n", "2행", "모르는 키 'expect'")]
         [InlineData("expectations:\n  - when: A.REQ = 1\n    then:\n      - action: plc.write\n        writes: \"B.REPLY = 1\"\n", "4행", "조건에 할 일(action)을 적었다.")]
+        [InlineData("client:\n  - wait:\n      tag: A\n      item: REQ\n      value: 0\n      within: 5s\n", "6행", "within은 조건 안이 아니라 그 옆에 적는다")]
+        [InlineData("expectations:\n  - then: { tag: A, item: REQ, value: 1; B = 2 }\n", "2행", "'A.REQ'의 값에 ;나 줄바꿈이 있다.")]
         [InlineData("expectations:\n  - then: { writes: B.REPLY = 1 }\n", "2행", "'writes: 블록.항목 = 1'이 아니라 'then: 블록.항목 = 1'로 적는다")]
         public void Wrong_shapes_come_with_an_example_and_the_keys(string yaml, string where, string what)
         {

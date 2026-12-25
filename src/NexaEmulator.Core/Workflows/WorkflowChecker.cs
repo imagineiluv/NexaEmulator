@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
 using NexaFramework.Workflow.Definitions;
@@ -11,7 +12,7 @@ namespace NexaEmulator.Workflows
     /// <summary>
     /// 띄우지 않고 장치의 워크플로우 파일을 모두 읽어 본다(<c>--check</c>). 읽거나 컴파일하지 못하면 오류,
     /// 장치에 없는 태그·항목처럼 실행은 되지만 이상한 것은 경고다. 트리거를 적지 않은 파일(손으로만 돈다), 다른 노드와 이어지지 않은 노드,
-    /// 갈라진 길을 모두 기다려 돌지 않는 노드, 기다리다 시간이 지나면 요청이 켜진 채로 끝나는 것도 경고한다(<see cref="ShapeWarnings"/>). 밖에서 고친 파일을 다른 PC에 올리기 전에 쓴다.
+    /// 갈라진 길을 모두 기다려 돌지 않는 노드, 기다리다 시간이 지나면 요청이 켜진 채로 끝나는 것도 경고한다(<see cref="ShapeWarnings"/>). 이름이 .workflow로 끝나지 않아 읽지 않는 파일도 경고한다. 밖에서 고친 파일을 다른 PC에 올리기 전에 쓴다.
     /// 설정 편집 화면의 검사(<see cref="SettingsChecker"/>)에는 넣지 않는다. 워크플로우가 틀려도 설정은 저장할 수 있어야 한다.
     /// </summary>
     public static class WorkflowChecker
@@ -52,7 +53,45 @@ namespace NexaEmulator.Workflows
                     findings.AddRange(ShapeWarnings(model, called).Select(w => new SettingsFinding(device, CheckLevel.Warning, file + ": " + w)));
             }
 
+            findings.AddRange(NotLoaded(folder).Select(w => new SettingsFinding(device, CheckLevel.Warning, w)));
             return findings;
+        }
+
+        /// <summary>
+        /// 워크플로우 폴더에 있는데 이름이 <c>.workflow</c>로 끝나지 않아 읽지 않는 워크플로우. 8K 모델이 <c>이름.yaml</c>로 저장했는데 검사는 "문제 없음"이었고,
+        /// 기대 시험만 계속 실패했다. 같은 이름의 <c>.workflow</c>가 있으면 말하지 않는다(옮기고 남은 것이다).
+        /// </summary>
+        private static IEnumerable<string> NotLoaded(string folder)
+        {
+            foreach (var path in Directory.GetFiles(folder).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            {
+                var file = Path.GetFileName(path);
+                if (!OtherExtensions.Contains(Path.GetExtension(file)) || file.EndsWith(".expect.yaml", StringComparison.OrdinalIgnoreCase)) continue;
+                var name = Path.GetFileNameWithoutExtension(file) + ".workflow";
+                if (File.Exists(Path.Combine(folder, name)) || !LooksLikeWorkflow(path)) continue;
+                yield return file + ": 워크플로우 같은데 읽지 않는다. 이름이 .workflow로 끝나는 파일만 돈다. 같은 내용(JSON)을 " + name + "로 저장한다.";
+            }
+        }
+
+        private static readonly HashSet<string> OtherExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".yaml", ".yml", ".json", ".txt" };
+
+        private static readonly Regex NodesKey = new Regex(@"(?:^|[{,])\s*[""']?nodes[""']?\s*:", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+        private static readonly Regex TriggerOrEdgesKey = new Regex(@"(?:^|[{,])\s*[""']?(?:trigger|edges)[""']?\s*:", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+        private static bool LooksLikeWorkflow(string path)
+        {
+            const int maxBytes = 1024 * 1024;
+            try
+            {
+                if (new FileInfo(path).Length > maxBytes) return false;
+                var text = File.ReadAllText(path);
+                return NodesKey.IsMatch(text) && TriggerOrEdgesKey.IsMatch(text);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
