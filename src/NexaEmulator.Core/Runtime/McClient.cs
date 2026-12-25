@@ -134,6 +134,29 @@ namespace NexaEmulator.Runtime
 
         public void Dispose() => _tcp.Dispose();
 
+        /// <summary>
+        /// 아직 나가지 못한 것을 버리고 바로 끊는다(RST). 그냥 닫으면 선이 끊긴 동안 쌓인 쓰기를 Windows가 들고 있다가,
+        /// 다시 이어졌을 때(이쪽은 이미 실패로 끝낸 뒤에) 보낼 수 있다.
+        /// </summary>
+        private void Abort()
+        {
+            try
+            {
+                var socket = _tcp.Client;
+                if (socket != null)
+                {
+                    socket.LingerState = new LingerOption(true, 0);
+                    socket.Close(0);
+                }
+            }
+            catch (Exception ex) when (ex is SocketException || ex is ObjectDisposedException)
+            {
+                // 이미 닫혔다.
+            }
+
+            _tcp.Dispose();
+        }
+
         private byte[] WordData(IReadOnlyList<ushort> words)
         {
             if (IsAscii)
@@ -176,7 +199,7 @@ namespace NexaEmulator.Runtime
             timeout.CancelAfter(Timeout);
 
             // net48의 NetworkStream은 읽는 중에 토큰을 보지 않는다. 시간이 넘거나 멈추면 연결을 닫아 읽기를 끝낸다(이 연결은 더 쓰지 않는다).
-            using var abort = timeout.Token.Register(() => _tcp.Dispose());
+            using var abort = timeout.Token.Register(Abort);
             var clock = Stopwatch.StartNew();
             try
             {
