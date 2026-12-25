@@ -16,7 +16,7 @@
             <nexa:ThemeAlias Key="Nx.Surface" For="{x:Static nexa:ThemeKeys.SurfaceElevated}" />
             <nexa:ThemeAlias Key="Nx.SurfaceAlt" For="{x:Static nexa:ThemeKeys.Hover}" />
             <nexa:ThemeAlias Key="Nx.AccentSoft" For="{x:Static nexa:ThemeKeys.Selected}" />
-            <nexa:ThemeAlias Key="Nx.Border" For="{x:Static nexa:ThemeKeys.Border}" />
+            <nexa:ThemeAlias Key="Nx.Border" For="{x:Static nexa:ThemeKeys.Divider}" />
             <nexa:ThemeAlias Key="Nx.Text" For="{x:Static nexa:ThemeKeys.Text}" />
             <nexa:ThemeAlias Key="Nx.TextMuted" For="{x:Static nexa:ThemeKeys.MutedText}" />
             <nexa:ThemeAlias Key="Nx.TextSubtle" For="{x:Static nexa:ThemeKeys.MutedText}" />
@@ -72,7 +72,7 @@
               <ItemsControl x:Name="MissingRows" Focusable="False" AutomationProperties.Name="없는 이름">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}" BorderThickness="0,0,0,1" Padding="12,6">
+                    <Border BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}" BorderThickness="0,0,0,1" Padding="12,6">
                       <Grid>
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="1.3*" />

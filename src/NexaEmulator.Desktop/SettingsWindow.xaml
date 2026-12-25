@@ -23,7 +23,7 @@
   <DockPanel>
     <!-- ───────── 머리 ───────── -->
     <Border DockPanel.Dock="Top" Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}"
-            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}" BorderThickness="0,0,0,1" Padding="20,12">
+            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}" BorderThickness="0,0,0,1" Padding="20,12">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <nexa:ButtonWidget x:Name="NewButton" Content="새로" Icon="{x:Static nexa:Icons.Add}" Click="OnNew" ToolTip="빈 설정으로 시작" />
@@ -45,7 +45,7 @@
 
     <!-- ───────── 아래 줄 ───────── -->
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}"
-            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}" BorderThickness="0,1,0,0" Padding="20,12">
+            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}" BorderThickness="0,1,0,0" Padding="20,12">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="CloseButton" Content="닫기" Click="OnCloseClick" IsCancel="True" MinWidth="72" />
@@ -69,7 +69,7 @@
       </Grid.ColumnDefinitions>
 
       <!-- ───────── 장치 목록 ───────── -->
-      <Border Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}" BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}"
+      <Border Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}" BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}"
               BorderThickness="0,0,1,0">
         <DockPanel Margin="16,14">
           <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
