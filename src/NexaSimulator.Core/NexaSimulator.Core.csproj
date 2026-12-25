@@ -78,6 +78,7 @@
     <Compile Include="Scenarios\StepChecker.cs" />
     <Compile Include="Scenarios\StepLink.cs" />
     <Compile Include="Scenarios\StepSequence.cs" />
+    <Compile Include="Scenarios\ReceivedValues.cs" />
     <Compile Include="Scenarios\StepValues.cs" />
     <Compile Include="Secs\SecsCommands.cs" />
     <Compile Include="Secs\SecsLog.cs" />

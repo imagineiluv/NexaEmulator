@@ -5,7 +5,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -828,6 +830,55 @@ namespace NexaSimulator.Desktop
             else set[key] = value;
             step.Set = set.Count == 0 ? null : set;
             Edited(steps: true);
+        }
+
+        /// <summary>앞 단계에서 받은 값을 골라 칸에 넣는다.</summary>
+        private void OnPickReceived(object sender, RoutedEventArgs e)
+        {
+            var button = (Button)sender;
+            if (!(ReceivedMenu(button) is { } menu)) return;
+            button.ContextMenu = menu;
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            menu.Closed += (_, _) => button.ContextMenu = null;
+            menu.IsOpen = true;
+        }
+
+        /// <summary>메시지마다 고를 항목을 늘어놓은 메뉴. 가까운 단계의 것이 위다.</summary>
+        private ContextMenu? ReceivedMenu(Button button)
+        {
+            if (!(Step is { } step) || !(Row?.Scenario is { } scenario) || !(button.Parent is Grid line)) return null;
+            var box = line.Children.OfType<TextBox>().Single();
+            var menu = new ContextMenu { Style = (Style)FindResource("Nx.ContextMenu") };
+            // 이름의 밑줄을 단축키 표시로 읽지 않게 글 상자에 넣는다.
+            void Add(string text, string example, Action? pick)
+            {
+                var item = new MenuItem { Header = new TextBlock { Text = text }, InputGestureText = example, IsEnabled = pick != null };
+                AutomationProperties.SetName(item, text);
+                if (pick != null) item.Click += (_, _) => pick();
+                menu.Items.Add(item);
+            }
+
+            foreach (var message in StepChecker.ReceivedBefore(scenario.Steps, step, _link.Smd))
+            {
+                var choices = ReceivedValues.Choices(message);
+                if (choices.Count == 0) continue;
+                if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+                Add(message.Name, string.Empty, null);
+                foreach (var (key, item) in choices) Add(key, item.Value.Length > 24 ? item.Value.Substring(0, 24) + "…" : item.Value, () => Put(box, ReceivedValues.Reference(message.Name, key)));
+            }
+
+            if (menu.Items.Count == 0) Add("앞에 메시지 이름으로 받는 단계 없음", string.Empty, null);
+            return menu;
+        }
+
+        /// <summary>커서 자리에 넣는다. 받은 값 하나만 적혀 있으면 그것을 바꾼다.</summary>
+        private static void Put(TextBox box, string reference)
+        {
+            if (ReceivedValues.IsWhole(box.Text)) box.SelectAll();
+            box.SelectedText = reference;
+            box.CaretIndex = box.SelectionStart + box.SelectionLength;
+            box.Focus();
         }
 
         private void OnRepeatChanged(object sender, TextChangedEventArgs e)
