@@ -106,7 +106,7 @@ namespace NexaEmulator.Tests
             var check = checks[0];
             Assert.Equal("emulator", check.GetProperty("name").GetString());
             Assert.Equal("\"" + ConsoleExe + "\" emulator.yaml --check --strict", check.GetProperty("command").GetString());
-            var files = new[] { "*.workflow", "emulator.yaml", "LOADER_MAP.xml", "MAIN_MAP.xml", "UNLOADER_MAP.xml" };
+            var files = new[] { "*.workflow", "emulator.yaml", "LOADER_MAP.xml", "MAIN_MAP.xml", "UNLOADER_MAP.xml", "workflows/LOADER/*", "workflows/MAIN/*", "workflows/UNLOADER/*" };
             Assert.Equal(files, check.GetProperty("files").EnumerateArray().Select(f => f.GetString()).ToArray());
             Assert.False(check.TryGetProperty("timeoutSeconds", out _));
 
@@ -141,7 +141,7 @@ namespace NexaEmulator.Tests
                 "  - name: EQ02\n    port: 5002\n    mapFile: ../shared/EQ02_MAP.xml\n    ioConfigFile: maps/IOConfig.json\n    workflowFolder: flows/EQ02\n");
             var settings = EmulatorSettings.Load(settingsPath);
 
-            Assert.Equal(new[] { "*.workflow", "line.yaml", "maps/EQ01_MAP.xml", "maps/IOConfig.json" }, AgentKit.CheckedFiles(settings, settingsPath));
+            Assert.Equal(new[] { "*.workflow", "line.yaml", "maps/EQ01_MAP.xml", "maps/IOConfig.json", "flows/EQ01/*", "flows/EQ02/*" }, AgentKit.CheckedFiles(settings, settingsPath));
             Assert.Equal(new[] { Path.Combine(shared, "EQ02_MAP.xml") }, AgentKit.OutsideFiles(settings, settingsPath));
 
             var text = AgentKit.Instructions(settings, settingsPath);

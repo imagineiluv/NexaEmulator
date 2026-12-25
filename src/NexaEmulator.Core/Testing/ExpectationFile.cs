@@ -374,6 +374,7 @@ namespace NexaEmulator.Testing
 
     /// <summary>
     /// "태그.항목 = 값"을 ;로 나눠 적는 글을 나눠 적은 모양으로도 받는다: <c>when: { REQ: 1 }</c>, <c>블록: { 항목: 값 }</c>, <c>- 태그.항목 = 값</c> 목록.
+    /// 워크플로우의 트리거·노드처럼 <c>{ tag: 블록, item: 항목, value: 값 }</c>으로 적은 것도 "블록.항목 = 값" 하나다.
     /// 모두 ;로 이은 글 하나로 바꾸므로 그 뒤(검사, 이름 풀기)는 같다. 작은 모델은 YAML답게 나눠 적는다(8K 모델이 실제로 그랬다).
     /// 글 하나로 적은 것은 건드리지 않는다.
     /// </summary>
@@ -409,6 +410,8 @@ namespace NexaEmulator.Testing
             }
 
             parser.Consume<MappingStart>();
+            var at = parts.Count;
+            var fields = new List<(Scalar Key, string? Value)>();
             while (!parser.TryConsume<MappingEnd>(out _))
             {
                 var key = parser.Consume<Scalar>();
@@ -424,18 +427,36 @@ namespace NexaEmulator.Testing
                     throw Wrong(key, "조건에 할 일(" + name + ")을 적었다. when·then은 시키는 말이 아니라 참이 되어야 할 값이다. 'writes: 블록.항목 = 1'이 아니라 'then: 블록.항목 = 1'로 적는다" +
                                      "(쓰는 일은 워크플로우가 하고, 기대 파일은 그 결과를 본다).");
                 if (parser.Accept<SequenceStart>(out _)) throw Wrong(key, "'" + name + "'에 값이 목록으로 적혀 있다. '" + name + " = 값'처럼 값 하나를 적는다.");
+                if (block is null && name == "within")
+                    throw Wrong(key, "within은 조건 안이 아니라 그 옆에 적는다: 'wait: 블록.항목 = 값' 다음 줄에 wait와 같은 들여쓰기로 'within: 5s'.");
                 var value = read(typeof(string)) as string;
-                if (value is null)
-                {
-                    // { REQ = 1 }처럼 글을 통째로 키 자리에 적었으면 그 글이다.
-                    if (key.Value.IndexOfAny(new[] { '=', '<', '>' }) < 0) throw Wrong(key, "'" + name + "'에 값이 없다. '" + name + " = 값'처럼 적는다.");
-                    parts.Add(name);
-                    continue;
-                }
-
-                if (value.IndexOfAny(new[] { ';', '\r', '\n' }) >= 0) throw Wrong(key, "'" + name + "'의 값에 ;나 줄바꿈이 있다. 값 하나만 적는다.");
-                parts.Add(Compares && Comparison.IsMatch(value) ? name + " " + value.Trim() : name + " = " + value);
+                if (block is null && (name == "tag" || name == "item" || name == "value")) fields.Add((key, value));
+                else parts.Add(Part(key, name, value));
             }
+
+            string? Field(string name) => fields.Where(f => f.Key.Value.Trim() == name).Select(f => f.Value?.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+            if (Field("tag") is { } tag && fields.Any(f => f.Key.Value.Trim() == "value"))
+            {
+                var value = fields.First(f => f.Key.Value.Trim() == "value");
+                parts.Insert(at, Part(value.Key, Field("item") is { } item ? tag + "." + item : tag, value.Value));
+            }
+            else
+            {
+                parts.AddRange(fields.Select(f => Part(f.Key, f.Key.Value.Trim(), f.Value)));
+            }
+        }
+
+        private string Part(Scalar key, string name, string? value)
+        {
+            if (value is null)
+            {
+                // { REQ = 1 }처럼 글을 통째로 키 자리에 적었으면 그 글이다.
+                if (key.Value.IndexOfAny(new[] { '=', '<', '>' }) < 0) throw Wrong(key, "'" + name + "'에 값이 없다. '" + name + " = 값'처럼 적는다.");
+                return name;
+            }
+
+            if (value.IndexOfAny(new[] { ';', '\r', '\n' }) >= 0) throw Wrong(key, "'" + name + "'의 값에 ;나 줄바꿈이 있다. 값 하나만 적는다.");
+            return Compares && Comparison.IsMatch(value) ? name + " " + value.Trim() : name + " = " + value;
         }
 
         private static readonly Regex Comparison = new Regex(@"^\s*(?:==|!=|<>|>=|<=|=|>|<|≠|≥|≤)", RegexOptions.CultureInvariant);

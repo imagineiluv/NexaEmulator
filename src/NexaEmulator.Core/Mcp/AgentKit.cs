@@ -80,7 +80,7 @@ namespace NexaEmulator.Mcp
             if (settings.Devices.Count > ListedDevices)
                 text.Append("  - 외 ").Append(settings.Devices.Count - ListedDevices).Append("대: ").Append(T("emu_devices")).Append("로 본다.\n");
             text.Append("- MAP(`*.xml`)과 IOConfig: 클라이언트와 맞춘 블록(태그)·항목의 주소와 형식. 클라이언트 쪽 정의라 고치지 않는다.\n");
-            text.Append("- `*.workflow`: 장치가 클라이언트 신호에 답하는 순서(JSON). 한 파일에 하나다. 새 것은 그 장치의 워크플로우 폴더에 둔다.\n");
+            text.Append("- `*.workflow`: 장치가 클라이언트 신호에 답하는 순서(JSON). 한 파일에 하나다. 새 것은 그 장치의 워크플로우 폴더에 `이름.workflow`로 둔다(다른 확장자는 읽지 않는다).\n");
             text.Append("- `*.expect.yaml`: 기대 시험. 클라이언트처럼 쓰고 기다리는 단계와, 장치가 해야 할 응답을 적는다.\n\n");
 
             text.Append("## 규칙\n\n");
@@ -153,7 +153,8 @@ namespace NexaEmulator.Mcp
         }
 
         /// <summary>
-        /// 자동 검사가 볼 파일(NexaCoder build.checks의 files): 모든 워크플로우와, 폴더 안에 있는 설정·MAP·IOConfig 파일.
+        /// 자동 검사가 볼 파일(NexaCoder build.checks의 files): 모든 워크플로우와, 폴더 안에 있는 설정·MAP·IOConfig 파일, 장치의 워크플로우 폴더에 있는 파일
+        /// (이름을 <c>.workflow</c>로 끝내지 않은 워크플로우를 저장해도 검사가 돌아 그것을 말한다).
         /// '/'가 없으면 어느 폴더에서든 파일 이름과, 있으면 폴더 기준 경로와 맞춘다.
         /// </summary>
         public static IReadOnlyList<string> CheckedFiles(EmulatorSettings settings, string settingsPath)
@@ -168,6 +169,13 @@ namespace NexaEmulator.Mcp
                     if (path is null || Relative(folder, path) is not { } relative) continue;
                     if (!files.Contains(relative, StringComparer.OrdinalIgnoreCase)) files.Add(relative);
                 }
+            }
+
+            foreach (var device in settings.Devices)
+            {
+                var workflows = settings.Resolve(string.IsNullOrWhiteSpace(device.WorkflowFolder) ? "workflows" : device.WorkflowFolder);
+                if (workflows is null || Relative(folder, workflows)?.TrimEnd('/') is not { Length: > 0 } relative) continue;
+                if (!files.Contains(relative + "/*", StringComparer.OrdinalIgnoreCase)) files.Add(relative + "/*");
             }
 
             return files;

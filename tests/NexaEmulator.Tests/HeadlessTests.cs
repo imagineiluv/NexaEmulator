@@ -184,6 +184,48 @@ namespace NexaEmulator.Tests
             }
         }
 
+        /// <summary>8K 모델이 워크플로우를 port-move-request.yaml로 저장했다. 엔진은 읽지 않는데 검사는 "문제 없음"이었다.</summary>
+        [Fact]
+        public async Task Check_warns_on_a_workflow_whose_name_does_not_end_with_workflow()
+        {
+            var folder = NewFolder();
+            try
+            {
+                var workflows = Path.Combine(folder, "workflows");
+                Directory.CreateDirectory(workflows);
+                var yaml = Path.Combine(folder, "a.yaml");
+                File.WriteAllText(yaml, "devices:\n  - name: P\n    listenAddress: 127.0.0.1\n    port: 5999\n    mapFile: '" + TestSupport.Sample("EQ01_PLC_MAP.xml") + "'\n    workflowFolder: workflows\n");
+                const string workflow = "{\n  \"id\": \"reply\", \"trigger\": { \"on\": \"manual\" },\n  \"nodes\": [ { \"id\": \"x\", \"type\": \"delay\", \"properties\": { \"ms\": 1 } } ]\n}";
+                File.WriteAllText(Path.Combine(workflows, "reply.yaml"), workflow);
+                File.WriteAllText(Path.Combine(workflows, "other.yml"), "id: other\ntrigger:\n  on: manual\nnodes:\n  - id: x\n");
+                File.WriteAllText(Path.Combine(workflows, "reply.expect.yaml"), "expectations:\n  - then: LOT_START_REPLY.REPLY = 1\n");
+                File.WriteAllText(Path.Combine(workflows, "notes.txt"), "nodes는 셋이다. trigger: 요청\n");
+
+                async Task<(int Code, string Text)> Check()
+                {
+                    var output = new SafeWriter();
+                    var code = await HeadlessRunner.RunAsync(HeadlessOptions.Parse(new[] { yaml, "--check", "--strict" }), output, CancellationToken.None);
+                    return (code, output.ToString());
+                }
+
+                var (before, text) = await Check();
+                Assert.True(before == HeadlessExitCode.Settings, text);
+                Assert.Contains("[P] 경고: reply.yaml: 워크플로우 같은데 읽지 않는다. 이름이 .workflow로 끝나는 파일만 돈다. 같은 내용(JSON)을 reply.workflow로 저장한다.", text);
+                Assert.Contains("[P] 경고: other.yml: 워크플로우 같은데", text);
+                Assert.Contains("오류 0개, 경고 2개.", text);
+
+                // 맞는 이름으로 저장하면 남은 파일은 말하지 않는다.
+                File.WriteAllText(Path.Combine(workflows, "reply.workflow"), workflow);
+                File.Delete(Path.Combine(workflows, "other.yml"));
+                var (after, now) = await Check();
+                Assert.True(after == HeadlessExitCode.Ok, now);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         [Fact]
         public async Task Runs_until_cancelled_shows_connections_and_flushes_the_log_files()
         {
