@@ -96,6 +96,15 @@ namespace NexaEmulator.Tests
             Assert.Contains("기대 name, device, when, then, within, never, match, count / client 단계 device, write, wait, match, within, delay.", message);
         }
 
+        /// <summary>읽기는 처음 모르는 키에서 멈춘다. 나머지도 같이 알려야 한 번에 고친다.</summary>
+        [Theory]
+        [InlineData("part: expect\nsteps:\n  - action: write\nexpectations:\n  - then: A = 1\n    timeoutMs: 5\nclient:\n  - tag: A\n", "모르는 키 'part'다(키는 대소문자까지 맞아야 한다). 모르는 키가 더 있다: 2행 steps, 6행 timeoutMs, 8행 tag. 기대는")]
+        [InlineData("part: expect\nexpectations:\n  - then: A = 1\n", "모르는 키 'part'다(키는 대소문자까지 맞아야 한다). 기대는")]
+        [InlineData("part: expect\n- then: A = 1\n", "")]
+        [InlineData("a: 1\nb: 1\nc: 1\nd: 1\ne: 1\nf: 1\ng: 1\nh: 1\ni: 1\nj: 1\nk: 1\n", "2행 b, 3행 c, 4행 d, 5행 e, 6행 f, 7행 g, 8행 h, 9행 i 외 2개. 기대는")]
+        public void All_unknown_keys_are_told_at_once(string yaml, string expected) =>
+            Assert.Contains(expected, Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml")).Message);
+
         /// <summary>오류에 붙이는 예는 그대로 읽혀야 한다.</summary>
         [Fact]
         public void The_example_shown_with_errors_is_a_valid_file()

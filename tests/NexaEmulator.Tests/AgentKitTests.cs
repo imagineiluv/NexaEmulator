@@ -55,7 +55,9 @@ namespace NexaEmulator.Tests
             Assert.NotEmpty(named);
             Assert.All(named, n => Assert.Contains(n, names));
             // 모델은 순서에 적힌 인수를 그대로 부른다. 워크플로우 쪽에도 part를 적어 둔다.
-            Assert.Contains("3. `plc_emu_nodes` part: workflow로 쓰는 법을 보고", text);
+            Assert.Contains("3. `plc_emu_nodes` `{\"part\": \"workflow\"}`로 쓰는 법을 보고", text);
+            // "part: expect"라고 적었더니 8K 모델이 그것을 기대 파일의 첫 줄로 썼다.
+            Assert.DoesNotContain("part: ", text);
             foreach (var needed in new[] { "emu_devices", "emu_tags", "emu_nodes", "emu_check", "emu_expect" })
                 Assert.Contains(AgentKit.ToolName(needed), named);
             // 키트는 이 도구들만 모델에게 보인다(nexacoder.json의 tools). AGENTS.md가 보이지 않는 도구를 시키면 안 된다.

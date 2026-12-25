@@ -83,7 +83,7 @@ namespace NexaEmulator.Mcp
             "4. emu_check: 형식·포트·연결·없는 태그를 고칠 때까지 검사한다.\n" +
             "5. emu_expect: 기대 시험으로 주고받기를 확인한다. 실패하면 진행 기록을 보고 고친다(verbose: true면 더 자세히).\n" +
             "필요하면 emu_start로 띄워 두고 emu_write(클라이언트처럼 쓰기)·emu_read·emu_run·emu_log로 살펴본다.\n" +
-            "쓰는 법은 emu_nodes가 보인다: 워크플로우(노드 목록까지)는 part: workflow, 기대 파일은 part: expect.";
+            "쓰는 법은 emu_nodes가 보인다: 워크플로우(노드 목록까지)는 {\"part\": \"workflow\"}, 기대 파일은 {\"part\": \"expect\"}로 부른다.";
 
         /// <summary>워크플로우 축약형 쓰는 법(emu_nodes 기본).</summary>
         public const string WorkflowGuide =
@@ -132,7 +132,8 @@ namespace NexaEmulator.Mcp
             "  - name: 거절하지 않는다\n" +
             "    never: LOT_START_REPLY.RESULT = 2\n" +
             "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 맨 위에 device: 장치이름을 적는다(기대나 client 단계마다 따로 적어도 된다).\n" +
-            "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.";
+            "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.\n" +
+            "- 클라이언트가 답하지 않는 경우는 client에 그 쓰기를 적지 않는 것으로 시험한다(파일을 따로 둔다). within은 워크플로우가 기다리는 시간보다 길게 적는다(3초를 기다리면 5s). 조건에는 태그.항목의 값만 적는다.";
 
         /// <summary>쓰는 법 모두(예전 emu_nodes와 같다).</summary>
         public const string Guide = Overview + "\n\n" + WorkflowGuide + "\n" + ExpectGuide;
@@ -162,7 +163,7 @@ namespace NexaEmulator.Mcp
                     Schema(P("device", "string", "장치 이름. 비우면 모든 장치에서 찾는다."), P("query", "string", "찾을 낱말(예: lot start req, D2000). 비우면 블록 목록."),
                         P("max", "integer", "보일 개수(1~" + TagSearch.MaxCount + "). 기본 50, 장치 여럿에서 찾으면 장치마다 10.")), true, TagsAsync),
                 new McpTool("emu_nodes", "쓰는 법과 노드 목록",
-                    "쓰는 법을 보인다. 워크플로우(.workflow)를 쓰기 전에는 part: workflow(축약형 JSON과 노드 목록), 기대 파일(.expect.yaml)을 쓰기 전에는 part: expect로 부른다. 노드 하나의 속성 뜻과 기본값은 type.",
+                    "쓰는 법을 보인다. 워크플로우(.workflow)를 쓰기 전에는 {\"part\": \"workflow\"}(축약형 JSON과 노드 목록), 기대 파일(.expect.yaml)을 쓰기 전에는 {\"part\": \"expect\"}로 부른다. 노드 하나의 속성 뜻과 기본값은 type.",
                     Schema(P("type", "string", "노드 하나만 자세히 볼 때 그 typeId(예: plc.wait)."),
                         P("part", "string", "workflow(기본, 워크플로우 쓰는 법) | expect(기대 파일 쓰는 법) | all(모두, 일하는 순서와 노드 속성 설명까지).")), true, NodesAsync),
                 new McpTool("emu_check", "설정·워크플로우 검사",
@@ -355,7 +356,7 @@ namespace NexaEmulator.Mcp
                     text.AppendLine(ExpectGuideHere());
                     // 8K 모델은 두 번 다 이것만 부르고 워크플로우 형식을 지어냈다.
                     text.AppendLine();
-                    text.AppendLine("이것은 기대 파일 쓰는 법이다. 워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).");
+                    text.AppendLine("이것은 기대 파일 쓰는 법이다. 워크플로우(.workflow)를 쓰려면 먼저 {\"part\": \"workflow\"}로 부른다(모양이 다르다).");
                     break;
                 case "all":
                     text.AppendLine(Guide);
@@ -373,7 +374,7 @@ namespace NexaEmulator.Mcp
                         text.AppendLine(type.TypeId + " (" + type.DisplayName + ") → " + string.Join(", ", type.OutputPorts) + ": " +
                                         string.Join(", ", type.Properties.Select(p => p.Name + (p.Required && p.DefaultValue is null ? "*" : string.Empty))));
                     text.AppendLine();
-                    text.AppendLine("기대 파일 쓰는 법은 part: expect, 모두 한 번에(노드 속성 설명까지)는 part: all.");
+                    text.AppendLine("기대 파일 쓰는 법은 {\"part\": \"expect\"}, 모두 한 번에(노드 속성 설명까지)는 {\"part\": \"all\"}로 부른다.");
                     break;
                 default:
                     throw new ArgumentException("part는 workflow(기본), expect, all 가운데 하나다.");
@@ -463,6 +464,9 @@ namespace NexaEmulator.Mcp
                 {
                     text.Append(lines);
                 }
+
+                // 모양이 틀린 파일이면 쓰는 법을 같이 준다. 8K 모델은 짧은 예만 보고 나머지 키를 지어내 같은 오류를 서너 번 받았다.
+                if (code == HeadlessExitCode.Settings && File.Exists(file) && Unreadable(file)) text.AppendLine().AppendLine(ExpectGuideHere());
                 if (!options.FreePorts && code == HeadlessExitCode.Device && PortTaken(lines)) text.AppendLine(PortHint);
                 var failedToRun = code == HeadlessExitCode.Usage || code == HeadlessExitCode.Settings || code == HeadlessExitCode.AlreadyRunning;
                 return new McpToolResult(text.ToString().TrimEnd(), failedToRun);
@@ -470,6 +474,19 @@ namespace NexaEmulator.Mcp
             finally
             {
                 _gate.Release();
+            }
+        }
+
+        private static bool Unreadable(string expectFile)
+        {
+            try
+            {
+                ExpectationFile.Load(expectFile);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
             }
         }
 

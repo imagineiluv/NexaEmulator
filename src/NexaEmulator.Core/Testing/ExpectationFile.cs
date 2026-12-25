@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using NexaEmulator.Workflows;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -42,6 +43,8 @@ namespace NexaEmulator.Testing
         public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(60);
 
         public static readonly TimeSpan DefaultWithin = TimeSpan.FromSeconds(3);
+
+        private const int MaxOtherKeys = 8;
 
         private static readonly IDeserializer Deserializer = new DeserializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
@@ -174,10 +177,56 @@ namespace NexaEmulator.Testing
             "기대는 이렇게 적는다: expectations: [{ device: 장치, when: 블록.항목 = 1, then: 블록.항목 = 0, within: 3s }]. 쓸 수 있는 키: 맨 위 " + Keys(typeof(ExpectationFile)) +
             " / 기대 " + Keys(typeof(Expectation)) + " / client 단계 " + Keys(typeof(ClientStep)) + ".";
 
-        private static string Keys(Type type) =>
-            string.Join(", ", type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        private static string Keys(Type type) => string.Join(", ", KeyNames(type));
+
+        private static IEnumerable<string> KeyNames(Type type) =>
+            type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(p => p.CanWrite && p.GetSetMethod() != null && !p.IsDefined(typeof(YamlIgnoreAttribute), true))
-                .Select(p => CamelCaseNamingConvention.Instance.Apply(p.Name)));
+                .Select(p => CamelCaseNamingConvention.Instance.Apply(p.Name));
+
+        /// <summary>
+        /// 오류가 난 키 말고도 모르는 키가 더 있으면 줄과 함께 모두 적는다. 읽기는 처음 하나에서 멈춰서, 형식을 지어낸 파일은 키 하나를 고칠 때마다
+        /// 다음 키의 오류를 다시 받았다.
+        /// </summary>
+        private static string OtherUnknownKeys(string yaml, YamlException first)
+        {
+            if (!first.Message.Contains("not found on type")) return string.Empty;
+            var unknown = new List<YamlScalarNode>();
+            try
+            {
+                var stream = new YamlStream();
+                stream.Load(new StringReader(yaml));
+                if (stream.Documents.Count == 0 || !(stream.Documents[0].RootNode is YamlMappingNode root)) return string.Empty;
+                Collect(root, typeof(ExpectationFile));
+                foreach (var pair in root.Children)
+                {
+                    var item = (pair.Key as YamlScalarNode)?.Value switch
+                    {
+                        "expectations" => typeof(Expectation),
+                        "client" => typeof(ClientStep),
+                        "run" => typeof(ExpectationRun),
+                        _ => null,
+                    };
+                    if (item != null && pair.Value is YamlSequenceNode items)
+                        foreach (var entry in items.Children.OfType<YamlMappingNode>()) Collect(entry, item);
+                }
+            }
+            catch (YamlException)
+            {
+                return string.Empty; // 뒤쪽에 문법 오류가 있다. 첫 오류만 알린다.
+            }
+
+            var others = unknown.Where(k => k.Start.Line != first.Start.Line || k.Start.Column != first.Start.Column)
+                .OrderBy(k => k.Start.Line).Select(k => k.Start.Line + "행 " + k.Value).ToList();
+            if (others.Count == 0) return string.Empty;
+            return " 모르는 키가 더 있다: " + string.Join(", ", others.Take(MaxOtherKeys)) + (others.Count > MaxOtherKeys ? " 외 " + (others.Count - MaxOtherKeys) + "개" : string.Empty) + ".";
+
+            void Collect(YamlMappingNode node, Type type)
+            {
+                var known = new HashSet<string>(KeyNames(type), StringComparer.Ordinal);
+                unknown.AddRange(node.Children.Keys.OfType<YamlScalarNode>().Where(k => !known.Contains(k.Value ?? string.Empty)));
+            }
+        }
 
         /// <summary>YAML 글을 읽고 검사한다. 틀리면 이유를 적은 <see cref="InvalidDataException"/>.</summary>
         public static ExpectationFile Parse(string yaml, string source = "기대 조건")
@@ -189,7 +238,7 @@ namespace NexaEmulator.Testing
             }
             catch (YamlException ex)
             {
-                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Configuration.EmulatorSettings.Describe(ex, yaml) + " " + Shape, ex);
+                throw new InvalidDataException(source + " " + ex.Start.Line + "행 " + ex.Start.Column + "열: " + Configuration.EmulatorSettings.Describe(ex, yaml) + OtherUnknownKeys(yaml, ex) + " " + Shape, ex);
             }
 
             file ??= new ExpectationFile();

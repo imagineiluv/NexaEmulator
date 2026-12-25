@@ -180,7 +180,7 @@ namespace NexaEmulator.Tests
             Assert.StartsWith("기대 파일(YAML", expectGuide);
             Assert.Contains("client:", expectGuide);
             Assert.DoesNotContain("plc.wait", expectGuide);
-            Assert.EndsWith("워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).", expectGuide.TrimEnd());
+            Assert.EndsWith("워크플로우(.workflow)를 쓰려면 먼저 {\"part\": \"workflow\"}로 부른다(모양이 다르다).", expectGuide.TrimEnd());
             Assert.DoesNotContain("\ndevice: ", expectGuide); // 장치가 하나면 적지 않는다
             await using (var several = new Harness(TestSupport.Sample("scenario", "emulator.yaml")))
                 Assert.Contains("name: LOT 시작 주고받기\ndevice: LOADER               # 시험할 장치: LOADER, MAIN, UNLOADER 가운데 하나\ntimeout: 30s",
@@ -286,6 +286,14 @@ namespace NexaEmulator.Tests
             var (missing, missingIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = "nope.yaml" });
             Assert.True(missingIsError);
             Assert.Contains("기대 파일을 읽지 못했다", missing);
+            Assert.DoesNotContain("client: ", missing);
+
+            // 형식을 지어낸 파일에는 쓰는 법을 같이 준다.
+            File.WriteAllText(Path.Combine(folder.Path, "madeup.yaml"), "steps:\n  - action: write\n");
+            var (madeUp, madeUpIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = "madeup.yaml" });
+            Assert.True(madeUpIsError);
+            Assert.Contains("모르는 키 'steps'", madeUp);
+            Assert.EndsWith(EmulatorTools.ExpectGuide, madeUp);
         }
 
         [Fact]
