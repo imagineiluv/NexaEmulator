@@ -46,7 +46,7 @@ namespace NexaSimulator.Testing
             var problems = new List<string>();
             StepChecker.Check(_file.Secs, "secs 단계",
                 (step, where) => FindLink(step.Link, where, problems) is { } link ? (link.Smd, "연결 " + link.Name + "의 SMD") : ((SmdFile, string)?)null,
-                (number, step, text) => problems.Add(text));
+                problem => problems.Add(problem.ToString()));
             return problems;
         }
 

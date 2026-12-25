@@ -51,6 +51,7 @@ namespace NexaEmulator.Tests
             Assert.Equal(TimeSpan.FromSeconds(4), DurationText.Parse("4", TimeSpan.Zero, "x"));
             Assert.Equal("300ms", DurationText.Format(TimeSpan.FromMilliseconds(300)));
             Assert.Equal("1.5s", DurationText.Format(TimeSpan.FromMilliseconds(1500)));
+            Assert.Equal(new[] { "0ms", "500ms", "1.5초", "3초", "90초", "2분", "1시간", "90분" }, new[] { 0, 500, 1500, 3000, 90_000, 120_000, 3_600_000, 5_400_000 }.Select(ms => DurationText.Words(TimeSpan.FromMilliseconds(ms))));
             Assert.Equal("3s", DurationText.Format(TimeSpan.FromSeconds(3)));
 
             var unnamed = ExpectationFile.Parse("expectations:\n  - when: A.B = 1\n    then: C.D = 1\n  - never: E = 2\n");

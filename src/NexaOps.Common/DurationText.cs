@@ -32,5 +32,15 @@ namespace NexaOps.Common
                     ? ((int)value.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + "ms"
                     : value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "s"
                 : value.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + "s";
+
+        /// <summary>화면에 보일 글: "500ms", "1.5초", "3초", "2분", "1시간".</summary>
+        public static string Words(TimeSpan value)
+        {
+            if (value.TotalMilliseconds < 1000) return ((int)value.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + "ms";
+            if (value.TotalMinutes < 1 || value.TotalSeconds % 60 != 0) return value.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + "초";
+            return value.TotalMinutes % 60 != 0
+                ? value.TotalMinutes.ToString("0", CultureInfo.InvariantCulture) + "분"
+                : value.TotalHours.ToString("0", CultureInfo.InvariantCulture) + "시간";
+        }
     }
 }

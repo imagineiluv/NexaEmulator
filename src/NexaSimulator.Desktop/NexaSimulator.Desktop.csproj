@@ -77,6 +77,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="ScenarioPanel.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="SecsWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -92,7 +96,13 @@
     <Compile Include="ConvertWindow.xaml.cs">
       <DependentUpon>ConvertWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="ScenarioPanel.xaml.cs">
+      <DependentUpon>ScenarioPanel.xaml</DependentUpon>
+    </Compile>
     <Compile Include="SecsWindow.Convert.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SecsWindow.Scenario.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="SecsWindow.Session.cs">
@@ -112,6 +122,7 @@
     </Compile>
     <Compile Include="SimulatorStartup.cs" />
     <Compile Include="StartupOptions.cs" />
+    <Compile Include="ViewModels\ScenarioRows.cs" />
     <Compile Include="ViewModels\SecsRows.cs" />
   </ItemGroup>
   <ItemGroup>

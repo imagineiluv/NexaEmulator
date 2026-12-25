@@ -90,6 +90,7 @@ namespace NexaSimulator.Desktop
             _smdPath = path;
             _smdDirty = dirty;
             _viewerStale = true;
+            ScenarioPane.SmdChanged();
             ShowSmdName();
             RefreshMessages(file.Messages.FirstOrDefault());
         }
@@ -104,6 +105,7 @@ namespace NexaSimulator.Desktop
         private void Changed()
         {
             _viewerStale = true;
+            ScenarioPane.SmdChanged();
             if (_smdDirty) return;
             _smdDirty = true;
             ShowSmdName();

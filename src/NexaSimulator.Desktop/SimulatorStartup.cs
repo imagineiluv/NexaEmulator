@@ -22,13 +22,14 @@ namespace NexaSimulator.Desktop
         /// 이 제품의 배치 파일이 아직 없으면 거기서 SECS 쪽 줄을 가져온다(연결 설정과 칸 너비를 다시 맞추지 않게).
         /// </summary>
         /// <param name="logFolder">주고받은 메시지를 적을 폴더. 비우면 사용자 폴더의 logs.</param>
-        public static SecsWindow Open(StartupOptions options, string layoutFile, string? legacyLayoutFile = null, string? logFolder = null)
+        /// <param name="scenarioFolder">기억한 폴더가 없을 때 열 시나리오 폴더. 비우면 사용자 폴더의 scenarios.</param>
+        public static SecsWindow Open(StartupOptions options, string layoutFile, string? legacyLayoutFile = null, string? logFolder = null, string? scenarioFolder = null)
         {
             if (options is null) throw new ArgumentNullException(nameof(options));
             if (layoutFile is null) throw new ArgumentNullException(nameof(layoutFile));
             var layout = Read(layoutFile) ?? FromLegacy(legacyLayoutFile) ?? new LayoutStore();
             options.ApplyTo(layout);
-            var window = new SecsWindow(layout, logFolder);
+            var window = new SecsWindow(layout, logFolder, scenarioFolder: scenarioFolder);
             if (options.Profile is not null) window.Title += " · " + options.Profile;
             if (options.SmdPath is not null) window.OpenSmd(options.SmdPath);
             window.Closed += (s, e) => Save(layoutFile, layout);

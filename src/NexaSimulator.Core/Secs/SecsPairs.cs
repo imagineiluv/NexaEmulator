@@ -163,6 +163,9 @@ namespace NexaSimulator.Secs
             }
         }
 
+        /// <summary>두 시각 글 사이의 시간. 읽지 못하면 null.</summary>
+        public static TimeSpan? Between(string? from, string? to) => Elapsed(from, to);
+
         private static TimeSpan? Elapsed(string? from, string? to)
         {
             if (!TryTime(from, out var start, out var startDate) || !TryTime(to, out var end, out var endDate) || startDate != endDate) return null;

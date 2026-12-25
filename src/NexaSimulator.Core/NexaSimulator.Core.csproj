@@ -71,7 +71,9 @@
     <Compile Include="Runtime\SecsLink.cs" />
     <Compile Include="Runtime\SimulatorHost.cs" />
     <Compile Include="Scenarios\Scenario.cs" />
+    <Compile Include="Scenarios\ScenarioEdit.cs" />
     <Compile Include="Scenarios\ScenarioEngine.cs" />
+    <Compile Include="Scenarios\ScenarioFromMessages.cs" />
     <Compile Include="Scenarios\SecsStep.cs" />
     <Compile Include="Scenarios\StepChecker.cs" />
     <Compile Include="Scenarios\StepLink.cs" />
