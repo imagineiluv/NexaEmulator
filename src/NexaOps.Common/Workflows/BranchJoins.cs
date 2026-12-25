@@ -2,16 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace NexaEmulator.Workflows
+namespace NexaOps.Common.Workflows
 {
     /// <summary>
     /// 갈라진 길이 다시 만나는 노드를 찾는다. <c>check.true -> a -> end</c>, <c>check.false -> end</c>에서 end는 들어오는 연결을 모두
     /// 기다리면(<c>joinPolicy: all</c>, 기본값) 영영 돌지 않는다: check는 한 번에 한 포트로만 나간다. 실행은 그래도 성공으로 끝나서
     /// 결과만 봐서는 모른다. 나가는 포트가 둘 이상인 노드 형식은 모두 그중 하나로만 나간다.
     /// </summary>
-    internal static class BranchJoins
+    public static class BranchJoins
     {
-        internal readonly struct Node
+        public readonly struct Node
         {
             public Node(string id, bool branches, bool any)
             {
@@ -30,7 +30,7 @@ namespace NexaEmulator.Workflows
         }
 
         /// <summary>모두 기다리면 돌지 않는 노드 하나와, 그 앞에서 갈라진 노드와 두 포트.</summary>
-        internal sealed class Join
+        public sealed class Join
         {
             public Join(string node, string branch, string port, string otherPort, bool oneAtATime)
             {

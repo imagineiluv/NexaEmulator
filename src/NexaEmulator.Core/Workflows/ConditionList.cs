@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Workflows
 {

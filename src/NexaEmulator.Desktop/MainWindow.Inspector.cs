@@ -12,7 +12,8 @@ using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaFramework.Workflow.Definitions;
 using NexaOps.Common;
-using Condition = NexaEmulator.Workflows.Condition;
+using NexaOps.Common.Workflows;
+using Condition = NexaOps.Common.Workflows.Condition;
 
 namespace NexaEmulator.Desktop
 {

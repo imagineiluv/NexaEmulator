@@ -14,6 +14,7 @@ using NexaEmulator.Tags;
 using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
 using NexaOps.Common;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Mcp
 {

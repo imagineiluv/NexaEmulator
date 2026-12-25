@@ -10,6 +10,7 @@ using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
 using NexaOps.Common;
+using NexaOps.Common.Workflows;
 using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop.ViewModels

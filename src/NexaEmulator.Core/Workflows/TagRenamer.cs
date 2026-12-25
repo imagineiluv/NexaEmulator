@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NexaEmulator.Tags;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Workflows
 {

@@ -33,6 +33,16 @@
           "System.ValueTuple": "4.5.0"
         }
       },
+      "System.Collections.Immutable": {
+        "type": "Direct",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "7kqcjP+kmcr4zaPDi+VjaImd8ESFGGPYbr9wJo5ddRrtX9JQ9p2DJlUBBvdjJmeC0KBZxYi6L5UIKcXlaq/FDw==",
+        "dependencies": {
+          "System.Memory": "4.6.3",
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+        }
+      },
       "System.Diagnostics.DiagnosticSource": {
         "type": "Direct",
         "requested": "[10.0.14, )",
@@ -74,6 +84,12 @@
           "Microsoft.Bcl.AsyncInterfaces": "10.0.14",
           "System.Threading.Tasks.Extensions": "4.6.3"
         }
+      },
+      "System.Threading.Tasks.Dataflow": {
+        "type": "Direct",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "A6rqHTnllof0lZgEUpWQatx6yVxhT/x3bMWChNz5mmn0LuLqRsUQct8WFwUdUlv0xY3b4Tmby2aksTH0IcKbtg=="
       },
       "System.Threading.Tasks.Extensions": {
         "type": "Direct",

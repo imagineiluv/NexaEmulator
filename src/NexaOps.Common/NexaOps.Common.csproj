@@ -29,6 +29,11 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml" />
+    <!-- 두 제품의 워크플로우가 같이 쓰는 노드 설명(Workflows). lib\README.md에 출처와 해시. -->
+    <Reference Include="NexaFramework.Workflow">
+      <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <!-- 원격 제어 뼈대(LocalJsonServer)가 JSON을 읽고 쓴다. 제품 프로젝트와 같은 버전이다. -->
@@ -49,6 +54,10 @@
     <Compile Include="LocalJsonServer.cs" />
     <Compile Include="NoticeLog.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Workflows\BranchJoins.cs" />
+    <Compile Include="Workflows\Condition.cs" />
+    <Compile Include="Workflows\JsonValues.cs" />
+    <Compile Include="Workflows\NodeTypes.cs" />
     <Compile Include="YamlProblem.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

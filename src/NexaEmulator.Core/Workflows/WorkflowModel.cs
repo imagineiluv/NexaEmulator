@@ -10,6 +10,7 @@ using NexaEmulator.Tags;
 using NexaFramework.Workflow.Compilation;
 using NexaFramework.Workflow.Definitions;
 using NexaOps.Common;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Workflows
 {

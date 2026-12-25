@@ -7,6 +7,7 @@ using System.Text.Json;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using Xunit;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Tests
 {

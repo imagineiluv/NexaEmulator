@@ -8,6 +8,7 @@ using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaFramework.Workflow.Runtime;
 using Xunit;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Tests
 {

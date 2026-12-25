@@ -39,20 +39,27 @@
       <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
       <Private>True</Private>
     </Reference>
+    <Reference Include="NexaFramework.Workflow">
+      <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <!--
-      위 두 DLL이 쓰는 패키지. DLL로 넣으면 패키지 의존성 정보가 없으므로 여기에 직접 적는다(NuGet 미러에서 받는다).
+      위 DLL들이 쓰는 패키지. DLL로 넣으면 패키지 의존성 정보가 없으므로 여기에 직접 적는다(NuGet 미러에서 받는다).
       NexaGEM 0.1.0(netstandard2.0)의 의존성과 같은 버전이고, PLC 에뮬레이터와 겹치는 패키지는 그쪽과 같은 버전이다.
-      이 DLL은 System.IO.Ports도 참조하지만(SECS-I) 시뮬레이터는 HSMS만 쓰므로 넣지 않는다.
+      System.Collections.Immutable과 System.Threading.Tasks.Dataflow는 NexaFramework.Workflow가 쓴다.
+      NexaGEM은 System.IO.Ports도 참조하지만(SECS-I) 시뮬레이터는 HSMS만 쓰므로 넣지 않는다.
     -->
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.2" />
+    <PackageReference Include="System.Collections.Immutable" Version="10.0.14" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="10.0.14" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
     <PackageReference Include="System.Text.Json" Version="10.0.16" />
     <PackageReference Include="System.Threading.Channels" Version="10.0.14" />
+    <PackageReference Include="System.Threading.Tasks.Dataflow" Version="10.0.14" />
     <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>

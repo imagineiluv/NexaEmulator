@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using System.Text.Json;
 
-namespace NexaEmulator.Workflows
+namespace NexaOps.Common.Workflows
 {
     /// <summary>값 비교. 양쪽이 숫자면 숫자로, 아니면 글자로(eq, ne만) 비교한다.</summary>
     public static class Condition

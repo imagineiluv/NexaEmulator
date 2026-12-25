@@ -6,6 +6,7 @@ using System.Text;
 using NexaEmulator.Workflows;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Testing
 {

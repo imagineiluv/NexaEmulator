@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
 using NexaOps.Common;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Desktop
 {

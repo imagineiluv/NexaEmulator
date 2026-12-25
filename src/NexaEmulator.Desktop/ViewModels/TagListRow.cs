@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common.Workflows;
 
 namespace NexaEmulator.Desktop.ViewModels
 {

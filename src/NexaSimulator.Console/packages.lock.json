@@ -53,6 +53,15 @@
         "resolved": "4.6.1",
         "contentHash": "N8GXpmiLMtljq7gwvyS+1QvKT/W2J8sNAvx+HVg4NGmsG/H+2k/y9QI23auLJRterrzCiDH+IWAw4V/GPwsMlw=="
       },
+      "System.Collections.Immutable": {
+        "type": "Transitive",
+        "resolved": "10.0.14",
+        "contentHash": "7kqcjP+kmcr4zaPDi+VjaImd8ESFGGPYbr9wJo5ddRrtX9JQ9p2DJlUBBvdjJmeC0KBZxYi6L5UIKcXlaq/FDw==",
+        "dependencies": {
+          "System.Memory": "4.6.3",
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+        }
+      },
       "System.Diagnostics.DiagnosticSource": {
         "type": "Transitive",
         "resolved": "10.0.14",
@@ -126,6 +135,11 @@
           "System.Threading.Tasks.Extensions": "4.6.3"
         }
       },
+      "System.Threading.Tasks.Dataflow": {
+        "type": "Transitive",
+        "resolved": "10.0.14",
+        "contentHash": "A6rqHTnllof0lZgEUpWQatx6yVxhT/x3bMWChNz5mmn0LuLqRsUQct8WFwUdUlv0xY3b4Tmby2aksTH0IcKbtg=="
+      },
       "System.Threading.Tasks.Extensions": {
         "type": "Transitive",
         "resolved": "4.6.3",
@@ -158,10 +172,12 @@
           "Microsoft.Extensions.Logging.Abstractions": "[8.0.3, )",
           "Microsoft.Extensions.Options": "[8.0.2, )",
           "NexaOps.Common": "[1.0.0, )",
+          "System.Collections.Immutable": "[10.0.14, )",
           "System.Diagnostics.DiagnosticSource": "[10.0.14, )",
           "System.Runtime.CompilerServices.Unsafe": "[6.1.2, )",
           "System.Text.Json": "[10.0.16, )",
           "System.Threading.Channels": "[10.0.14, )",
+          "System.Threading.Tasks.Dataflow": "[10.0.14, )",
           "System.Threading.Tasks.Extensions": "[4.6.3, )",
           "YamlDotNet": "[18.1.2, )"
         }

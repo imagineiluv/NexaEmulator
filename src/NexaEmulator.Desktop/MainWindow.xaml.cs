@@ -20,8 +20,9 @@ using NexaEmulator.Workflows;
 using NexaFramework.Workflow.Definitions;
 using NexaLogic.Plc.Simulator;
 using NexaOps.Common;
+using NexaOps.Common.Workflows;
 using NexaOps.Common.Wpf;
-using Condition = NexaEmulator.Workflows.Condition;
+using Condition = NexaOps.Common.Workflows.Condition;
 
 namespace NexaEmulator.Desktop
 {
