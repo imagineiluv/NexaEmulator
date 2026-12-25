@@ -335,7 +335,7 @@ namespace NexaEmulator.Mcp
             foreach (var match in found.Take(max))
             {
                 // 영어로 찾은 모델은 REQUEST_PORT_STATE가 요청에 적힌 "포트 상태 요청"인 줄 몰랐다. 묶음 제목은 블록마다 되풀이하지 않는다.
-                var note = match.ByNote ? match.Block.Note : match.Item is null && !string.IsNullOrWhiteSpace(query) && match.Block.Note != said ? Brief(match.Block.Note) : string.Empty;
+                var note = match.ByNote ? match.Block.Note : match.Item is null && !string.IsNullOrWhiteSpace(query) && match.Block.Note != said ? match.Block.BriefNote : string.Empty;
                 if (match.Item is null) said = match.Block.Note;
                 text.AppendLine(match.Name + "  " + match.Address + "  " + match.Detail +
                                 (match.Item is null && match.IoNames.Length > 0 ? "  IOName " + match.IoNames : string.Empty) +
@@ -345,8 +345,6 @@ namespace NexaEmulator.Mcp
             if (found.Count == 0) text.AppendLine("맞는 것이 없다. 낱말을 줄이거나(앞 글자만, 하나만) 주소(D2000)로 찾는다.");
             if (found.Count > max) text.AppendLine("더 있다. 낱말을 더 적거나 max를 늘린다.");
             return text;
-
-            static string Brief(string note) => note.Length <= 60 ? note : note.Substring(0, 60).TrimEnd() + "...";
         }
 
         private Task<McpToolResult> NodesAsync(JsonObject args, CancellationToken cancel)

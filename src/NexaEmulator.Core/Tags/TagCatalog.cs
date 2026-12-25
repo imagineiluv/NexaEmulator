@@ -204,9 +204,24 @@ namespace NexaEmulator.Tags
         }
 
         /// <summary>없는 태그(블록) 이름과 비슷한 블록 이름·IOName.</summary>
-        public MissingName MissingBlock(string tag) =>
-            new MissingName(tag, null, NameSuggest.Find(tag, Blocks.Select(b => b.Name).Concat(IoTags.Where(t => _blocks.ContainsKey(t.BlockName)).Select(t => t.IoName))), Array.Empty<string>(),
-                ItemMeant(tag));
+        public MissingName MissingBlock(string tag)
+        {
+            var similar = NameSuggest.Find(tag, Blocks.Select(b => b.Name).Concat(IoTags.Where(t => _blocks.ContainsKey(t.BlockName)).Select(t => t.IoName)));
+            var meant = ItemMeant(tag);
+            return new MissingName(tag, null, similar, Array.Empty<string>(), meant, similar.Count == 0 && meant is null ? Found(tag) : null);
+        }
+
+        /// <summary>
+        /// 글자가 비슷한 이름이 없으면 태그 찾기로 찾은 블록과 그 설명(PORT_STATUS → REQUEST_PORT_STATE_BLOCK). 이름이 달라 자동으로 고칠 만큼 확실하지는 않다.
+        /// 여럿이면 고르는 데 도움이 되지 않으므로 말하지 않는다.
+        /// </summary>
+        private string? Found(string tag)
+        {
+            var blocks = TagSearch.Find(this, tag).Select(m => m.Block).Distinct().Take(NameSuggest.MaxCount + 1).ToList();
+            return blocks.Count == 0 || blocks.Count > NameSuggest.MaxCount
+                ? null
+                : "MAP에서 '" + tag.Trim() + "'로 찾은 블록: " + string.Join(", ", blocks.Select(b => b.Name + (b.Note.Length == 0 ? string.Empty : "(" + b.BriefNote + ")"))) + ".";
+        }
 
         /// <summary>
         /// 블록 자리에 "블록.항목"이나 항목 이름만 적었으면 그 블록과 항목. "혹시 …_BLOCK?"이라고만 하면 작은 모델은 두 꼴 사이를 오가며 고치지 못한다.
