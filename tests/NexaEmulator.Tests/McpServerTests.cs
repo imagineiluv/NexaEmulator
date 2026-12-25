@@ -102,6 +102,39 @@ namespace NexaEmulator.Tests
             Assert.DoesNotContain("설명:", english);
         }
 
+        /// <summary>
+        /// 어느 장치의 신호인지 모르고 찾을 수 있다. "device를 적는다"는 오류를 받은 8B 모델은 다시 부르지 않고 사용자에게 장치를 물었다.
+        /// </summary>
+        [Fact]
+        public async Task Tags_are_looked_for_in_every_device_when_none_is_named()
+        {
+            await using var mcp = new Harness(TestSupport.Sample("scenario", "emulator.yaml"));
+
+            var (one, isError) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "port status req" });
+            Assert.False(isError);
+            Assert.Contains("UNLOADER MAP에서 'port status req': 2개(이름, 주소, 형식):\nREQUEST_PORT_STATE", one);
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개", one);
+            Assert.Contains("맞는 것이 없는 장치: LOADER, MAIN.", one);
+            Assert.DoesNotContain("LOADER MAP에서", one.Replace("UNLOADER MAP", string.Empty));
+
+            // 세 장치에 다 있으면 장치마다 보인다. 기본은 장치마다 10개까지다.
+            var (all, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "operator call event" });
+            foreach (var device in new[] { "\nMAIN", "\nUNLOADER" }) Assert.Contains(device + " MAP에서 'operator call event': 2개", all);
+            Assert.StartsWith("LOADER MAP에서 'operator call event': 2개", all);
+            Assert.DoesNotContain("맞는 것이 없는 장치", all);
+            var (many, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "BLOCK" });
+            Assert.Contains("MAIN MAP에서 'BLOCK': 10개 넘게", many);
+
+            var (none, noneIsError) = await mcp.CallAsync("emu_tags", new JsonObject { ["query"] = "zzzz" });
+            Assert.False(noneIsError);
+            Assert.StartsWith("어느 장치(LOADER, MAIN, UNLOADER)의 MAP에도 'zzzz'에 맞는 것이 없다.", none);
+
+            // 찾을 낱말이 없으면 목록이 너무 길다. 전처럼 장치를 적게 한다.
+            var (list, listIsError) = await mcp.CallAsync("emu_tags");
+            Assert.True(listIsError);
+            Assert.Contains("장치가 여럿이다. device를 적는다: LOADER, MAIN, UNLOADER.", list);
+        }
+
         [Fact]
         public async Task Authoring_tools_read_the_settings_without_starting_devices()
         {
@@ -136,7 +169,10 @@ namespace NexaEmulator.Tests
             Assert.DoesNotContain("일하는 순서", guide);
             Assert.True(guide.Length < 2800, "emu_nodes가 길어졌다: " + guide.Length + "자");
             Assert.Equal(guide, (await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "workflow" })).Text);
-            Assert.Contains("\"edges\"", guide);
+            // 먼저 나오는 예는 그대로 읽히는 가장 단순한 모양이다. 작은 모델은 예에 있는 확인·기다리기 노드까지 따라 쓴다.
+            var example = NexaEmulator.Workflows.WorkflowModel.Parse(System.Text.Encoding.UTF8.GetBytes(guide.Substring(guide.IndexOf('{'), guide.IndexOf("\n}\n", StringComparison.Ordinal) + 2 - guide.IndexOf('{'))), "x.workflow");
+            Assert.Equal(new[] { "answer", "clear" }, example.Nodes.Select(n => n.Id));
+            Assert.Empty(NexaEmulator.Workflows.WorkflowChecker.ShapeWarnings(example, new System.Collections.Generic.HashSet<string>()));
             Assert.Contains("plc.wait (값 기다리기) → matched, timeout: tag*, item, op, value*, timeoutMs, also, match", guide);
             Assert.DoesNotContain("client:", guide);
             Assert.DoesNotContain("  - timeoutMs", guide);
@@ -144,7 +180,11 @@ namespace NexaEmulator.Tests
             Assert.StartsWith("기대 파일(YAML", expectGuide);
             Assert.Contains("client:", expectGuide);
             Assert.DoesNotContain("plc.wait", expectGuide);
-            Assert.EndsWith("워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).", expectGuide.TrimEnd());
+            Assert.EndsWith("워크플로우(.workflow)를 쓰려면 먼저 {\"part\": \"workflow\"}로 부른다(모양이 다르다).", expectGuide.TrimEnd());
+            Assert.DoesNotContain("\ndevice: ", expectGuide); // 장치가 하나면 적지 않는다
+            await using (var several = new Harness(TestSupport.Sample("scenario", "emulator.yaml")))
+                Assert.Contains("name: LOT 시작 주고받기\ndevice: LOADER               # 시험할 장치: LOADER, MAIN, UNLOADER 가운데 하나\ntimeout: 30s",
+                    (await several.CallAsync("emu_nodes", new JsonObject { ["part"] = "expect" })).Text.Replace("\r\n", "\n"));
             var (all, _) = await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "all" });
             Assert.Contains("일하는 순서", all);
             Assert.Contains("client:", all);
@@ -246,6 +286,14 @@ namespace NexaEmulator.Tests
             var (missing, missingIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = "nope.yaml" });
             Assert.True(missingIsError);
             Assert.Contains("기대 파일을 읽지 못했다", missing);
+            Assert.DoesNotContain("client: ", missing);
+
+            // 형식을 지어낸 파일에는 쓰는 법을 같이 준다.
+            File.WriteAllText(Path.Combine(folder.Path, "madeup.yaml"), "steps:\n  - action: write\n");
+            var (madeUp, madeUpIsError) = await mcp.CallAsync("emu_expect", new JsonObject { ["file"] = "madeup.yaml" });
+            Assert.True(madeUpIsError);
+            Assert.Contains("모르는 키 'steps'", madeUp);
+            Assert.EndsWith(EmulatorTools.ExpectGuide, madeUp);
         }
 
         [Fact]

@@ -513,12 +513,12 @@ namespace NexaEmulator.Workflows
                 if (block is null)
                 {
                     var missing = catalog.MissingBlock(placeholder.Tag);
-                    yield return new TagProblem(where, placeholder + "의 태그(블록) '" + placeholder.Tag + "'가 없다." + missing.Hint, missing);
+                    yield return new TagProblem(where, placeholder + "의 태그(블록) '" + placeholder.Tag + "'가 없다." + missing.HintInList("}", "{"), missing);
                 }
                 else if (placeholder.Item != null && block.FindItem(placeholder.Item) is null)
                 {
                     var missing = catalog.MissingItem(block, placeholder.Tag, placeholder.Item);
-                    yield return new TagProblem(where, placeholder + "의 블록 " + block.Name + "에 항목 '" + placeholder.Item + "'가 없다." + missing.Hint, missing);
+                    yield return new TagProblem(where, placeholder + "의 블록 " + block.Name + "에 항목 '" + placeholder.Item + "'가 없다." + missing.HintInList("}", "{"), missing);
                 }
                 else if (placeholder.Item is null && block.Items.Count != 1)
                     yield return new TagProblem(where, placeholder + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 {" + placeholder.Tag + ".항목}처럼 적어야 한다.");

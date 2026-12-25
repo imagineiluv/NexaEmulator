@@ -892,6 +892,9 @@ namespace NexaEmulator.Runtime
                 if (runtime.InitValues.Written.Count > 0) console.Write(runtime.Name, null, "IOConfig 초기값 " + runtime.InitValues.Written.Count + "개를 썼다.");
                 if (runtime.Snapshot.Written.Count > 0) console.Write(runtime.Name, null, "메모리 상태 파일에서 블록 " + runtime.Snapshot.Written.Count + "개를 썼다.");
                 foreach (var problem in runtime.InitValues.Problems.Concat(runtime.Snapshot.Problems)) console.Write(runtime.Name, "경고", problem);
+                // 말하지 않으면 기대 시험이 워크플로우 때문이 아니라 시험이 잘못돼 실패한 것으로 보인다.
+                foreach (var broken in runtime.Engine?.Workflows.Where(w => !w.IsRunnable) ?? Enumerable.Empty<WorkflowEntry>())
+                    console.Write(runtime.Name, "오류", "돌지 않는 워크플로우 " + Path.GetFileName(broken.FilePath) + ": " + string.Join(" / ", broken.Errors));
             }
 
             return failed;

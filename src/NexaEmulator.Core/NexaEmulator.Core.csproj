@@ -109,6 +109,7 @@
     <Compile Include="Testing\McBench.cs" />
     <Compile Include="Workflows\ArgumentList.cs" />
     <Compile Include="Workflows\AssignmentLine.cs" />
+    <Compile Include="Workflows\BranchJoins.cs" />
     <Compile Include="Workflows\CompactWorkflow.cs" />
     <Compile Include="Workflows\Condition.cs" />
     <Compile Include="Workflows\ConditionList.cs" />

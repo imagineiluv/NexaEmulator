@@ -207,13 +207,13 @@ namespace NexaEmulator.Workflows
                         if (entry.Tag != null)
                         {
                             var missing = catalog.MissingBlock(name);
-                            Add(entry.Target + "의 태그(블록) '" + name + "'가 없다." + missing.Hint, missing);
+                            Add(entry.Target + "의 태그(블록) '" + name + "'가 없다." + missing.HintInList(ValueOf(entry)), missing);
                         }
                     }
                     else if (found is null && entry.Item != null)
                     {
                         var missing = catalog.MissingItem(block, name, entry.Item);
-                        Add(entry.Target + ": 블록 " + block.Name + "에 항목 '" + entry.Item + "'가 없다." + missing.Hint, missing);
+                        Add(entry.Target + ": 블록 " + block.Name + "에 항목 '" + entry.Item + "'가 없다." + missing.HintInList(ValueOf(entry)), missing);
                     }
                     else if (found is null)
                     {
@@ -235,6 +235,10 @@ namespace NexaEmulator.Workflows
 
             return problems;
         }
+
+        /// <summary>경고가 보이는 "태그.항목" 뒤에 붙일 " = 값". 길거나 여러 줄이면 뺀다.</summary>
+        private static string ValueOf(WriteEntry entry) =>
+            entry.Value.Length > 40 || entry.Value.IndexOf('\n') >= 0 ? string.Empty : " = " + AssignmentLine.Quote(entry.Value);
 
         private static IReadOnlyList<KeyValuePair<PlcItem, string>> SplitBlock(PlcBlock block, string value)
         {

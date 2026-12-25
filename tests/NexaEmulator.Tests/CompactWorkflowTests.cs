@@ -65,6 +65,65 @@ namespace NexaEmulator.Tests
             Assert.Empty(compact.CheckTags(SampleCatalog()));
         }
 
+        /// <summary>8B 모델은 노드 하나짜리에 "answer -> end"를 적고, 노드 'end'가 없다는 오류에 plc.end 노드를 넣었다 뺐다 하며 헤맸다.</summary>
+        [Theory]
+        [InlineData("\"answer -> end\"", "")]
+        [InlineData("\"start -> answer -> 끝\"", "")]
+        [InlineData("{ \"from\": \"answer\", \"to\": \"end\" }", "")]
+        [InlineData("\"trigger -> answer\", \"answer -> check\", \"check.true -> clear -> end\", \"check.false -> end\"", "answer.out -> check, check.true -> clear")]
+        public void Start_and_end_need_no_node(string edges, string expected)
+        {
+            var model = Parse(EndsWith(edges));
+            Assert.Equal(expected, string.Join(", ", model.Edges.Select(e => e.FromNode + "." + e.FromPort + " -> " + e.ToNode)));
+            var (compiled, errors) = Parse(EndsWith(edges, connected: expected.Length > 0)).Compile();
+            Assert.True(compiled != null, string.Join(" / ", errors));
+        }
+
+        /// <summary>
+        /// 8B 모델은 기다린 뒤 앞의 노드로 되돌아가게 잇고, "directed cycle"이라는 오류에 다른 연결을 지웠다 다시 넣기를 되풀이했다.
+        /// "새 노드를 만들라"는 말에도 그랬으므로, 오류에 적힌 노드와 연결을 그대로 옮기면 돌아야 한다.
+        /// </summary>
+        [Theory]
+        [InlineData("\"answer -> check\", \"check.true -> clear\", \"check.false -> answer\"", "\"check.false -> answer\"", "\"check.false -> finish\"")]
+        [InlineData("\"answer -> check\", \"check.true -> answer\", \"check.false -> clear\", \"clear.out -> answer\"", "\"check.true -> answer\", \"clear.out -> answer\"", "\"check.true -> finish\", \"clear.out -> finish\"")]
+        public void A_way_back_is_named_with_what_to_do_instead(string edges, string back, string forward)
+        {
+            var (compiled, errors) = Parse(EndsWith(edges)).Compile();
+            Assert.Null(compiled);
+            var error = Assert.Single(errors, e => e.Contains("GRAPH_CYCLE"));
+            Assert.Contains("되돌아가는 연결: " + back + ". 워크플로우는 앞으로만 가므로 이 연결을 지운다.", error);
+            const string Node = "{ \"id\": \"finish\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REQ.REQ = 0\" } }";
+            Assert.Contains("예(요청을 0으로 되돌릴 때): nodes에 " + Node + "를 더하고 edges의 이 연결을 " + forward + "로 바꾼다. 여러 번 되풀이하려면 flow.repeat를 쓴다.", error);
+
+            foreach (var (from, to) in back.Split(new[] { ", " }, StringSplitOptions.None).Zip(forward.Split(new[] { ", " }, StringSplitOptions.None), (from, to) => (from, to))) edges = edges.Replace(from, to);
+            var (made, left) = Parse(EndsWith(edges).Replace(" ], \"edges\"", ", " + Node + " ], \"edges\"")).Compile();
+            Assert.True(made != null, string.Join(" / ", left));
+        }
+
+        [Fact]
+        public void The_new_node_of_the_example_gets_an_id_that_is_free()
+        {
+            var json = EndsWith("\"answer -> check\", \"check.true -> finish\", \"check.false -> answer\"").Replace("\"clear\"", "\"finish\"").Replace("\"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\"", "\"on\": \"manual\"");
+            var (_, errors) = Parse(json).Compile();
+            Assert.Contains("예: nodes에 { \"id\": \"finish2\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"블록.항목 = 값\" } }를 더하고 edges의 이 연결을 \"check.false -> finish2\"로 바꾼다.", Assert.Single(errors, e => e.Contains("GRAPH_CYCLE")));
+        }
+
+        [Theory]
+        [InlineData("\"answr -> end\"", "1번째 연결 'answr -> end': 노드 'answr'가 없다.")]
+        [InlineData("\"check.no -> end\"", "노드 'check'에 나가는 포트 'no'가 없다(있는 포트: true, false).")]
+        [InlineData("\"answer -> ending\"", "노드 'ending'가 없다.")]
+        [InlineData("\"end -> answer\"", "노드 'end'가 없다.")]
+        public void A_start_or_an_end_hides_no_mistake(string edges, string expected) => Assert.Contains(expected, ErrorOf(EndsWith(edges)));
+
+        private static string EndsWith(string edges, bool connected = true) =>
+            "{ \"id\": \"w\", \"trigger\": { \"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\" }, \"nodes\": [" +
+            "{ \"id\": \"answer\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.REPLY = 1\" } }" +
+            (connected
+                ? ", { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"LOT_START_REQ\", \"item\": \"QTY\", \"op\": \"gt\", \"value\": \"0\" } }" +
+                  ", { \"id\": \"clear\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REPLY.REPLY = 0\" } }"
+                : string.Empty) +
+            " ], \"edges\": [ " + edges + " ] }";
+
         [Fact]
         public void Usual_form_may_leave_out_ports_join_policy_properties_edge_ids_and_port_ids()
         {
@@ -227,6 +286,72 @@ namespace NexaEmulator.Tests
   ""edges"": [ { ""from"": ""a"", ""to"": ""b"", ""condition"": ""x"" } ] }");
             Assert.Contains("NFWF.SCHEMA", edge);
             Assert.Contains("연결에 적은 condition: 연결의 키가 아니다.", edge);
+        }
+
+        /// <summary>
+        /// 8K 모델이 쓴 모양: 두 갈래가 "clear"에서 다시 만나는데 joinPolicy를 적지 않았다. all로 채우면 clear는 영영 돌지 않고,
+        /// 실행은 성공으로 끝나고, 검사는 "문제 없음"이었다.
+        /// </summary>
+        [Theory]
+        [InlineData("[ \"check.true -> set -> clear\", \"check.false -> clear\" ]", "", "Any", null)]
+        [InlineData("[ \"check.true -> set -> clear\", \"check.false -> clear\" ]", ", \"joinPolicy\": \"any\"", "Any", null)]
+        // 적어 둔 all은 바꾸지 않고 검사가 알린다(보통 모양으로 저장한 파일도 이렇다).
+        [InlineData("[ \"check.true -> set -> clear\", \"check.false -> clear\" ]", ", \"joinPolicy\": \"all\"", "All",
+            "노드 'clear'는 돌지 않는다: 들어오는 연결을 모두 기다리는데(joinPolicy all), 'check'는 true와 false 가운데 하나로만 나간다. 그 노드에 \"joinPolicy\": \"any\"를 적는다.")]
+        // 같은 포트에서 나뉜 길은 함께 온다: 둘 다 기다린다.
+        [InlineData("[ \"check.true -> set -> clear\", \"check.true -> clear\" ]", "", "All", null)]
+        // 갈라지지 않았다.
+        [InlineData("[ \"check.true -> set -> clear\" ]", "", "All", null)]
+        public void Branches_that_meet_again_do_not_wait_for_each_other(string edges, string policy, string expected, string? warning)
+        {
+            var model = Parse("{ \"trigger\": { \"on\": \"startup\" }, \"nodes\": [ { \"id\": \"check\", \"type\": \"plc.check\", \"properties\": { \"tag\": \"A\", \"value\": \"3\" } }, " +
+                              "{ \"id\": \"set\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"A.B = 1\" } }, " +
+                              "{ \"id\": \"clear\", \"type\": \"plc.write\"" + policy + ", \"properties\": { \"writes\": \"A.C = 0\" } } ], \"edges\": " + edges + " }");
+
+            Assert.Equal(expected, model.Nodes.Single(n => n.Id == "clear").JoinPolicy.ToString());
+            Assert.Equal("All", model.Nodes.Single(n => n.Id == "set").JoinPolicy.ToString());
+            Assert.Equal(warning is null ? new string[0] : new[] { warning }, WorkflowChecker.ShapeWarnings(model, new HashSet<string>()));
+        }
+
+        /// <summary>
+        /// 8B 모델이 쓴 모양: 요청에 없는 기다리기를 넣고 timeout은 잇지 않았다. 시간이 지나면 요청이 켜진 채로 끝나고 실행은 성공이다.
+        /// </summary>
+        [Theory]
+        [InlineData("REQ", "[ \"set -> wait\", \"wait.matched -> reset\" ]", true)]
+        [InlineData("REQ", "[ \"set -> wait\", \"wait.matched -> reset\", \"wait.timeout -> reset\" ]", false)]
+        [InlineData("REQ", "[ \"set -> reset -> wait\" ]", false)] // 기다리기 전에 내린다
+        [InlineData("OTHER", "[ \"set -> wait\", \"wait.matched -> reset\" ]", false)] // 요청은 클라이언트가 내린다
+        public void A_wait_that_can_leave_the_request_on_is_a_warning(string resets, string edges, bool warns)
+        {
+            var model = Parse("{ \"trigger\": { \"on\": \"write\", \"tag\": \"REQ\", \"item\": \"STATE\", \"value\": \"3\" }, \"nodes\": [ " +
+                              "{ \"id\": \"set\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"EVENT.ON = 1\" } }, " +
+                              "{ \"id\": \"wait\", \"type\": \"plc.wait\", \"properties\": { \"tag\": \"EVENT\", \"item\": \"ON\", \"value\": \"0\" } }, " +
+                              "{ \"id\": \"reset\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"" + resets + ".STATE = 0\" } } ], \"edges\": " + edges + " }");
+            var warnings = WorkflowChecker.ShapeWarnings(model, new HashSet<string>());
+
+            if (!warns) Assert.Empty(warnings);
+            else
+                Assert.Equal("노드 'wait'에서 기다리다 시간이 지나면(timeout) 실행이 끝나 'reset'가 돌지 않는다: 요청 REQ이 그대로 남아 다음 요청에 트리거가 걸리지 않는다. " +
+                             "기다리라는 요구가 없으면 'wait'를 빼고 앞뒤를 바로 잇고, 있으면 edges에 \"wait.timeout -> reset\"도 적는다.", Assert.Single(warnings));
+        }
+
+        /// <summary>갈래 안의 갈래, 셋이 만나는 곳, 갈래가 섞인 곳, 되돌아가는 연결.</summary>
+        [Fact]
+        public void Branch_joins_are_found_where_the_ways_part_and_reported_once()
+        {
+            static string Joins(string branches, string any, params string[] edges) => string.Join("; ", BranchJoins.Find(
+                edges.SelectMany(e => new[] { e.Split('>')[0].Split('.')[0], e.Split('>')[1] }).Distinct()
+                    .Select(n => new BranchJoins.Node(n, branches.Contains(n), any.Contains(n))).ToList(),
+                edges.Select(e => (e.Split('>')[0].Split('.')[0], e.Split('>')[0].Split('.')[1], e.Split('>')[1])).ToList())
+                .Select(j => j.Node + ":" + j.Branch + "." + j.Port + "/" + j.OtherPort + (j.OneAtATime ? "" : " mixed")));
+
+            Assert.Equal("e:b.t/f", Joins("ab", "", "a.t>b", "b.t>e", "b.f>e", "a.f>e"));
+            // e 뒤의 g까지 되풀이하지 않는다.
+            Assert.Equal("e:a.t/f", Joins("a", "", "a.t>b", "a.f>c", "b.o>e", "c.o>e", "e.o>g"));
+            // e는 어느 갈래로든 돌므로, 그 뒤에서 a의 한 갈래와 만나도 함께 올 수 있다.
+            Assert.Equal("", Joins("a", "e", "a.t>e", "a.f>e", "e.o>g", "a.t>g"));
+            Assert.Equal("g:a.t/f mixed", Joins("a", "", "s.o>a", "s.o>p", "a.t>g", "a.f>g", "p.o>g"));
+            Assert.Equal("", Joins("a", "", "a.t>b", "b.o>a", "a.f>b"));
         }
 
         /// <summary>오류에 붙이는 예는 그대로 읽히고 검사에도 걸리지 않는 모양이어야 한다.</summary>
