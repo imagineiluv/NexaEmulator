@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NexaEmulator.Tags;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {
@@ -136,7 +137,7 @@ namespace NexaEmulator.Runtime
             }
             catch (Exception ex)
             {
-                EmulatorLog.HandlerFailed("중계 접속 받기", ex);
+                AppLog.HandlerFailed("중계 접속 받기", ex);
             }
 
             await Task.WhenAll(sessions.Select(s => s.Completion)).ConfigureAwait(false);
@@ -223,7 +224,7 @@ namespace NexaEmulator.Runtime
                 }
                 catch (Exception ex)
                 {
-                    EmulatorLog.HandlerFailed("중계 알림 처리기", ex);
+                    AppLog.HandlerFailed("중계 알림 처리기", ex);
                 }
             }
         }
@@ -354,7 +355,7 @@ namespace NexaEmulator.Runtime
                 }
                 catch (Exception ex)
                 {
-                    EmulatorLog.HandlerFailed("중계 연결 #" + ConnectionId, ex);
+                    AppLog.HandlerFailed("중계 연결 #" + ConnectionId, ex);
                 }
                 finally
                 {
@@ -381,7 +382,7 @@ namespace NexaEmulator.Runtime
                     }
                 }
 
-                EmulatorLog.Warning("중계 연결 #" + ConnectionId.ToString(CultureInfo.InvariantCulture),
+                AppLog.Warning("중계 연결 #" + ConnectionId.ToString(CultureInfo.InvariantCulture),
                     ((int)timeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture) + "ms 안에 " + what + ". 클라이언트 연결(" + (RemoteEndPoint?.ToString() ?? "주소 모름") + ")을 닫는다.");
                 _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 Close();

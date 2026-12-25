@@ -3,43 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
         xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
-        xmlns:desktop="clr-namespace:NexaEmulator.Desktop"
+        xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
         Title="NexaEmulator — 설비 PLC" Height="900" Width="1500" MinWidth="1100" MinHeight="640"
         Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
         Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
   <Window.Resources>
-    <!-- 칸 사이 끌기 손잡이. 테두리 선 위에 반씩 걸쳐 놓고 투명하게 둔다. 마우스를 올리거나 끌거나 키보드로 고르면 강조색 선. -->
-    <Style x:Key="ColumnSplitter" TargetType="GridSplitter">
-      <Setter Property="Width" Value="6" />
-      <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="ResizeDirection" Value="Columns" />
-      <Setter Property="ResizeBehavior" Value="BasedOnAlignment" />
-      <Setter Property="KeyboardIncrement" Value="16" />
-      <Setter Property="Panel.ZIndex" Value="10" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="GridSplitter">
-            <Border Background="Transparent">
-              <Border x:Name="Line" Width="2" HorizontalAlignment="Center" Background="Transparent" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-              <Trigger Property="IsDragging" Value="True">
-                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Line" Property="Background" Value="{DynamicResource Nx.Accent}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <!-- 상태 표시: 색만으로 구분하지 않도록 모양(✓ ⏸ ✕ ! ▶)을 같이 쓰고, 읽어 주는 이름과 풍선 도움말을 단다. -->
     <Style x:Key="StatusGlyph" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Nx.IconFont}" />
@@ -267,13 +236,13 @@
       <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
+      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="Cell" TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="desktop:TrimmedToolTip.IsEnabled" Value="True" />
+      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
     </Style>
 
     <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
@@ -316,6 +285,23 @@
       <Setter Property="Background" Value="{DynamicResource Nx.Border}" />
     </Style>
 
+    <!-- 장치 카드의 오른쪽 단추 메뉴. -->
+    <ContextMenu x:Key="DeviceMenu" x:Shared="False" Style="{StaticResource Nx.ContextMenu}">
+      <MenuItem Header="주소 복사" Click="OnCopyDeviceAddress" IsEnabled="{Binding CanSuspend}">
+        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="클라이언트 연결 한 번 끊기" Click="OnDropDeviceClients" IsEnabled="{Binding CanSuspend}" ToolTip="지금 연결만 끊기. 새 접속은 허용">
+        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE711;" /></MenuItem.Icon>
+      </MenuItem>
+      <MenuItem Header="{Binding SuspendText}" Click="OnSuspendResume" IsEnabled="{Binding CanSuspend}" ToolTip="{Binding SuspendTip}">
+        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="{Binding SuspendGlyph}" /></MenuItem.Icon>
+      </MenuItem>
+    </ContextMenu>
+
+    <Style x:Key="DeviceCardItem" TargetType="ListBoxItem" BasedOn="{StaticResource Nx.CardItem}">
+      <Setter Property="ContextMenu" Value="{StaticResource DeviceMenu}" />
+    </Style>
+
     <!-- 워크플로우 카드의 오른쪽 단추 메뉴. 카드마다 따로 만든다(x:Shared). -->
     <ContextMenu x:Key="WorkflowMenu" x:Shared="False" Style="{StaticResource Nx.ContextMenu}">
       <MenuItem Header="열기" Click="OnOpenWorkflowMenu">
@@ -347,8 +333,7 @@
 
   <DockPanel>
     <!-- ───────── 머리 ───────── -->
-    <Border DockPanel.Dock="Top" Height="60" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
-            BorderThickness="0,0,0,1" Padding="20,0,16,0">
+    <Border DockPanel.Dock="Top" Style="{StaticResource Nx.HeaderBar}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <!-- 로고. 앱 아이콘(Assets\NexaEmulator.svg)과 같은 그림이다. 색은 테마를 따른다. -->
@@ -388,7 +373,7 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="OpenSettingsButton" AutomationProperties.Name="설정 열기" Click="OnOpenSettings" ToolTip="에뮬레이터 설정(emulator.yaml)을 골라 장치를 다시 띄운다">
+          <Button x:Name="OpenSettingsButton" AutomationProperties.Name="설정 열기" Click="OnOpenSettings" ToolTip="에뮬레이터 설정(emulator.yaml)을 골라 장치를 다시 띄운다 (Ctrl+O)">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8A5;" />
               <TextBlock Text="설정 열기" />
@@ -399,13 +384,6 @@
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE713;" />
               <TextBlock Text="설정 편집" />
-            </StackPanel>
-          </Button>
-          <Button x:Name="SecsButton" AutomationProperties.Name="SECS 시뮬레이터" Click="OnOpenSecs" Margin="8,0,0,0"
-                  ToolTip="SECS 시뮬레이터 창을 연다. SMD를 만들고 HSMS로 메시지를 주고받으며, 로그를 보고 로그에서 SMD를 만든다">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8AB;" />
-              <TextBlock Text="SECS" />
             </StackPanel>
           </Button>
           <Button x:Name="ExpectButton" AutomationProperties.Name="기대 시험" Click="OnExpectMenu" Margin="8,0,0,0"
@@ -433,17 +411,18 @@
                            ToolTip="어두운 화면" Checked="OnThemeChecked" />
             </StackPanel>
           </Border>
+          <Button x:Name="HelpButton" Style="{StaticResource Nx.IconButton}" Margin="8,0,0,0" Content="&#xE897;" Click="OnHelp" AutomationProperties.Name="도움말"
+                  ToolTip="도움말 (F1)" />
         </StackPanel>
         <Grid />
       </DockPanel>
     </Border>
 
     <!-- ───────── 알림 막대(메시지 상자 대신) ───────── -->
-    <controls:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
+    <common:NoticeBar x:Name="NoticeBar" DockPanel.Dock="Top" />
 
     <!-- ───────── 상태 줄 ───────── -->
-    <Border DockPanel.Dock="Bottom" Height="32" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
-            BorderThickness="0,1,0,0" Padding="16,0">
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource Nx.StatusBar}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource Nx.TextSubtle}" Margin="0,0,8,0" />
@@ -532,11 +511,11 @@
       </Grid.ColumnDefinitions>
 
       <!-- ───────── 옆 칸 ───────── -->
-      <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,1,0">
+      <Border Style="{StaticResource Nx.SideColumn}">
         <DockPanel Margin="16,18,16,12">
           <TextBlock DockPanel.Dock="Top" Text="장치" Style="{StaticResource Nx.H2}" Margin="0,0,0,10" />
-          <ListBox DockPanel.Dock="Top" x:Name="DeviceList" Style="{StaticResource Nx.CardList}" MaxHeight="300"
-                   SelectionChanged="OnDeviceSelected">
+          <ListBox DockPanel.Dock="Top" x:Name="DeviceList" Style="{StaticResource Nx.CardList}" ItemContainerStyle="{StaticResource DeviceCardItem}" MaxHeight="300"
+                   SelectionChanged="OnDeviceSelected" PreviewMouseRightButtonDown="OnDeviceListRightButtonDown">
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid>
@@ -570,7 +549,7 @@
             <DockPanel x:Name="WorkflowSidePanel">
               <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <Button Style="{StaticResource Nx.IconButton}" Content="&#xE710;" ToolTip="새 워크플로우" Click="OnNewWorkflow" />
+                  <Button Style="{StaticResource Nx.IconButton}" Content="&#xE710;" ToolTip="새 워크플로우 (Ctrl+N)" Click="OnNewWorkflow" />
                   <Button Style="{StaticResource Nx.IconButton}" Content="&#xE72C;" ToolTip="워크플로우 폴더를 다시 읽는다" Click="OnReloadWorkflows" />
                   <Button x:Name="WorkflowToolsButton" Style="{StaticResource Nx.IconButton}" Content="&#xE712;" ToolTip="여러 워크플로우 한꺼번에 고치기"
                           Click="OnWorkflowTools">
@@ -610,7 +589,7 @@
                     <StackPanel>
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource WorkflowStatus}" Margin="0,0,6,0" />
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
                       </DockPanel>
                       <TextBlock Text="{Binding Subtitle}" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" Margin="20,4,0,0"
                                  TextTrimming="CharacterEllipsis" ToolTip="{Binding Subtitle}" />
@@ -683,7 +662,7 @@
           </Grid>
         </DockPanel>
       </Border>
-      <GridSplitter Grid.Column="0" Style="{StaticResource ColumnSplitter}" HorizontalAlignment="Right" Margin="0,0,-3,0"
+      <GridSplitter Grid.Column="0" Style="{StaticResource Nx.ColumnSplitter}" HorizontalAlignment="Right" Margin="0,0,-3,0"
                     MouseDoubleClick="OnSideSplitterReset" AutomationProperties.Name="옆 칸 너비"
                     ToolTip="끌어서 옆 칸 너비를 바꾼다(두 번 누르면 처음 너비)" />
 
@@ -736,7 +715,7 @@
                   </Button>
                 </StackPanel>
                 <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" desktop:TrimmedToolTip.IsEnabled="True" />
+                           TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
               </DockPanel>
 
               <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
@@ -922,7 +901,7 @@
                                   </ContentControl.Style>
                                 </ContentControl>
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}"
-                                         desktop:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
+                                         common:FieldError.Text="{Binding Error}" AutomationProperties.Name="{Binding Info.DisplayName}"
                                          Visibility="{Binding IsText, Converter={StaticResource Nx.BoolToVisibility}}" />
                                 <TextBox Grid.Column="1" Text="{Binding Value, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding DisplayName}" Style="{StaticResource Nx.MultilineBox}"
                                          MinHeight="76" MaxHeight="220" AutomationProperties.Name="{Binding Info.DisplayName}"
@@ -1069,7 +1048,7 @@
                 </TabItem>
               </TabControl>
             </Border>
-            <GridSplitter Grid.Column="1" Style="{StaticResource ColumnSplitter}" HorizontalAlignment="Left" Margin="-3,0,0,0"
+            <GridSplitter Grid.Column="1" Style="{StaticResource Nx.ColumnSplitter}" HorizontalAlignment="Left" Margin="-3,0,0,0"
                           MouseDoubleClick="OnInspectorSplitterReset" AutomationProperties.Name="속성 칸 너비"
                           ToolTip="끌어서 속성 칸 너비를 바꾼다(두 번 누르면 처음 너비)" />
           </Grid>
@@ -1101,7 +1080,22 @@
               </DockPanel>
             </Border>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected">
+              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected"
+                        ContextMenuOpening="OnLogMenuOpening">
+                <DataGrid.ContextMenu>
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                    <MenuItem Header="워크플로우 열기" Click="OnOpenRunWorkflow">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyRunRow">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="모두 지우기" Click="OnClearRuns">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                    </MenuItem>
+                  </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
@@ -1290,7 +1284,22 @@
                   <TextBlock x:Name="WatchSummary" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="12,0,12,0" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
                 <DataGrid x:Name="WatchGrid" AutomationProperties.Name="값 기록" AutoGenerateColumns="False" CanUserAddRows="False"
-                          CanUserDeleteRows="False" IsReadOnly="True" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}">
+                          CanUserDeleteRows="False" IsReadOnly="True" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
+                          ContextMenuOpening="OnLogMenuOpening">
+                  <DataGrid.ContextMenu>
+                    <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                      <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyWatchRow">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                      </MenuItem>
+                      <Separator />
+                      <MenuItem Header="CSV로 저장…" Click="OnExportWatch">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="모두 지우기" Click="OnClearWatch">
+                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                      </MenuItem>
+                    </ContextMenu>
+                  </DataGrid.ContextMenu>
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" ElementStyle="{StaticResource MonoCell}" />
                     <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" ElementStyle="{StaticResource MutedCell}" />
@@ -1478,7 +1487,32 @@
             <TextBlock Grid.Row="2" x:Name="CommEmptyText" Panel.ZIndex="1" Style="{StaticResource Nx.Muted}" Margin="24,50,24,8" HorizontalAlignment="Center"
                        VerticalAlignment="Top" TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" IsHitTestVisible="False" />
             <Border Grid.Row="2" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="CommGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected">
+              <DataGrid x:Name="CommGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected"
+                        ContextMenuOpening="OnLogMenuOpening">
+                <DataGrid.ContextMenu>
+                  <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                    <MenuItem x:Name="FindCommAddressItem" Header="이 주소로 찾기" Click="OnFindCommAddress">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="ShowCommTagItem" Header="태그 탭에서 보기" Click="OnShowCommTag">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8EC;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyCommRow">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="CopyCommDataItem" Header="데이터 복사" Click="OnCopyCommData">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="CSV로 저장…" Click="OnExportComm">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="모두 지우기" Click="OnClearComm">
+                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                    </MenuItem>
+                  </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="시각" Width="124">
                     <DataGridTemplateColumn.CellTemplate>
@@ -1570,7 +1604,7 @@
                               <DataTemplate>
                                 <DockPanel ToolTip="{Binding ItemToolTip}">
                                   <Ellipse Style="{StaticResource ToneDot}" />
-                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" desktop:TrimmedToolTip.IsEnabled="False" />
+                                  <TextBlock Text="{Binding Item}" Style="{StaticResource Cell}" FontWeight="SemiBold" common:TrimmedToolTip.IsEnabled="False" />
                                 </DockPanel>
                               </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

@@ -1,0 +1,64 @@
+<UserControl x:Class="NexaSimulator.Desktop.Controls.KindPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
+             Focusable="False">
+  <Grid>
+    <TextBox x:Name="Box" Padding="8,0,28,0" PreviewKeyDown="OnBoxKeyDown" TextChanged="OnBoxTextChanged" GotKeyboardFocus="OnBoxGotFocus" LostKeyboardFocus="OnBoxLostFocus"
+             ToolTip="이름이나 번호로 찾기. 예: 알람, 리포트, S6F11" />
+    <Button x:Name="OpenButton" Style="{StaticResource Nx.IconButton}" HorizontalAlignment="Right" Content="&#xE721;" FontSize="{StaticResource Nx.FontSmall}"
+            Focusable="False" Width="28" MinWidth="0" Padding="0" Click="OnOpenClick" AutomationProperties.Name="메시지 종류 모두 보기" ToolTip="모두 보기 (Ctrl+Space)" />
+    <Popup x:Name="List" PlacementTarget="{Binding ElementName=Box}" Placement="Bottom" StaysOpen="True" AllowsTransparency="True" Focusable="False">
+      <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" CornerRadius="6" Margin="0,4,8,8" Padding="4" Width="380">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.18" />
+        </Border.Effect>
+        <DockPanel>
+          <TextBlock x:Name="EmptyText" DockPanel.Dock="Top" Style="{StaticResource Nx.Muted}" Margin="8,6" TextWrapping="Wrap" Visibility="Collapsed" />
+          <ListBox x:Name="Rows" MaxHeight="300" BorderThickness="0" Background="Transparent" Focusable="False" HorizontalContentAlignment="Stretch"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                   AutomationProperties.Name="맞는 메시지 종류">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="Focusable" Value="False" />
+                <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnRowPressed" />
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                      <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="8,5">
+                        <ContentPresenter />
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Nx.AccentSoft}" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding SxFy}" FontFamily="{StaticResource Nx.MonoFont}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" common:TrimmedToolTip.IsEnabled="True" />
+                  <TextBlock Grid.Column="2" Text="{Binding Direction}" FontFamily="{StaticResource Nx.MonoFont}" FontSize="{StaticResource Nx.FontSmall}"
+                             Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Popup>
+  </Grid>
+</UserControl>

@@ -59,10 +59,11 @@ DLL은 모두 디버그 정보 없이 빌드한다(`-p:DebugType=None -p:DebugSy
   ```
 
   `<폴더>`에서 `NexaGEM.SecsCore.dll`과 `NexaGEM.Abstractions.dll`만 꺼낸다.
-- net48에서 필요한 패키지는 `src/NexaEmulator.Core/NexaEmulator.Core.csproj`에 적었다:
+- net48에서 필요한 패키지는 `src/NexaSimulator.Core/NexaSimulator.Core.csproj`에 적었다(SECS 시뮬레이터만 이 DLL을 쓴다. PLC 에뮬레이터는 참조하지 않는다):
   - Microsoft.Extensions.Logging.Abstractions
   - Microsoft.Extensions.Options
-  - System.Diagnostics.DiagnosticSource, System.Threading.Channels(위 NexaFramework.Workflow 때문에 이미 있다). System.Memory는 이 패키지들을 따라 들어온다.
+  - System.Diagnostics.DiagnosticSource, System.Threading.Channels. System.Memory는 이 패키지들을 따라 들어온다.
+  - PLC 에뮬레이터와 겹치는 패키지(System.Text.Json, YamlDotNet 등)는 그쪽과 같은 버전으로 적는다. 두 제품을 한 폴더(`dist`)에 모으므로 버전이 다르면 `build.ps1`이 멈춘다.
 - 이 DLL은 System.IO.Ports도 참조하지만(SECS-I), 시뮬레이터는 HSMS만 쓰므로 그 패키지는 넣지 않는다.
 
 ## 공개 범위

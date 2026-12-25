@@ -1,14 +1,14 @@
 <Application x:Class="NexaEmulator.Desktop.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Startup="OnStartup"
+             StartupUri="MainWindow.xaml"
              DispatcherUnhandledException="OnDispatcherUnhandledException">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <!-- 첫 사전은 색(밝게/어둡게)이다. ThemeManager가 실행 중에 바꾼다. -->
-        <ResourceDictionary Source="Themes/Light.xaml" />
-        <ResourceDictionary Source="Themes/Controls.xaml" />
+        <ResourceDictionary Source="/NexaOps.Common.Wpf;component/Themes/Light.xaml" />
+        <ResourceDictionary Source="/NexaOps.Common.Wpf;component/Themes/Controls.xaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>

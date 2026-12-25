@@ -15,8 +15,8 @@ namespace NexaEmulator.Tests
         public static string RepoRoot()
         {
             var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "NexaEmulator.sln"))) dir = dir.Parent;
-            return dir?.FullName ?? throw new InvalidOperationException("NexaEmulator.sln을 찾지 못했다.");
+            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "NexaOps.Simulator.sln"))) dir = dir.Parent;
+            return dir?.FullName ?? throw new InvalidOperationException("NexaOps.Simulator.sln을 찾지 못했다.");
         }
 
         public static string Sample(params string[] parts) => Path.Combine(new[] { RepoRoot(), "samples" }.Concat(parts).ToArray());

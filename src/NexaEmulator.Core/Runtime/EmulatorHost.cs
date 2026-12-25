@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 
 namespace NexaEmulator.Runtime
 {
@@ -89,7 +90,7 @@ namespace NexaEmulator.Runtime
                 }
                 catch (Exception closeError)
                 {
-                    EmulatorLog.HandlerFailed("시작 실패 뒤 장치 닫기", closeError);
+                    AppLog.HandlerFailed("시작 실패 뒤 장치 닫기", closeError);
                 }
 
                 throw;
@@ -196,7 +197,7 @@ namespace NexaEmulator.Runtime
                     }
                     catch (Exception closeError)
                     {
-                        EmulatorLog.HandlerFailed("장치 " + settings.Name + " 닫기(시작 실패 뒤)", closeError);
+                        AppLog.HandlerFailed("장치 " + settings.Name + " 닫기(시작 실패 뒤)", closeError);
                     }
                 }
 

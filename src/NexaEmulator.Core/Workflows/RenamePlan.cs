@@ -6,6 +6,7 @@ using System.Text;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using NexaEmulator.Testing;
+using NexaOps.Common;
 using YamlDotNet.Core;
 
 namespace NexaEmulator.Workflows

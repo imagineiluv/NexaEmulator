@@ -6,20 +6,25 @@ using Xunit;
 
 namespace NexaEmulator.Tests
 {
-    /// <summary>화면 글자 크기는 Controls.xaml의 글자 크기 자원(Nx.Font*)만 쓴다. 숫자를 직접 적은 곳이 생기면 실패한다.</summary>
+    /// <summary>
+    /// 화면 글자 크기는 Controls.xaml의 글자 크기 자원(Nx.Font*)만 쓴다. 숫자를 직접 적은 곳이 생기면 실패한다.
+    /// 이 제품의 화면과, 두 제품이 같이 쓰는 화면 부품(NexaOps.Common.Wpf)을 본다. SECS 시뮬레이터의 화면은 그쪽 시험이 본다.
+    /// </summary>
     public class TypeScaleTests
     {
-        private static string Desktop() => Path.Combine(TestSupport.RepoRoot(), "src", "NexaEmulator.Desktop");
+        private static readonly string[] Projects = { "NexaEmulator.Desktop", "NexaOps.Common.Wpf" };
+
+        private static string Source(string project) => Path.Combine(TestSupport.RepoRoot(), "src", project);
 
         private static string[] Files(string pattern) =>
-            Directory.GetFiles(Desktop(), pattern, SearchOption.AllDirectories)
+            Projects.SelectMany(p => Directory.GetFiles(Source(p), pattern, SearchOption.AllDirectories))
                 .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p == "obj" || p == "bin"))
                 .ToArray();
 
         [Fact]
         public void Scale_has_six_steps_and_nothing_below_11()
         {
-            var text = File.ReadAllText(Path.Combine(Desktop(), "Themes", "Controls.xaml"));
+            var text = File.ReadAllText(Path.Combine(Source("NexaOps.Common.Wpf"), "Themes", "Controls.xaml"));
             var sizes = Regex.Matches(text, "<sys:Double x:Key=\"Nx\\.Font(\\w+)\">([0-9.]+)</sys:Double>")
                 .Cast<Match>()
                 .Select(m => m.Groups[1].Value + "=" + double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture))

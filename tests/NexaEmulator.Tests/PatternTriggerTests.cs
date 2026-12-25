@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests

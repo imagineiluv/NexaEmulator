@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using NexaEmulator.Configuration;
 using NexaEmulator.Runtime;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests

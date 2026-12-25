@@ -8,6 +8,7 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using NexaEmulator.Desktop;
+using NexaOps.Common.Wpf;
 using Xunit;
 
 namespace NexaEmulator.Tests

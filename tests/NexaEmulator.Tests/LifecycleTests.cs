@@ -13,6 +13,7 @@ using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaFramework.Workflow.Runtime;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
 using Xunit;
 
 namespace NexaEmulator.Tests
@@ -238,9 +239,9 @@ namespace NexaEmulator.Tests
         {
             var name = "LOG-" + Guid.NewGuid().ToString("N").Substring(0, 6);
             await using var device = new PlcDevice(name, IPAddress.Loopback, 0, SampleCatalog());
-            var logged = new List<EmulatorLogEventArgs>();
-            EventHandler<EmulatorLogEventArgs> collect = (s, e) => { if (e.Source.Contains(name)) lock (logged) logged.Add(e); };
-            EmulatorLog.Logged += collect;
+            var logged = new List<AppLogEventArgs>();
+            EventHandler<AppLogEventArgs> collect = (s, e) => { if (e.Source.Contains(name)) lock (logged) logged.Add(e); };
+            AppLog.Logged += collect;
             try
             {
                 device.BlockWritten += (s, e) => throw new InvalidOperationException("화면 처리기 버그");
@@ -257,7 +258,7 @@ namespace NexaEmulator.Tests
             }
             finally
             {
-                EmulatorLog.Logged -= collect;
+                AppLog.Logged -= collect;
             }
         }
     }

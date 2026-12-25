@@ -7,8 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 
 namespace NexaEmulator.Desktop
 {

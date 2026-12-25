@@ -44,12 +44,6 @@
     <Reference Include="NexaFramework.Workflow">
       <HintPath>$(NexaLibDir)NexaFramework\NexaFramework.Workflow.dll</HintPath>
     </Reference>
-    <Reference Include="NexaGEM.Abstractions">
-      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.Abstractions.dll</HintPath>
-    </Reference>
-    <Reference Include="NexaGEM.SecsCore">
-      <HintPath>$(NexaLibDir)NexaGEM\NexaGEM.SecsCore.dll</HintPath>
-    </Reference>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\NexaEmulator.Core\NexaEmulator.Core.csproj">
@@ -59,6 +53,14 @@
     <ProjectReference Include="..\..\src\NexaEmulator.Desktop\NexaEmulator.Desktop.csproj">
       <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F02}</Project>
       <Name>NexaEmulator.Desktop</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\NexaOps.Common\NexaOps.Common.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F05}</Project>
+      <Name>NexaOps.Common</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\..\src\NexaOps.Common.Wpf\NexaOps.Common.Wpf.csproj">
+      <Project>{7D3A2C41-5B8E-4F19-9C62-1A4E8B7D3F06}</Project>
+      <Name>NexaOps.Common.Wpf</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
@@ -71,6 +73,7 @@
     <Compile Include="..\..\src\SharedAssemblyInfo.cs">
       <Link>Properties\SharedAssemblyInfo.cs</Link>
     </Compile>
+    <Compile Include="ClientToolSafetyTests.cs" />
     <Compile Include="ClientToolTests.cs" />
     <Compile Include="CloseWindowTests.cs" />
     <Compile Include="ClientWriterTests.cs" />
@@ -82,6 +85,8 @@
     <Compile Include="GridLayoutTests.cs" />
     <Compile Include="DeviceTests.cs" />
     <Compile Include="EdgeRouteTests.cs" />
+    <Compile Include="EmulatorShortcutTests.cs" />
+    <Compile Include="HelpTests.cs" />
     <Compile Include="ExpectationTests.cs" />
     <Compile Include="HeadlessTests.cs" />
     <Compile Include="InitValueTests.cs" />
@@ -101,10 +106,6 @@
     <Compile Include="RemoteControlTests.cs" />
     <Compile Include="ScenarioTests.cs" />
     <Compile Include="ScreenTextTests.cs" />
-    <Compile Include="SecsLogTests.cs" />
-    <Compile Include="SecsSessionTests.cs" />
-    <Compile Include="SecsSmdTests.cs" />
-    <Compile Include="SecsWindowTests.cs" />
     <Compile Include="ServiceTests.cs" />
     <Compile Include="WorkflowCanvasTests.cs" />
     <Compile Include="WorkflowFlowTests.cs" />

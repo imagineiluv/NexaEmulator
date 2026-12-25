@@ -13,6 +13,7 @@ using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Testing;
 using NexaEmulator.Workflows;
+using NexaOps.Common;
 
 namespace NexaEmulator.Mcp
 {
@@ -27,9 +28,9 @@ namespace NexaEmulator.Mcp
             if (settingsPath is null) throw new ArgumentNullException(nameof(settingsPath));
             var path = Path.GetFullPath(settingsPath);
             var lines = TextWriter.Synchronized(log ?? throw new ArgumentNullException(nameof(log)));
-            Write(lines, BuildInfo.ProductLine + " · MCP(stdio) · 설정 " + path);
-            EventHandler<EmulatorLogEventArgs> onLog = (s, e) => Write(lines, "오류: " + e.Source + ": " + e.Message);
-            EmulatorLog.Logged += onLog;
+            Write(lines, EmulatorProduct.Line + " · MCP(stdio) · 설정 " + path);
+            EventHandler<AppLogEventArgs> onLog = (s, e) => Write(lines, "오류: " + e.Source + ": " + e.Message);
+            AppLog.Logged += onLog;
             try
             {
                 await using var tools = new EmulatorTools(path);
@@ -37,7 +38,7 @@ namespace NexaEmulator.Mcp
             }
             finally
             {
-                EmulatorLog.Logged -= onLog;
+                AppLog.Logged -= onLog;
             }
 
             Write(lines, "끝.");

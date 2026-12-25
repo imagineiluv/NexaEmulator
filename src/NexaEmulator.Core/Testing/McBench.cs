@@ -45,6 +45,9 @@ namespace NexaEmulator.Testing
 
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(5);
 
+        /// <summary>사용자가 직접 입력해 확인한 대상 주소(호스트:포트). 쓰기인데 대상이 이 PC(루프백)가 아니면 이것이 맞아야 보낸다.</summary>
+        public string? ConfirmedTarget { get; set; }
+
         public string Describe() =>
             Host + ":" + Port.ToString(CultureInfo.InvariantCulture) + ", " + (Write ? "쓰기 " : "읽기 ") + DeviceAddress.Format(Device, Start) + "×" + Count.ToString(CultureInfo.InvariantCulture) +
             ", 연결 " + Connections.ToString(CultureInfo.InvariantCulture) +
@@ -57,8 +60,9 @@ namespace NexaEmulator.Testing
     /// <summary>부하 시험 결과: 요청 수와 응답 시간 분포.</summary>
     public sealed class BenchReport
     {
-        public BenchReport(int ok, int rejected, int failed, TimeSpan elapsed, IReadOnlyList<double> latenciesMs, bool cancelled)
+        public BenchReport(int ok, int rejected, int failed, TimeSpan elapsed, IReadOnlyList<double> latenciesMs, bool cancelled, bool halted = false)
         {
+            Halted = halted;
             Ok = ok;
             Rejected = rejected;
             Failed = failed;
@@ -80,10 +84,13 @@ namespace NexaEmulator.Testing
 
         public bool Cancelled { get; }
 
+        /// <summary>쓰기가 끊기거나 응답이 없어 모든 연결을 멈췄다.</summary>
+        public bool Halted { get; }
+
         /// <summary>응답을 받은 요청의 응답 시간(ms, 작은 것부터).</summary>
         public IReadOnlyList<double> Latencies { get; }
 
-        public bool Passed => Rejected == 0 && Failed == 0 && Total > 0;
+        public bool Passed => !Halted && Rejected == 0 && Failed == 0 && Total > 0;
 
         /// <summary>초당 응답을 받은 요청 수.</summary>
         public double Throughput => Elapsed.TotalSeconds > 0 ? (Ok + Rejected) / Elapsed.TotalSeconds : 0;
@@ -97,7 +104,7 @@ namespace NexaEmulator.Testing
         }
 
         public string Summary =>
-            "부하 시험 " + (Cancelled ? "중단" : "끝") + ": 요청 " + Total.ToString(CultureInfo.InvariantCulture) + "개, 정상 " + Ok.ToString(CultureInfo.InvariantCulture) +
+            "부하 시험 " + (Halted ? "멈춤" : Cancelled ? "중단" : "끝") + ": 요청 " + Total.ToString(CultureInfo.InvariantCulture) + "개, 정상 " + Ok.ToString(CultureInfo.InvariantCulture) +
             ", 거절 " + Rejected.ToString(CultureInfo.InvariantCulture) + ", 실패 " + Failed.ToString(CultureInfo.InvariantCulture) + ", " +
             Elapsed.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + "초, 초당 " + Throughput.ToString("0.0", CultureInfo.InvariantCulture) + "개";
 
@@ -111,14 +118,16 @@ namespace NexaEmulator.Testing
     }
 
     /// <summary>
-    /// MC 3E 부하 시험: 연결 여러 개로 같은 주소를 읽거나 쓰며 응답 시간과 처리량을 잰다. 대상은 에뮬레이터든 실제 PLC든 된다.
-    /// 끊기거나 시간이 넘으면 그 연결을 다시 연다.
+    /// MC 3E 부하 시험: 연결 여러 개로 같은 주소를 읽거나 쓰며 응답 시간과 처리량을 잰다.
+    /// 읽기는 끊기거나 시간이 넘으면 그 연결을 다시 연다. 쓰기는 대상이 실제 설비일 수 있어, 이 PC가 아니면 사용자가 확인한 주소에만 보내고,
+    /// 한 연결이라도 끊기거나 응답이 없으면 모든 연결을 멈춘다.
     /// </summary>
     public static class McBench
     {
         public static async Task<BenchReport> RunAsync(BenchOptions options, Action<string> log, CancellationToken cancel)
         {
             if (options is null) throw new ArgumentNullException(nameof(options));
+            if (options.Write) ClientTarget.EnsureWritable(options.Host, options.Port, options.ConfirmedTarget);
             log ??= _ => { };
             var limit = options.Requests ?? (options.Duration.HasValue ? int.MaxValue : 1000);
             var issued = 0;
@@ -128,6 +137,13 @@ namespace NexaEmulator.Testing
             var latencies = new List<double>[options.Connections];
             using var stopAt = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             if (options.Duration.HasValue) stopAt.CancelAfter(options.Duration.Value);
+
+            // 새 요청을 그만 보낼 때: 시간이 다 됐거나, 멈추라고 했거나, 쓰기가 실패했다.
+            using var halt = CancellationTokenSource.CreateLinkedTokenSource(stopAt.Token);
+            var halted = 0;
+
+            // 보낸 쓰기는 시간이 다 돼도 응답을 보고 끝낸다. 버리면 응답 없는 쓰기를 세지 못해 정상으로 끝난 것처럼 보인다.
+            var request = options.Write ? CancellationToken.None : stopAt.Token;
             var clock = Stopwatch.StartNew();
 
             async Task Worker(int index)
@@ -137,16 +153,22 @@ namespace NexaEmulator.Testing
                 var firstError = true;
                 try
                 {
-                    while (!stopAt.IsCancellationRequested)
+                    while (!halt.IsCancellationRequested)
                     {
                         var ticket = Interlocked.Increment(ref issued);
                         if (ticket > limit) break;
                         try
                         {
-                            client ??= await McClient.ConnectAsync(options.Host, options.Port, options.Ascii, options.Timeout, stopAt.Token).ConfigureAwait(false);
+                            client ??= await McClient.ConnectAsync(options.Host, options.Port, options.Ascii, options.Timeout, halt.Token).ConfigureAwait(false);
+                            if (options.Write)
+                            {
+                                if (halt.IsCancellationRequested) break;
+                                if (client.IsClosed) throw new IOException("상대가 연결을 닫았다.");
+                            }
+
                             var result = options.Write
-                                ? await client.WriteWordsAsync(options.Device, options.Start, Enumerable.Repeat((ushort)ticket, options.Count).ToArray(), stopAt.Token).ConfigureAwait(false)
-                                : await client.ReadWordsAsync(options.Device, options.Start, options.Count, stopAt.Token).ConfigureAwait(false);
+                                ? await client.WriteWordsAsync(options.Device, options.Start, Enumerable.Repeat((ushort)ticket, options.Count).ToArray(), request).ConfigureAwait(false)
+                                : await client.ReadWordsAsync(options.Device, options.Start, options.Count, request).ConfigureAwait(false);
                             mine.Add(result.Elapsed.TotalMilliseconds);
                             if (result.Ok)
                             {
@@ -159,23 +181,31 @@ namespace NexaEmulator.Testing
                                 firstError = false;
                             }
                         }
-                        catch (OperationCanceledException) when (stopAt.IsCancellationRequested)
+                        catch (OperationCanceledException) when (halt.IsCancellationRequested)
                         {
-                            // 시간이 다 됐다(또는 멈췄다). 이 요청은 세지 않는다.
+                            // 시간이 다 됐다(또는 멈췄다). 보내지 않은 쓰기와 응답을 기다리던 읽기는 세지 않는다.
                             break;
                         }
                         catch (Exception ex) when (ex is IOException || ex is TimeoutException || ex is System.Net.Sockets.SocketException || ex is ObjectDisposedException || ex is InvalidDataException)
                         {
                             Interlocked.Increment(ref failed);
+                            if (options.Write)
+                            {
+                                Volatile.Write(ref halted, 1);
+                                halt.Cancel();
+                                log("연결 " + (index + 1).ToString(CultureInfo.InvariantCulture) + ": 실패 — " + ex.Message + " 쓰기를 모두 멈춘다.");
+                                break;
+                            }
+
                             if (firstError) log("연결 " + (index + 1).ToString(CultureInfo.InvariantCulture) + ": 실패 — " + ex.Message + "(같은 연결의 다음 오류는 세기만 한다)");
                             firstError = false;
                             client?.Dispose();
                             client = null;
-                            await Pause(TimeSpan.FromMilliseconds(100), stopAt.Token).ConfigureAwait(false);
+                            await Pause(TimeSpan.FromMilliseconds(100), halt.Token).ConfigureAwait(false);
                             continue;
                         }
 
-                        if (options.Interval > TimeSpan.Zero) await Pause(options.Interval, stopAt.Token).ConfigureAwait(false);
+                        if (options.Interval > TimeSpan.Zero) await Pause(options.Interval, halt.Token).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -186,7 +216,7 @@ namespace NexaEmulator.Testing
 
             await Task.WhenAll(Enumerable.Range(0, options.Connections).Select(i => Task.Run(() => Worker(i)))).ConfigureAwait(false);
             clock.Stop();
-            return new BenchReport(ok, rejected, failed, clock.Elapsed, latencies.Where(l => l != null).SelectMany(l => l).ToList(), cancel.IsCancellationRequested);
+            return new BenchReport(ok, rejected, failed, clock.Elapsed, latencies.Where(l => l != null).SelectMany(l => l).ToList(), cancel.IsCancellationRequested, halted != 0);
         }
 
         /// <summary>콘솔 모드의 <c>--bench</c>. 종료 코드를 돌려준다.</summary>
@@ -209,6 +239,12 @@ namespace NexaEmulator.Testing
                 Timeout = options.ClientTimeout,
             };
             output.WriteLine("부하 시험: " + bench.Describe());
+            if (bench.Write)
+            {
+                if (!await target.ConfirmWritesAsync("이 쓰기", options.ReadLine, output, stop).ConfigureAwait(false)) return HeadlessExitCode.Usage;
+                bench.ConfirmedTarget = target.Address;
+            }
+
             var report = await RunAsync(bench, line => output.WriteLine(line), stop).ConfigureAwait(false);
             output.WriteLine(report.Summary);
             output.WriteLine(report.LatencyLine);

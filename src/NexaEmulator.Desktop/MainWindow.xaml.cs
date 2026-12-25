@@ -13,13 +13,14 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using NexaFramework.Workflow.Definitions;
 using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Workflows;
+using NexaFramework.Workflow.Definitions;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 using Condition = NexaEmulator.Workflows.Condition;
 
 namespace NexaEmulator.Desktop
@@ -98,7 +99,7 @@ namespace NexaEmulator.Desktop
             ShowSettingsName(null);
             VersionText.Text = BuildInfo.Display;
             System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
-            VersionText.ToolTip = BuildInfo.ProductLine + "\n어셈블리 정보: " + BuildInfo.Informational;
+            VersionText.ToolTip = EmulatorProduct.Line + "\n어셈블리 정보: " + BuildInfo.Informational;
             LoadLayout();
             Closed += (s, e) => SaveLayout();
             Application.Current.SessionEnding += (s, e) => _sessionEnding = true;
@@ -156,7 +157,7 @@ namespace NexaEmulator.Desktop
             TriggerItemBox.BlockSource = () => TriggerTagBox.Text;
             TagGrid.BeginningEdit += (s, e) => _tagEditing = true;
             PreviewKeyDown += OnWindowKeyDown;
-            EmulatorLog.Logged += OnEmulatorLog;
+            AppLog.Logged += OnEmulatorLog;
 
             ShowEditor(null, null);
             ShowPacket(null);
@@ -423,7 +424,7 @@ namespace NexaEmulator.Desktop
 
             // 끌지를 저장보다 먼저 묻는다. 저장하지 않기로 답한 뒤 끄기를 취소하면, 고친 것이 저장된 것처럼 남는다.
             CommitPendingEdits();
-            if (!ConfirmClose() || !ConfirmDiscard() || !CloseSecsWindow())
+            if (!ConfirmClose() || !ConfirmDiscard())
             {
                 _closeWhenIdle = false;
                 return;
@@ -434,7 +435,7 @@ namespace NexaEmulator.Desktop
             SetStartButtonsEnabled(false);
             _refresh.Stop();
             ThemeManager.Changed -= OnThemeApplied;
-            EmulatorLog.Logged -= OnEmulatorLog;
+            AppLog.Logged -= OnEmulatorLog;
             try
             {
                 await StopExpectationsAsync();
@@ -443,7 +444,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex)
             {
                 // 닫다가 난 예외 때문에 창이 안 닫히지 않게 한다. 흔적은 남긴다.
-                EmulatorLog.HandlerFailed("끝낼 때 장치 닫기", ex);
+                AppLog.HandlerFailed("끝낼 때 장치 닫기", ex);
             }
 
             _closed = true;
@@ -511,29 +512,6 @@ namespace NexaEmulator.Desktop
             if (!ConfirmDiscard()) return;
             _dirty = false;
             await RestartAsync(_settingsPath);
-        }
-
-        private void OnWindowKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control && _editing != null)
-            {
-                SaveEditing();
-                e.Handled = true;
-                return;
-            }
-
-            // 글 칸 안에서는 글 칸의 되돌리기·복사를 쓴다. 워크플로우 탭에서 편집 중일 때만 노드에 쓴다.
-            if (_editing is null || Tabs.SelectedIndex != WorkflowTab || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
-            if (Keyboard.FocusedElement is ComboBox combo && combo.IsEditable) return;
-            var key = e.Key == Key.System ? e.SystemKey : e.Key;
-            var modifiers = Keyboard.Modifiers;
-            if (modifiers == ModifierKeys.Control && key == Key.Z) UndoRedo(redo: false);
-            else if ((modifiers == ModifierKeys.Control && key == Key.Y) || (modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Z)) UndoRedo(redo: true);
-            else if (modifiers == ModifierKeys.Control && key == Key.C && _shownNode != null) CopyNode();
-            else if (modifiers == ModifierKeys.Control && key == Key.V && s_copiedNode != null) PasteNode();
-            else if (modifiers == ModifierKeys.Control && key == Key.D && _shownNode != null) DuplicateNode();
-            else return;
-            e.Handled = true;
         }
 
         // ───────────────────────── 테마 ─────────────────────────

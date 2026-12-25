@@ -5,11 +5,12 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
-using NexaEmulator.Presentation;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
 using NexaLogic.Plc.Simulator;
+using NexaOps.Common;
+using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop.ViewModels
 {
@@ -58,6 +59,7 @@ namespace NexaEmulator.Desktop.ViewModels
         private DeviceState _state;
         private string _suspendTip = string.Empty;
         private string _suspendGlyph = IconGlyphs.Power;
+        private string _suspendText = "연결 끊고 새 접속 막기";
 
         public DeviceRow(DeviceRuntime runtime)
         {
@@ -105,6 +107,13 @@ namespace NexaEmulator.Desktop.ViewModels
             private set => Set(ref _suspendGlyph, value);
         }
 
+        /// <summary>오른쪽 단추 메뉴의 글. 카드의 전원 단추와 같은 일이다.</summary>
+        public string SuspendText
+        {
+            get => _suspendText;
+            private set => Set(ref _suspendText, value);
+        }
+
         public void Refresh()
         {
             var device = Runtime.Device;
@@ -125,6 +134,7 @@ namespace NexaEmulator.Desktop.ViewModels
                 : "끊음 · 새 접속 막음";
             SuspendTip = device.IsListening ? "연결 끊기: 클라이언트 연결을 끊고 새 접속을 받지 않는다(메모리 값은 남는다)" : "다시 받기";
             SuspendGlyph = device.IsListening ? IconGlyphs.Power : IconGlyphs.Play;
+            SuspendText = device.IsListening ? "연결 끊고 새 접속 막기" : "다시 받기";
         }
     }
 
@@ -472,7 +482,7 @@ namespace NexaEmulator.Desktop.ViewModels
         public NoticeRow(Notice notice)
         {
             Notice = notice;
-            var look = Controls.NoticeBar.Look(notice.Level);
+            var look = NoticeBar.Look(notice.Level);
             Glyph = look.Glyph;
             Foreground = System.Windows.Application.Current?.TryFindResource(look.Brush) as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
             Time = notice.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
@@ -575,6 +585,13 @@ namespace NexaEmulator.Desktop.ViewModels
         public string PinName => BlockName + "." + ItemName + " 고정";
     }
 
+    internal static class RowText
+    {
+        /// <summary>칸을 탭으로 잇는다. 칸 안의 탭과 줄바꿈은 빈칸으로 바꿔 한 줄로 둔다.</summary>
+        public static string Join(params string[] cells) =>
+            string.Join("\t", cells.Select(c => c.Replace("\r\n", " ").Replace('\n', ' ').Replace('\t', ' ')));
+    }
+
     /// <summary>값 기록 한 줄: 고정한 항목의 값이 바뀐 한 번.</summary>
     public sealed class WatchRow
     {
@@ -609,6 +626,9 @@ namespace NexaEmulator.Desktop.ViewModels
         public string ToCsv() =>
             string.Join(",", new[] { Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), Device, Tag, IoNames, OldValue, NewValue, Source }
                 .Select(v => "\"" + v.Replace("\"", "\"\"") + "\""));
+
+        /// <summary>복사할 글. 칸을 탭으로 나눠 엑셀에 바로 붙는다.</summary>
+        public string ToText() => RowText.Join(Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), Device, Tag, IoNames, OldValue, NewValue, Source);
     }
 
     /// <summary>진행 기록 한 줄. Tone은 화면 색(accent, muted, success, danger, warning).</summary>
@@ -689,6 +709,9 @@ namespace NexaEmulator.Desktop.ViewModels
         };
 
         public string Message { get; }
+
+        /// <summary>복사할 글. 칸을 탭으로 나눠 엑셀에 바로 붙는다.</summary>
+        public string ToText() => RowText.Join(Time, Device, Workflow, RunId, Kind, Node, StatusText, Message);
 
         /// <summary>이 줄의 노드가 이름 안의 변수를 푼 것.</summary>
         public IReadOnlyList<ResolvedName> Names { get; }
@@ -845,6 +868,14 @@ namespace NexaEmulator.Desktop.ViewModels
         public string ToCsv() =>
             string.Join(",", new[] { Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), DeviceName, KindText, Address, Tags, Size, Preview }
                 .Select(v => "\"" + v.Replace("\"", "\"\"") + "\""));
+
+        /// <summary>복사할 글. 칸을 탭으로 나눠 엑셀에 바로 붙는다.</summary>
+        public string ToText() => RowText.Join(Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), DeviceName, KindText, Address, Tags, Size, Preview);
+
+        /// <summary>쓰거나 읽은 값 전부. 워드는 네 자리 HEX, 비트는 0과 1.</summary>
+        public string DataText() =>
+            Words != null ? string.Join(" ", Words.Select(w => w.ToString("X4", CultureInfo.InvariantCulture)))
+            : Bits != null ? string.Join(" ", Bits.Select(b => b ? "1" : "0")) : string.Empty;
 
         private void Index() => SearchText = string.Join(" ", DeviceName, KindText, Address, Tags, Preview).ToUpperInvariant();
     }

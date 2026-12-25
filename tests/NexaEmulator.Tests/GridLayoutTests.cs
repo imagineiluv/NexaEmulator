@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using NexaEmulator.Desktop;
 using NexaEmulator.Desktop.Controls;
+using NexaOps.Common.Wpf;
 using Xunit;
 
 namespace NexaEmulator.Tests
