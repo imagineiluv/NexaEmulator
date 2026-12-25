@@ -397,14 +397,21 @@ namespace NexaEmulator.Workflows
 
         /// <summary>
         /// 되돌아가는 연결과 대신 하는 법. "directed cycle"과 노드 하나만 알리면 작은 모델은 같은 연결을 지웠다 다시 넣기를 되풀이한다.
+        /// "새 노드를 만들라"는 말만으로도 그랬으므로, 더할 노드와 바꿀 연결을 그대로 옮겨 적을 수 있게 적는다.
         /// </summary>
         private string HowToBreakCycle()
         {
             var back = BackEdges();
             if (back.Count == 0) return string.Empty;
-            return " 되돌아가는 연결: " + string.Join(", ", back.Take(3).Select(e => "\"" + e.FromNode + "." + e.FromPort + " -> " + e.ToNode + "\"")) +
-                   ". 워크플로우는 앞으로만 가므로 이 연결을 지운다. 그때 할 일(값 쓰기 등)이 더 있으면 새 노드를 만들어 그리로 잇는다(\"" +
-                   back[0].FromNode + "." + back[0].FromPort + " -> 새노드\"). 여러 번 되풀이하려면 flow.repeat를 쓴다.";
+            string To(string? node) => string.Join(", ", back.Take(3).Select(e => "\"" + e.FromNode + "." + e.FromPort + " -> " + (node ?? e.ToNode) + "\""));
+            var id = "finish";
+            for (int i = 2; Nodes.Any(n => n.Id == id); i++) id = "finish" + i;
+            bool known = Trigger.Kind == TriggerKind.Write && !string.IsNullOrWhiteSpace(Trigger.Tag) && !string.IsNullOrWhiteSpace(Trigger.Item) &&
+                         !NameTemplate.HasVariables(Trigger.Tag!) && !NameTemplate.HasVariables(Trigger.Item!);
+            var writes = known ? Trigger.Tag + "." + Trigger.Item + " = 0" : "블록.항목 = 값";
+            return " 되돌아가는 연결: " + To(null) + ". 워크플로우는 앞으로만 가므로 이 연결을 지운다. 앞의 노드로 돌아가도 그 노드는 같은 값을 다시 쓸 뿐이다." +
+                   " 그때 할 일은 새 노드로 만든다. 예" + (known ? "(요청을 0으로 되돌릴 때)" : string.Empty) + ": nodes에 { \"id\": \"" + id + "\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"" + writes +
+                   "\" } }를 더하고 edges의 이 연결을 " + To(id) + "로 바꾼다. 여러 번 되풀이하려면 flow.repeat를 쓴다.";
         }
 
         /// <summary>앞에서부터 따라갈 때 이미 지나온 노드로 가는 연결.</summary>

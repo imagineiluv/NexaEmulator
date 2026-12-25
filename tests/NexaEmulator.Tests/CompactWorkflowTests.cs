@@ -81,15 +81,31 @@ namespace NexaEmulator.Tests
 
         /// <summary>
         /// 8B 모델은 기다린 뒤 앞의 노드로 되돌아가게 잇고, "directed cycle"이라는 오류에 다른 연결을 지웠다 다시 넣기를 되풀이했다.
+        /// "새 노드를 만들라"는 말에도 그랬으므로, 오류에 적힌 노드와 연결을 그대로 옮기면 돌아야 한다.
         /// </summary>
-        [Fact]
-        public void A_way_back_is_named_with_what_to_do_instead()
+        [Theory]
+        [InlineData("\"answer -> check\", \"check.true -> clear\", \"check.false -> answer\"", "\"check.false -> answer\"", "\"check.false -> finish\"")]
+        [InlineData("\"answer -> check\", \"check.true -> answer\", \"check.false -> clear\", \"clear.out -> answer\"", "\"check.true -> answer\", \"clear.out -> answer\"", "\"check.true -> finish\", \"clear.out -> finish\"")]
+        public void A_way_back_is_named_with_what_to_do_instead(string edges, string back, string forward)
         {
-            var (compiled, errors) = Parse(EndsWith("\"answer -> check\", \"check.true -> clear\", \"check.false -> answer\"")).Compile();
+            var (compiled, errors) = Parse(EndsWith(edges)).Compile();
             Assert.Null(compiled);
             var error = Assert.Single(errors, e => e.Contains("GRAPH_CYCLE"));
-            Assert.Contains("되돌아가는 연결: \"check.false -> answer\". 워크플로우는 앞으로만 가므로 이 연결을 지운다.", error);
-            Assert.Contains("새 노드를 만들어 그리로 잇는다(\"check.false -> 새노드\"). 여러 번 되풀이하려면 flow.repeat를 쓴다.", error);
+            Assert.Contains("되돌아가는 연결: " + back + ". 워크플로우는 앞으로만 가므로 이 연결을 지운다.", error);
+            const string Node = "{ \"id\": \"finish\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"LOT_START_REQ.REQ = 0\" } }";
+            Assert.Contains("예(요청을 0으로 되돌릴 때): nodes에 " + Node + "를 더하고 edges의 이 연결을 " + forward + "로 바꾼다. 여러 번 되풀이하려면 flow.repeat를 쓴다.", error);
+
+            foreach (var (from, to) in back.Split(new[] { ", " }, StringSplitOptions.None).Zip(forward.Split(new[] { ", " }, StringSplitOptions.None), (from, to) => (from, to))) edges = edges.Replace(from, to);
+            var (made, left) = Parse(EndsWith(edges).Replace(" ], \"edges\"", ", " + Node + " ], \"edges\"")).Compile();
+            Assert.True(made != null, string.Join(" / ", left));
+        }
+
+        [Fact]
+        public void The_new_node_of_the_example_gets_an_id_that_is_free()
+        {
+            var json = EndsWith("\"answer -> check\", \"check.true -> finish\", \"check.false -> answer\"").Replace("\"clear\"", "\"finish\"").Replace("\"on\": \"write\", \"tag\": \"LOT_START_REQ\", \"item\": \"REQ\", \"value\": \"1\"", "\"on\": \"manual\"");
+            var (_, errors) = Parse(json).Compile();
+            Assert.Contains("예: nodes에 { \"id\": \"finish2\", \"type\": \"plc.write\", \"properties\": { \"writes\": \"블록.항목 = 값\" } }를 더하고 edges의 이 연결을 \"check.false -> finish2\"로 바꾼다.", Assert.Single(errors, e => e.Contains("GRAPH_CYCLE")));
         }
 
         [Theory]
