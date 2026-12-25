@@ -124,6 +124,8 @@ namespace NexaSimulator.Secs
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private readonly object _gate = new object();
         private readonly List<SecsMessage> _waiting = new List<SecsMessage>();
+        /// <summary>이쪽에서 보내고 아직 답을 받지 못한 요청. 보낸 차례다.</summary>
+        private readonly List<LogEntry> _asked = new List<LogEntry>();
         private Task _work = Task.CompletedTask;
         private volatile SecsConnection? _open;
         private volatile CancellationTokenSource? _link;
@@ -194,6 +196,9 @@ namespace NexaSimulator.Secs
         /// <summary>메시지가 오감.</summary>
         public event Action<LogEntry>? Message;
 
+        /// <summary>보낸 요청의 답이 T3 안에 오지 않음. 그 요청의 SystemBytes.</summary>
+        public event Action<uint>? NoReply;
+
         /// <summary>받은 요청에 보낼 답을 고른다. null이면 답하지 않는다.</summary>
         public Func<SecsMessage, Task<SecsMessage?>>? ReplyPicker { get; set; }
 
@@ -212,7 +217,7 @@ namespace NexaSimulator.Secs
         {
             var connection = _open ?? throw new InvalidOperationException("연결되어 있지 않다.");
             if ((function & 1) == 1)
-                return await connection.SendAsync(new SecsMessage(stream, function, wait, body, name), _stop.Token).ConfigureAwait(false);
+                return await AskAsync(connection, new SecsMessage(stream, function, wait, body, name), _stop.Token).ConfigureAwait(false);
 
             var request = TakeWaiting(stream, function);
             if (request is null)
@@ -230,6 +235,50 @@ namespace NexaSimulator.Secs
         public bool CanReply(byte stream, byte function)
         {
             lock (_gate) return _waiting.Any(m => Answers(m, stream, function));
+        }
+
+        /// <summary>요청은 나갔고 답만 T3 안에 오지 않았는지. 보내지 못한 것과 다르다(다시 보내면 상대가 두 번 받는다).</summary>
+        public static bool IsNoReply(Exception ex) => ex is SecsTimeoutException timeout && timeout.TimerName == "T3";
+
+        /// <summary>요청을 보내고 답을 기다린다. T3이 지나면 어느 요청이었는지 알린다.</summary>
+        private async Task<SecsMessage?> AskAsync(SecsConnection connection, SecsMessage message, CancellationToken stop)
+        {
+            try
+            {
+                return await connection.SendAsync(message, stop).ConfigureAwait(false);
+            }
+            catch (SecsTimeoutException ex) when (IsNoReply(ex))
+            {
+                // 예외에는 SystemBytes가 없다. T3은 모두 같으므로 같은 SxFy 가운데 먼저 보낸 것이 먼저 지난다.
+                LogEntry? late;
+                lock (_gate)
+                {
+                    late = _asked.FirstOrDefault(e => e.Stream == message.Stream && e.Function == message.Function);
+                    if (late is not null) _asked.Remove(late);
+                }
+
+                if (late?.SystemBytes is uint systemBytes) NoReply?.Invoke(systemBytes);
+                throw;
+            }
+        }
+
+        /// <summary>오간 메시지에서 답을 기다리는 요청을 적어 두고, 답이 오면 지운다.</summary>
+        private void OnSeen(LogEntry entry)
+        {
+            lock (_gate)
+            {
+                if (entry.Direction == LogDirection.Sent && entry.Wait && entry.Function % 2 == 1)
+                {
+                    if (_asked.Count >= MaxWaiting) _asked.RemoveAt(0);
+                    _asked.Add(entry);
+                }
+                else if (entry.Direction == LogDirection.Received && entry.Function % 2 == 0)
+                {
+                    _asked.RemoveAll(e => e.SystemBytes == entry.SystemBytes);
+                }
+            }
+
+            Message?.Invoke(entry);
         }
 
         /// <summary>예외를 화면에 보일 글로 바꾼다.</summary>
@@ -340,7 +389,7 @@ namespace NexaSimulator.Secs
                 T8 = TimeSpan.FromSeconds(Settings.T8),
                 LinktestInterval = TimeSpan.FromSeconds(Settings.LinkTest),
             }));
-            var tap = new TapTransport(hsms, entry => Message?.Invoke(entry));
+            var tap = new TapTransport(hsms, OnSeen);
             await using var connection = new SecsConnection(
                 tap, new SecsIICodec(), SystemTimeProvider.Instance,
                 new SecsConnectionOptions { SessionId = Settings.DeviceId, T3 = TimeSpan.FromSeconds(Settings.T3), ReplyS9OnDecodeError = true });
@@ -370,7 +419,11 @@ namespace NexaSimulator.Secs
             {
                 _open = null;
                 _link = null;
-                lock (_gate) _waiting.Clear();
+                lock (_gate)
+                {
+                    _waiting.Clear();
+                    _asked.Clear();
+                }
             }
         }
 
@@ -469,7 +522,7 @@ namespace NexaSimulator.Secs
         {
             try
             {
-                await connection.SendAsync(new SecsMessage(1, 13, true, ReplyFinder.Identity(Settings.Role))).ConfigureAwait(false);
+                await AskAsync(connection, new SecsMessage(1, 13, true, ReplyFinder.Identity(Settings.Role)), CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
