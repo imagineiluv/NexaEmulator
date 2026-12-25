@@ -98,8 +98,14 @@ namespace NexaEmulator.Tests
             Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개  설명: 포트 상태 요청 / 클라이언트 3(요청)", korean);
 
             var (english, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["device"] = "UNLOADER", ["query"] = "port status req" });
-            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개", english);
-            Assert.DoesNotContain("설명:", english);
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개  설명: 포트 상태 요청 / 클라이언트 3(요청)", english);
+
+            // 이름으로 찾아도 블록 줄에는 설명이 있다(항목 줄에는 없다). 8B 모델은 'port'로 찾은 목록에서 요청에 적힌 신호를 못 알아봤다.
+            var (port, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["device"] = "UNLOADER", ["query"] = "port" });
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK  D1021  항목 1개  설명: 포트 상태 요청", port);
+            Assert.Contains("REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE  D1021  I\n", port);
+            var (whole, _) = await mcp.CallAsync("emu_tags", new JsonObject { ["device"] = "UNLOADER" });
+            Assert.DoesNotContain("설명:", whole);
         }
 
         /// <summary>

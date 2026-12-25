@@ -205,6 +205,12 @@ namespace NexaEmulator.Tests
             Assert.Equal("REQUEST_PORT_STATE_BLOCK", english[0].Name);
             Assert.False(english[0].ByNote);
 
+            // MAP에 없는 이름을 MAP처럼 이어 적었다: 낱말로 나눠 찾는다. 그대로 맞는 이름이 있으면 나누지 않는다.
+            foreach (var joined in new[] { "port_status_request", "PORT-STATUS-REQ", "port_state_request_block" })
+                Assert.Equal("REQUEST_PORT_STATE_BLOCK", TagSearch.Find(catalog, joined)[0].Name);
+            Assert.All(TagSearch.Find(catalog, "PORT_MOVE_REQUEST"), m => Assert.Equal("PORT_MOVE_REQUEST_01_BLOCK", m.Block.Name));
+            Assert.Empty(TagSearch.Find(catalog, "port_zzzz"));
+
             // 사양서의 한글 이름은 MAP 주석(묶음 제목)에 있다.
             var korean = TagSearch.Find(catalog, "포트 상태 요청");
             Assert.Equal("REQUEST_PORT_STATE_BLOCK", korean[0].Name);
