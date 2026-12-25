@@ -309,6 +309,9 @@ namespace NexaSimulator.Secs
 
         private readonly XElement _element;
 
+        // 값을 적힌 글자 그대로 보낼지(자리표시를 바꾸지 않을지).
+        private bool _literal;
+
         internal SmdItem(XElement element, SmdItem? parent, int depth = 0)
         {
             if (depth > MaxDepth) throw new SmdException("항목이 " + MaxDepth + "단계보다 깊게 들어 있다.");
@@ -379,9 +382,17 @@ namespace NexaSimulator.Secs
             set
             {
                 if (Format == "L") return;
+                _literal = false;
                 _element.Value = value ?? string.Empty;
                 Changed(nameof(Value));
             }
+        }
+
+        /// <summary>값을 적되, 자리표시처럼 생긴 글자가 있어도 그대로 보내게 한다. 상대에게서 받은 값에 쓴다.</summary>
+        internal void SetLiteral(string value)
+        {
+            Value = value;
+            _literal = true;
         }
 
         /// <summary>트리에 보일 한 줄.</summary>
@@ -433,7 +444,7 @@ namespace NexaSimulator.Secs
         }
 
         /// <summary>값에 자리표시(<c>{now}</c>, <c>{seq}</c>)가 있는지.</summary>
-        public bool HasPlaceholder => Format != "L" && SmdValues.HasPlaceholder(_element.Value);
+        public bool HasPlaceholder => Format != "L" && !_literal && SmdValues.HasPlaceholder(_element.Value);
 
         /// <summary>
         /// 적힌 값으로 SECS 항목을 만든다. 자리표시는 값으로 바꾼다. <paramref name="sending"/>이 참이면 <c>{seq}</c>의 번호를 쓰고 넘기고,
@@ -445,7 +456,7 @@ namespace NexaSimulator.Secs
             var format = SecsFormat ?? GemFormat.ASCII;
             try
             {
-                var text = SmdValues.Resolve(Value, sending);
+                var text = _literal ? Value : SmdValues.Resolve(Value, sending);
                 if (text.Length == 0 && format != GemFormat.ASCII && format != GemFormat.JIS8 && Fixed)
                     text = string.Join(" ", Enumerable.Repeat("0", Math.Max(Count ?? 1, 0)));
                 return SmlText.Build(format, text);

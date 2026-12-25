@@ -74,6 +74,54 @@ namespace NexaSimulator.Tests
         });
 
         [Fact]
+        public void A_received_value_is_picked_from_the_menu_and_checked() => _wpf.Run(() =>
+        {
+            var window = Open();
+            try
+            {
+                Assert.True(window.OpenSmd(SampleSmd()));
+                var pane = ShowScenarios(window);
+                Press(pane, "NewButton");
+                Press(pane, "AddReceiveButton");
+                Pick(pane, "MessageBox", "S2F41");
+                Press(pane, "AddSendButton");
+                Pick(pane, "MessageBox", "S6F11_LotStarted");
+
+                // 번호로만 받으면 고를 항목이 없다고 알린다.
+                Assert.False(Assert.Single(ReceivedMenu(pane, "LOTID").Items.Cast<MenuItem>()).IsEnabled);
+
+                Part<DataGrid>(pane, "StepGrid").SelectedIndex = 0;
+                Pick(pane, "MessageBox", "S2F41_Start");
+                Part<DataGrid>(pane, "StepGrid").SelectedIndex = 1;
+                var items = ReceivedMenu(pane, "LOTID").Items.Cast<MenuItem>().ToList();
+                Assert.Equal(new[] { "S2F41_Start", "RCMD", "LOTID", "RECIPE" }, items.Select(i => ((TextBlock)i.Header).Text));
+                Assert.Equal("LOT001", items[2].InputGestureText);
+                items[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var step = pane.Rows[0].Scenario!.Steps[1];
+                Assert.Equal("{received:S2F41_Start/LOTID}", step.Set!["LOTID"]);
+                Assert.Contains("LOTID=받은 S2F41_Start/LOTID", Steps(pane)[1].More);
+                Assert.Empty(pane.Rows[0].Problems);
+
+                // 다시 고르면 바뀌고, 앞에 적은 글자는 남는다.
+                ReceivedMenu(pane, "LOTID").Items.Cast<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Equal("{received:S2F41_Start/RECIPE}", step.Set!["LOTID"]);
+
+                // 틀린 이름은 바로 보이고, 앞의 받기를 지워도 보인다.
+                Value(pane, "LOTID").Value = "{received:S2F41_Start/LOT}";
+                Assert.Equal("받은 메시지의 항목을 찾지 못함: LOT", Assert.Single(pane.Rows[0].Problems).Text);
+                Value(pane, "LOTID").Value = "A-{received:S2F41_Start/LOTID}";
+                Assert.Empty(pane.Rows[0].Problems);
+                Part<DataGrid>(pane, "StepGrid").SelectedIndex = 0;
+                Press(pane, "DeleteStepButton");
+                Assert.Equal("앞 단계에서 받지 않는 메시지: S2F41_Start", Assert.Single(pane.Rows[0].Problems).Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        [Fact]
         public void What_is_wrong_is_shown_on_the_step_and_stops_the_run() => _wpf.Run(() =>
         {
             Write("wrong", "name: 틀린 것\nsteps:\n  - delay: 1s\n  - send: S9F99_None\n");
@@ -351,6 +399,19 @@ namespace NexaSimulator.Tests
         {
             var list = Part<ComboBox>(pane, box);
             list.SelectedItem = list.Items.Cast<ScenarioChoice>().Single(c => c.Value == value);
+        }
+
+        /// <summary>값 칸 옆의 "받은 값 넣기"를 눌러 열린 메뉴.</summary>
+        private static ContextMenu ReceivedMenu(ScenarioPanel pane, string label)
+        {
+            WpfThread.Settle();
+            var list = Part<ItemsControl>(pane, "ValueList");
+            var line = (ContentPresenter)list.ItemContainerGenerator.ContainerFromItem(Value(pane, label));
+            var button = ((Grid)System.Windows.Media.VisualTreeHelper.GetChild(line, 0)).Children.OfType<Button>().Single();
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            var menu = button.ContextMenu!;
+            menu.IsOpen = false;
+            return menu;
         }
 
         private static ScenarioValueRow Value(ScenarioPanel pane, string label) =>

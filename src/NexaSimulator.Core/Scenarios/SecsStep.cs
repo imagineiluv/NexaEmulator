@@ -55,7 +55,8 @@ namespace NexaSimulator.Scenarios
 
         /// <summary>
         /// send나 answer로 보낼 메시지의 값 바꾸기: 항목 이름(또는 자리, 예: RPT/LOTID)과 값. SMD는 바뀌지 않는다.
-        /// 값에는 <c>{now}</c>, <c>{seq}</c>와 되풀이 번호 <c>{n}</c>(<c>{n:000}</c>처럼 자릿수도)을 쓸 수 있다.
+        /// 값에는 <c>{now}</c>, <c>{seq}</c>와 되풀이 번호 <c>{n}</c>(<c>{n:000}</c>처럼 자릿수도), 앞 단계에서 받은 값
+        /// <c>{received:메시지/항목}</c>(<see cref="ReceivedValues"/>)을 쓸 수 있다.
         /// </summary>
         public Dictionary<string, string>? Set { get; set; }
 

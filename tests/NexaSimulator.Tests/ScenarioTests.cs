@@ -118,7 +118,114 @@ namespace NexaSimulator.Tests
                 Assert.Equal(path, StepValues.Find(command, path, out _)?.Path);
         }
 
+        [Fact]
+        public void A_received_value_is_checked_before_the_run()
+        {
+            var smd = Example();
+            IReadOnlyList<string> Problems(string steps) => Scenario.Parse("steps:\n" + steps).Problems(smd).Select(p => p.ToString()).ToList();
+            const string Receive = "  - receive: S2F41_Start\n";
+            string Send(string value, string item = "LOTID") => "  - send: S6F11_LotStarted\n    set: { " + item + ": '" + value + "' }\n";
+
+            Assert.Empty(Problems(Receive + Send("{received:S2F41_Start/LOTID}")));
+            Assert.Empty(Problems(Receive + Send("{received:s2f41_start/rcmd}-{n:00}")));
+            Assert.Empty(Problems(Receive + Send("{received:S2F41_Start/LOTID}", "DATAID")));
+            Assert.Empty(Problems("  - repeat: 2\n    steps:\n      - receive: S2F41_Start\n" + Send("{received:S2F41_Start/LOTID}")));
+            // 그 단계가 받는 요청의 값은 답에 쓸 수 있고, 보내기의 답은 다음 단계부터 쓸 수 있다.
+            Assert.Empty(Problems("  - receive: S2F41_Start\n    answer: S2F42_HostCommandAck\n    set: { HCACK: '{received:S2F41_Start/LOTID}' }\n"));
+            Assert.Empty(Problems("  - send: S6F11_LotStarted\n    reply: S6F12_EventReportAck\n" + Send("{received:S6F12_EventReportAck/ACKC6}")));
+
+            Assert.Contains("앞 단계에서 'S2F41_Start'을 이름으로 받지 않는다", Assert.Single(Problems(Send("{received:S2F41_Start/LOTID}") + Receive)));
+            Assert.Contains("앞 단계에서 'S2F41_Start'을 이름으로 받지 않는다", Assert.Single(Problems("  - receive: S2F41\n" + Send("{received:S2F41_Start/LOTID}"))));
+            Assert.Contains("항목 'LOT'가 없다", Assert.Single(Problems(Receive + Send("{received:S2F41_Start/LOT}"))));
+            Assert.Contains("{received:메시지/항목}으로 적는다", Assert.Single(Problems(Receive + Send("{received:LOTID}"))));
+            Assert.Contains("형식이 아니다", Assert.Single(Problems(Receive + Send("LOT{received:S2F41_Start/LOTID}", "DATAID"))));
+        }
+
+        [Fact]
+        public void Every_choice_finds_its_own_value()
+        {
+            var smd = Example();
+            foreach (var message in smd.Messages)
+            {
+                foreach (var (key, item) in ReceivedValues.Choices(message))
+                    Assert.Equal(SmlText.ValueOf(item.ToItem()), ReceivedValues.Read(message, message.Body!.ToItem(), key, item.Format));
+            }
+
+            // 이름과 값이 짝이면 이름으로 찾는다. 차례가 바뀌어도 맞고, 빠졌으면 알린다.
+            var start = smd.Messages.Single(m => m.Name == "S2F41_Start");
+            Assert.Equal(new[] { "RCMD", "LOTID", "RECIPE" }, ReceivedValues.Choices(start).Select(c => c.Key));
+            Item Command(params (string Name, string Value)[] pairs) => Item.L(Item.A("START"), Item.L(pairs.Select(p => Item.L(Item.A(p.Name), Item.A(p.Value))).ToArray()));
+            Assert.Equal("L7", ReceivedValues.Read(start, Command(("RECIPE", "R1"), ("LOTID", "L7")), "LOTID", "A"));
+            Assert.Contains("받은 S2F41_Start에 'LOTID'의 값이 없다", Assert.Throws<SmdException>(() => ReceivedValues.Read(start, Command(("RECIPE", "R1"), ("PORT", "1")), "LOTID", "A")).Message);
+            var ack = smd.Messages.Single(m => m.Name == "S6F12_EventReportAck");
+            Assert.Equal("0x04", ReceivedValues.Read(ack, Item.B(4), "ACKC6", "A"));
+            Assert.Equal("4", ReceivedValues.Read(ack, Item.B(4), "ACKC6", "U4"));
+            Assert.Equal("1", ReceivedValues.Read(ack, Item.Boolean(true), "ACKC6", "I2"));
+        }
+
+        [Fact]
+        public void A_received_text_that_looks_like_a_placeholder_is_sent_as_it_is()
+        {
+            var smd = Example();
+            var body = Item.L(Item.A("START"), Item.L(Item.L(Item.A("LOTID"), Item.A("{now}{n}")), Item.L(Item.A("RECIPE"), Item.A("R"))));
+            var target = smd.Messages.Single(m => m.Name == "S6F11_LotStarted");
+            var set = new Dictionary<string, string> { ["LOTID"] = "{received:S2F41_Start/LOTID}/{n:00}" };
+            var sent = StepValues.Apply(target, set, 3, ReceivedBodies.None.With(smd, "S2F41_Start", body), true).Body!.ToItem(sending: true);
+            Assert.Equal("{now}{n}/03", sent.Items[2].Items[0].Items[1].Items[0].GetString());
+        }
+
         // ── 돌리기 ──────────────────────────────────────────────
+
+        [Fact]
+        public async Task Received_values_go_into_the_answer_and_the_next_messages()
+        {
+            await using var pair = new Pair("off", Scenario.Parse(
+                "start: received\nsteps:\n" +
+                "  - receive: S2F41_Start\n    answer: S2F42_HostCommandAck\n    set: { HCACK: '{received:S2F41_Start/RECIPE}' }\n" +
+                "  - send: S6F11_LotStarted\n    set: { LOTID: '{received:S2F41_Start/LOTID}' }\n    reply: S6F12_EventReportAck\n" +
+                "  - send: S6F11_LotEnded\n    set: { LOTID: '{received:S2F41_Start/LOTID}-{n}', DATAID: '{received:S6F12_EventReportAck/ACKC6}' }\n"));
+            await pair.ConnectAsync();
+
+            var ack = await Within(pair.Host.SendAsync(2, 41, true, Start("7", "LOT777")));
+            Assert.Equal(Ack(7), ack!.Root);
+            var run = await pair.EndedAsync();
+            Assert.True(run.State == ScenarioRunState.Done, run.Problem);
+            Assert.Equal(new[] { "LOT777", "LOT777-0" }, pair.HostReceived(6, 11).Select(LotOf));
+
+            // 다음 실행은 새로 받은 값을 쓴다.
+            await Within(pair.Host.SendAsync(2, 41, true, Start("1", "LOT778")));
+            await pair.EndedAsync();
+            Assert.Equal("LOT778", LotOf(pair.HostReceived(6, 11)[2]));
+        }
+
+        [Fact]
+        public async Task An_answer_uses_what_came_just_before_its_request()
+        {
+            // 두 요청이 모두 단계보다 먼저 온다. 뒤 요청의 답은 앞 요청의 값을 쓴다.
+            await using var pair = new Pair("off", Scenario.Parse(
+                "steps:\n  - delay: 1s\n  - receive: S2F41_Start\n  - receive: S1F13\n    answer: S1F14_EstablishCommAck\n    set: { COMMACK: '{received:S2F41_Start/LOTID}' }\n"));
+            await pair.ConnectAsync();
+            var run = pair.Engine.Start(pair.Engine.Scenarios[0])!;
+            await Within(pair.Host.SendAsync(2, 41, false, Start("R", "9")));
+            var answer = await Within(pair.Host.SendAsync(1, 13, true, Item.L()));
+            Assert.Equal(Ack(9), answer!.Root);
+            await Within(run.Completion);
+            Assert.True(run.State == ScenarioRunState.Done, run.Problem);
+        }
+
+        [Fact]
+        public async Task A_received_value_that_does_not_fit_fails_the_step()
+        {
+            await using var pair = new Pair("off", Scenario.Parse(
+                "start: received\nsteps:\n  - receive: S2F41_Start\n  - send: S6F11_LotStarted\n    set: { DATAID: '{received:S2F41_Start/LOTID}' }\n"));
+            await pair.ConnectAsync();
+            await Within(pair.Host.SendAsync(2, 41, false, Start("R", "LOT001")));
+            var run = await pair.EndedAsync();
+            Assert.Equal(ScenarioRunState.Failed, run.State);
+            Assert.Contains("2번째 단계(send S6F11_LotStarted): ", run.Problem);
+            Assert.Contains("'LOT001'", run.Problem);
+            Assert.Empty(pair.HostReceived(6, 11));
+        }
 
         [Fact]
         public async Task A_received_message_starts_a_scenario_that_answers_and_reports()
@@ -356,6 +463,9 @@ namespace NexaSimulator.Tests
         private static SmdFile Example() => SmdFile.Load(TestSupport.Sample("secs", "example.smd"));
 
         private static Item Start() => Item.L(Item.A("START"), Item.L(Item.L(Item.A("LOTID"), Item.A("LOT001")), Item.L(Item.A("RECIPE"), Item.A("RCP-A"))));
+
+        private static Item Start(string recipe, string lot) =>
+            Item.L(Item.A("START"), Item.L(Item.L(Item.A("LOTID"), Item.A(lot)), Item.L(Item.A("RECIPE"), Item.A(recipe))));
 
         private static Item Ack(byte code) => Item.L(Item.B(code), Item.L());
 

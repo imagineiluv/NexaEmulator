@@ -7,6 +7,7 @@ steps:
     set: { HCACK: 4 }              # 보낼 값만 바꾼다. SMD는 그대로다
   - delay: 500ms
   - send: S6F11_LotStarted
+    set: { LOTID: "{received:S2F41_Start/LOTID}" }   # 시작 명령으로 받은 LOTID를 그대로
     reply: S6F12
   - repeat: 3                      # 0이면 멈출 때까지
     steps:
