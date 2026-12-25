@@ -41,13 +41,16 @@ namespace NexaEmulator.Tags
     /// <summary>
     /// 태그 찾기. 빈칸이나 점으로 나눈 글이 모두 맞는 줄을 고른다. 블록 이름·IOName·항목 이름·주소·표현을 보며
     /// 대소문자·_·-를 가리지 않고, 단어 머리글자로도 찾는다(lsr → LOT_START_REQ). 그렇게 하나도 못 찾으면 흔한 줄임말
-    /// (status → STATE, req → REQUEST)과 MAP의 블록 설명(주석의 한글 설명)으로 다시 찾는다.
+    /// (status → STATE, req → REQUEST)과 MAP의 블록 설명(주석의 한글 설명)으로 다시 찾고, 그래도 없으면 _나 -로 이은 글을 낱말로 나눠 찾는다
+    /// (port_status_request → REQUEST_PORT_STATE_BLOCK).
     /// </summary>
     public static class TagSearch
     {
         public const int MaxCount = 300;
 
         private static readonly char[] TermSeparators = { ' ', '\t', '.' };
+
+        private static readonly char[] WordSeparators = { ' ', '\t', '.', '_', '-' };
 
         /// <summary>같은 뜻으로 MAP 이름에 흔히 쓰는 낱말 묶음. 사양서·모델은 긴 말로, MAP은 줄임말로 적는 일이 많다.</summary>
         private static readonly string[][] AliasGroups =
@@ -94,6 +97,8 @@ namespace NexaEmulator.Tags
             var hits = Search(catalog, terms, false);
             // 이름으로 하나도 못 찾았을 때만 줄임말과 블록 설명으로 다시 찾는다. 찾던 것은 그대로 찾고, 못 찾던 것만 넓힌다.
             if (hits.Count == 0 && terms.Count > 0) hits = Search(catalog, terms, true);
+            // 모델과 사양서는 MAP에 없는 이름을 MAP처럼 이어 적는다(port_status_request). 낱말 순서만 다른 블록이 있어도 하나도 못 찾았다.
+            if (hits.Count == 0 && Terms(text, WordSeparators) is { } words && words.Count > terms.Count) hits = Search(catalog, words, true);
             return hits.OrderBy(h => h.Score).Take(max).Select(h => h.Match).ToList();
         }
 
@@ -187,8 +192,8 @@ namespace NexaEmulator.Tags
             return found.OrderBy(h => h.Score).Select(h => h.Match).ToList();
         }
 
-        private static IReadOnlyList<string> Terms(string? text) =>
-            (text ?? string.Empty).Split(TermSeparators, StringSplitOptions.RemoveEmptyEntries).Select(NameSuggest.Normalize).Where(t => t.Length > 0).ToList();
+        private static IReadOnlyList<string> Terms(string? text, char[]? separators = null) =>
+            (text ?? string.Empty).Split(separators ?? TermSeparators, StringSplitOptions.RemoveEmptyEntries).Select(NameSuggest.Normalize).Where(t => t.Length > 0).ToList();
 
         /// <summary>
         /// 이름에 그대로 맞으면 <see cref="Score"/>. 아니면 같은 뜻의 줄임말(끝의 복수 S를 뗀 말도)이 이름의 낱말과 같거나(네 글자 이상이면) 낱말의 앞부분이면
