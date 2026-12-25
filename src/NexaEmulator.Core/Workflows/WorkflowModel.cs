@@ -405,8 +405,9 @@ namespace NexaEmulator.Workflows
             var back = BackEdges();
             if (back.Count == 0) return string.Empty;
             string To(string? node) => string.Join(", ", back.Take(3).Select(e => "\"" + e.FromNode + "." + e.FromPort + " -> " + (node ?? e.ToNode) + "\""));
-            var id = "finish";
-            for (int i = 2; Nodes.Any(n => n.Id == id); i++) id = "finish" + i;
+            // "finish"는 노드 없이도 끝으로 읽히는 말(CompactWorkflow.Ends)이다. 8B 모델은 연결만 바꾸고 노드를 빠뜨렸는데 검사는 "문제 없음"이었다.
+            var id = "reset";
+            for (int i = 2; Nodes.Any(n => n.Id == id); i++) id = "reset" + i;
             bool known = Trigger.Kind == TriggerKind.Write && !string.IsNullOrWhiteSpace(Trigger.Tag) && !string.IsNullOrWhiteSpace(Trigger.Item) &&
                          !NameTemplate.HasVariables(Trigger.Tag!) && !NameTemplate.HasVariables(Trigger.Item!);
             var writes = known ? Trigger.Tag + "." + Trigger.Item + " = 0" : "블록.항목 = 값";
