@@ -71,6 +71,13 @@ namespace NexaEmulator.Desktop
 
         private DeviceEditRow? Selected => DeviceList.SelectedItem as DeviceEditRow;
 
+        /// <summary>창의 자리가 정해진 뒤, 보이기 전에 작업 영역 안에 넣는다. 아래쪽 저장 단추가 화면 밖으로 나가지 않는다.</summary>
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            ScreenFit.Apply(this);
+        }
+
         // ───────── 불러오기 ─────────
 
         private bool TryLoad(string path)
