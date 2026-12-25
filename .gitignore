@@ -14,9 +14,13 @@ TestResults/
 ## 실행 로그
 logs/
 
-## lib\의 DLL과 tools\MCProtocolTestSet의 실행 파일은 일부러 넣는다(각 폴더의 README.md). 그 밖의 바이너리는 넣지 않는다.
+## lib\의 DLL과 tools\의 실행 파일은 일부러 넣는다(각 폴더의 README.md). 그 밖의 바이너리는 넣지 않는다.
 *.dll
 !lib/**/*.dll
 *.exe
 !tools/MCProtocolTestSet/*.exe
+!tools/QoderSecs/*.exe
 *.pdb
+
+## QoderSecs가 옆에 만드는 폴더
+tools/QoderSecs/QoderSecsData/
