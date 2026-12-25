@@ -121,6 +121,7 @@ cd dist
 | [PLC 에뮬레이터](#plc-에뮬레이터)(NexaEmulator) | 설비 PLC | MELSEC MC 3E·4E(바이너리·ASCII) | `NexaEmulator.exe`. 창 없이는 `NexaEmulator.Console.exe` |
 | [SECS 시뮬레이터](#secs-시뮬레이터)(NexaSimulator) | 장비 또는 호스트 | HSMS(SECS-II 메시지) | `NexaSimulator.exe`. 창 없이는 `NexaSimulator.Console.exe` |
 | 시험용 MC 클라이언트 | 클라이언트(PLC에 붙는 쪽) | MC 3E·4E | `tools\MCProtocolTestSet`(받아 온 실행 파일) |
+| 시험용 SECS 호스트 | 호스트 또는 장비(NexaSimulator의 상대) | HSMS | `tools\QoderSecs`(받아 온 실행 파일, .NET 8 필요) |
 
 - 두 테스터는 서로 다른 제품이다. 프로젝트, 실행 파일, 설정 파일, 사용자 폴더가 따로이고 서로를 모른다. 둘이 같이 쓰는 코드(화면 부품과 색, 기대 시험 결과 파일, 원격 제어의 HTTP 서버)는 `NexaOps.Common`과 `NexaOps.Common.Wpf`에 있다.
 - 배포물은 `dist` 폴더 하나다. 두 제품의 실행 파일이 같이 들어 있고, 같이 쓰는 DLL은 한 벌이다. 버전도 같이 올린다.
@@ -1468,6 +1469,7 @@ secs:
 | `docs` | `secs-simulator-design.md`: SECS 시뮬레이터의 설계와 남은 일 |
 | `.github/workflows` | `build.yml`: push·PR마다 빌드와 시험, 두 제품의 기대 시험 샘플, 서비스 설치 시험. `release.yml`: 태그 `v*`를 올리면 릴리스 |
 | `tools/MCProtocolTestSet` | 시험용 MC 3E·4E 클라이언트 실행 파일(MIT, 소스 없음). D·W 워드를 읽고 써 본다 |
+| `tools/QoderSecs` | 시험용 SECS 호스트·장비 실행 파일(MIT, 소스 없음). NexaSimulator와 메시지를 주고받아 본다 |
 | `tools/Start-SecsPair.cmd`, `.ps1` | SECS 시뮬레이터 창 둘(장비, 호스트)을 띄워 서로 붙인다. 화면을 손으로 시험할 때 쓴다 |
 | `tools/Make-AppIcon.ps1` | 앱 아이콘을 다시 만든다. 원본은 각 Desktop 프로젝트 `Assets`의 SVG이고, Edge로 그려 `.ico`(16·20·24·32·40·48·64·256px)를 쓴다. `-Name NexaSimulator`면 SECS 시뮬레이터의 것 |
 | `tools/Test-Service.ps1` | Windows 서비스 설치 시험(관리자). `dist`의 PLC 에뮬레이터를 시험용 서비스로 설치해 보고 지운다 |
