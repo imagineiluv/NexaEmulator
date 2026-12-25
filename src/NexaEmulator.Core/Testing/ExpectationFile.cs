@@ -501,6 +501,10 @@ namespace NexaEmulator.Testing
                     continue;
                 }
 
+                // 8K 모델은 then을 "그러면 할 일"로 읽고 action: plc.write, writes: ...를 적었다.
+                if (Compares && block is null && (name == "action" || name == "writes"))
+                    throw Wrong(key, "조건에 할 일(" + name + ")을 적었다. when·then은 시키는 말이 아니라 참이 되어야 할 값이다. 'writes: 블록.항목 = 1'이 아니라 'then: 블록.항목 = 1'로 적는다" +
+                                     "(쓰는 일은 워크플로우가 하고, 기대 파일은 그 결과를 본다).");
                 if (parser.Accept<SequenceStart>(out _)) throw Wrong(key, "'" + name + "'에 값이 목록으로 적혀 있다. '" + name + " = 값'처럼 값 하나를 적는다.");
                 var value = read(typeof(string)) as string;
                 if (value is null)

@@ -87,6 +87,8 @@ namespace NexaEmulator.Tests
         [InlineData("expectations:\n  - then:\n      A.REQ: [1, 2]\n", "3행", "'A.REQ'에 값이 목록으로 적혀 있다.")]
         [InlineData("expectations:\n  - then:\n      A.REQ: 1; B.REQ = 2\n", "3행", "'A.REQ'의 값에 ;나 줄바꿈이 있다.")]
         [InlineData("expectations:\n  - expect: A = 1\n", "2행", "모르는 키 'expect'")]
+        [InlineData("expectations:\n  - when: A.REQ = 1\n    then:\n      - action: plc.write\n        writes: \"B.REPLY = 1\"\n", "4행", "조건에 할 일(action)을 적었다.")]
+        [InlineData("expectations:\n  - then: { writes: B.REPLY = 1 }\n", "2행", "'writes: 블록.항목 = 1'이 아니라 'then: 블록.항목 = 1'로 적는다")]
         public void Wrong_shapes_come_with_an_example_and_the_keys(string yaml, string where, string what)
         {
             var message = Assert.Throws<InvalidDataException>(() => ExpectationFile.Parse(yaml, "e.yaml")).Message;
