@@ -186,7 +186,7 @@ namespace NexaSimulator.Desktop
             if (ViewerGrid.SelectedItem is not null) ViewerGrid.ScrollIntoView(ViewerGrid.SelectedItem);
             ViewerBodyBox.Text = ViewerBody(ViewerGrid.SelectedItem as SecsLogRow);
             ViewerEmptyText.Visibility = _viewerTitle is null ? Visibility.Visible : Visibility.Collapsed;
-            MakeSmdButton.IsEnabled = _viewerEntries.Count > 0;
+            MakeSmdButton.IsEnabled = SendViewerLogButton.IsEnabled = _viewerEntries.Count > 0;
             ShowViewerSummary(shown.Count);
         }
 
@@ -195,7 +195,7 @@ namespace NexaSimulator.Desktop
             if (_viewerTitle is null)
             {
                 ViewerSummaryText.Text = "형식 " + _formats.Count + "개를 쓸 수 있다: " + string.Join(", ", _formats.Select(f => f.Name));
-                MakeSmdButton.IsEnabled = false;
+                MakeSmdButton.IsEnabled = SendViewerLogButton.IsEnabled = false;
                 return;
             }
 

@@ -27,7 +27,7 @@ namespace NexaSimulator.Desktop
         {
             var window = new ConvertWindow(_formats, _smd, ViewerWriter()) { Accept = TakeConverted };
             if (IsVisible) window.Owner = this;
-            if (fromViewer && _viewerTitle is not null) window.LoadEntries(_viewerEntries, _viewerTitle, _viewerText, FormatBox.SelectedItem as LogFormat);
+            if (fromViewer && _viewerTitle is not null) window.Input.LoadEntries(_viewerEntries, _viewerTitle, _viewerText, FormatBox.SelectedItem as LogFormat);
             window.Closed += (s, e) => _convert = null;
             return _convert = window;
         }

@@ -69,6 +69,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Controls\LogInput.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="ConvertWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -85,6 +89,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="SendLogWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="App.xaml.cs">
@@ -92,6 +100,9 @@
     </Compile>
     <Compile Include="Controls\KindPicker.xaml.cs">
       <DependentUpon>KindPicker.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\LogInput.xaml.cs">
+      <DependentUpon>LogInput.xaml</DependentUpon>
     </Compile>
     <Compile Include="ConvertWindow.xaml.cs">
       <DependentUpon>ConvertWindow.xaml</DependentUpon>
@@ -103,6 +114,9 @@
       <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="SecsWindow.Scenario.cs">
+      <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SecsWindow.SendLog.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="SecsWindow.Session.cs">
@@ -119,6 +133,9 @@
     </Compile>
     <Compile Include="SecsWindow.xaml.cs">
       <DependentUpon>SecsWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="SendLogWindow.xaml.cs">
+      <DependentUpon>SendLogWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="SimulatorStartup.cs" />
     <Compile Include="StartupOptions.cs" />
