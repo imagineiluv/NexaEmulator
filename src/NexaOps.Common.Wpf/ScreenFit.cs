@@ -12,12 +12,14 @@ namespace NexaOps.Common.Wpf
     public static class ScreenFit
     {
         /// <summary>창이 있는 모니터에 맞춰 줄이고 옮긴다. 이미 들어와 있으면 그대로 둔다. 창 핸들이 생긴 뒤(SourceInitialized)에 부른다.</summary>
+        /// <remarks>자리를 직접 정해(Manual) 모든 모니터 밖에 둔 창은 일부러 숨긴 것으로 보고 건드리지 않는다.</remarks>
         public static void Apply(Window window)
         {
             var handle = new WindowInteropHelper(window).Handle;
+            var outside = window.WindowStartupLocation == WindowStartupLocation.Manual ? MonitorDefaultToNull : MonitorDefaultToNearest;
             var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
             if (handle == IntPtr.Zero || !GetWindowRect(handle, out var now) ||
-                !GetMonitorInfo(MonitorFromWindow(handle, MonitorDefaultToNearest), ref info)) return;
+                !GetMonitorInfo(MonitorFromWindow(handle, outside), ref info)) return;
 
             var before = new Int32Rect(now.Left, now.Top, now.Right - now.Left, now.Bottom - now.Top);
             var area = new Int32Rect(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
@@ -37,6 +39,7 @@ namespace NexaOps.Common.Wpf
                 width, height);
         }
 
+        private const int MonitorDefaultToNull = 0;
         private const int MonitorDefaultToNearest = 2;
         private const int NoZOrder = 0x0004;
         private const int NoActivate = 0x0010;

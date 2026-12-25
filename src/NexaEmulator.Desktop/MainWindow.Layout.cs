@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,6 +20,8 @@ namespace NexaEmulator.Desktop
 
         private const double DefaultSideWidth = 264;
         private const double DefaultInspectorWidth = 320;
+        private const double MaxSideWidth = 440;
+        private const double MaxInspectorWidth = 560;
 
         private static string LayoutFile => LayoutStore.FileFor(EmulatorProduct.Name);
 
@@ -65,6 +68,19 @@ namespace NexaEmulator.Desktop
 
         private static string ColumnWidth(ColumnDefinition column) =>
             Math.Round(column.Width.IsAbsolute ? column.Width.Value : column.ActualWidth).ToString(CultureInfo.InvariantCulture);
+
+        // 창이 좁으면 옆 칸과 속성 칸을 줄여 오른쪽이 잘리지 않게 한다.
+        // 한도(MaxWidth)만 바꾸므로 기억한 너비는 그대로고, 창을 키우면 돌아온다.
+        // 칸을 나눈 Grid는 넘치면 ActualWidth도 넘친 너비가 되므로 그 바깥 것의 너비로 셈한다.
+        private void OnRootSizeChanged(object sender, SizeChangedEventArgs e) => LimitColumn(SideColumn, MaxSideWidth, e.NewSize.Width);
+
+        private void OnTabsSizeChanged(object sender, SizeChangedEventArgs e) => LimitColumn(InspectorColumn, MaxInspectorWidth, e.NewSize.Width);
+
+        private static void LimitColumn(ColumnDefinition column, double limit, double width)
+        {
+            var rest = ((Grid)column.Parent).ColumnDefinitions.First(c => c.Width.IsStar).MinWidth;
+            column.MaxWidth = Math.Max(column.MinWidth, Math.Min(limit, width - rest));
+        }
 
         private void OnSideSplitterReset(object sender, MouseButtonEventArgs e) => SideColumn.Width = new GridLength(DefaultSideWidth);
 

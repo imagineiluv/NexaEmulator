@@ -1444,6 +1444,43 @@ namespace NexaSimulator.Tests
             }
         }
 
+        /// <summary>배율이 크면 창이 화면보다 커진다. 두 창 모두 작업 영역 안에 열려 아래쪽 단추와 상태 줄이 보인다.</summary>
+        [Fact]
+        public void The_main_and_convert_windows_open_inside_the_work_area() => _wpf.Run(() =>
+        {
+            var main = new SecsWindow(new LayoutStore(), _folder, new[] { TestSupport.Sample("secs", "log-formats") }, scenarioFolder: ScenarioFolder)
+            {
+                AskOverride = _ => MessageBoxResult.No,
+            };
+            try
+            {
+                OpensInside(main);
+                OpensInside(main.CreateConvert(fromViewer: false));
+            }
+            finally
+            {
+                main.Close();
+            }
+
+            void OpensInside(Window window)
+            {
+                var area = SystemParameters.WorkArea;
+                window.WindowStartupLocation = WindowStartupLocation.Manual;
+                window.Left = area.Left;
+                window.Top = area.Top;
+                window.Height = 5000;
+                // CI의 화면(너비 1024)은 메인 창의 최소 너비보다 좁다. 최소 크기는 이 시험이 보는 것이 아니므로 화면까지만 둔다.
+                window.MinWidth = Math.Min(window.MinWidth, area.Width);
+                window.ShowActivated = false;
+                window.ShowInTaskbar = false;
+                window.Show();
+                WpfThread.Settle();
+                var bounds = new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight);
+                if (window != main) window.Close();
+                Assert.True(area.Contains(bounds), window.Title + " 창 " + bounds + "이 작업 영역 " + area + " 밖에 있다.");
+            }
+        });
+
         private SecsWindow Open(LayoutStore? layout = null)
         {
             var window = new SecsWindow(layout ?? new LayoutStore(), _folder, new[] { TestSupport.Sample("secs", "log-formats") }, scenarioFolder: ScenarioFolder)

@@ -44,7 +44,11 @@ namespace NexaSimulator.Desktop
             VersionText.Text = BuildInfo.Display;
             System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
             VersionText.ToolTip = SimulatorProduct.Line;
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            SourceInitialized += (s, e) =>
+            {
+                ThemeManager.ApplyTitleBar(this);
+                ScreenFit.Apply(this);
+            };
             _logWriter.Failed += text => Dispatcher.BeginInvoke(new Action(() => Notify(NoticeLevel.Warning, text)));
 
             _loading = true;
