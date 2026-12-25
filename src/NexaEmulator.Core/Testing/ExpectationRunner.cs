@@ -64,6 +64,7 @@ namespace NexaEmulator.Testing
             {
                 number++;
                 var where = number + "번째 기대(" + spec.DisplayName + ")";
+                spec.Device = DeviceOf(spec.Device, where, (spec.When, false), (spec.Then, false), (spec.Never, false));
                 var device = FindDevice(spec.Device, where, problems);
                 if (device is null) continue;
                 spec.When = WithBlocks(spec.When, device, false);
@@ -88,6 +89,7 @@ namespace NexaEmulator.Testing
                 number++;
                 if (!UsesDevice(step)) continue;
                 var where = number + "번째 client 단계(" + step.DisplayName + ")";
+                step.Device = DeviceOf(step.Device, where, (step.Write, true), (step.Wait, false));
                 var device = FindDevice(step.Device, where, problems);
                 if (device is null) continue;
                 step.Write = WithBlocks(step.Write, device, true);
@@ -429,29 +431,81 @@ namespace NexaEmulator.Testing
             if (string.IsNullOrWhiteSpace(text)) return text;
             TagRename rename = (tag, item) =>
             {
+                if (WithoutDevice(tag, item, device) is { } bare)
+                {
+                    Note(device.Name, "기대 파일의 " + tag + "." + item + "는 장치 " + device.Name + "의 " + item + "로 읽었다(장치 이름은 device에 적는다).");
+                    (tag, item) = bare;
+                }
+
                 if (item != null || ValueTemplate.IsVariable(tag) || NameTemplate.HasVariables(tag) || device.Catalog.FindBlock(tag) != null) return (tag, item);
                 var owners = device.Catalog.Blocks.Select(b => (Block: b, Item: b.FindItem(tag))).Where(p => p.Item != null).ToList();
                 if (owners.Count != 1) return (tag, item);
                 var (block, found) = (owners[0].Block, owners[0].Item!);
-                var note = "기대 파일의 " + tag + "는 " + block.Name + "." + found.Name + "로 읽었다(항목 이름만 적으면 그 항목이 있는 블록을 찾는다).";
-                if (!_notes.Contains((device.Name, note))) _notes.Add((device.Name, note));
+                Note(device.Name, "기대 파일의 " + tag + "는 " + block.Name + "." + found.Name + "로 읽었다(항목 이름만 적으면 그 항목이 있는 블록을 찾는다).");
                 return (block.Name, found.Name);
             };
             return writes ? WriteList.Rewrite(text!, null, rename) : ConditionList.Rewrite(text!, rename);
         }
 
+        private void Note(string device, string text)
+        {
+            if (!_notes.Contains((device, text))) _notes.Add((device, text));
+        }
+
+        /// <summary>"장치.블록.항목"(블록 이름이 아니라 장치 이름으로 시작하는 것)에서 장치 이름을 뺀 것. 그런 꼴이 아니면 null.</summary>
+        private static (string Tag, string? Item)? WithoutDevice(string tag, string? item, PlcDevice device)
+        {
+            if (item is null || !string.Equals(tag, device.Name, StringComparison.OrdinalIgnoreCase) || device.Catalog.FindBlock(tag) != null) return null;
+            var dot = item.IndexOf('.');
+            return dot < 0 ? (item, null) : (item.Substring(0, dot), item.Substring(dot + 1));
+        }
+
+        /// <summary>
+        /// 여러 장치를 띄웠는데 device를 적지 않은 기대·단계의 장치: 이름 앞에 적은 장치(<c>UNLOADER.블록.항목</c>), 아니면 적은 이름이 모두 있는 하나뿐인 장치.
+        /// 정할 수 없으면 적은 그대로(없음) 둔다: <see cref="FindDevice"/>가 어디에 적는지 알린다.
+        /// </summary>
+        private string? DeviceOf(string? name, string where, params (string? Text, bool Writes)[] texts)
+        {
+            var running = _host.Devices.Where(d => d.Device != null).Select(d => d.Device!).ToList();
+            if (!string.IsNullOrWhiteSpace(name) || running.Count < 2) return name;
+            var names = new List<(string Tag, string? Item)>();
+            TagRename collect = (tag, item) =>
+            {
+                if (!ValueTemplate.IsVariable(tag) && !NameTemplate.HasVariables(tag)) names.Add((tag, item));
+                return (tag, item);
+            };
+            foreach (var (text, writes) in texts.Where(t => !string.IsNullOrWhiteSpace(t.Text)))
+                _ = writes ? WriteList.Rewrite(text!, null, collect) : ConditionList.Rewrite(text!, collect);
+            if (names.Count == 0) return name;
+
+            var written = running.Where(d => names.Any(n => WithoutDevice(n.Tag, n.Item, d) != null)).ToList();
+            if (written.Count > 0) return written.Count == 1 ? written[0].Name : name;
+
+            var having = running.Where(d => names.All(n => n.Item is null
+                ? d.Catalog.FindBlock(n.Tag) != null || d.Catalog.Blocks.Any(b => b.FindItem(n.Tag) != null)
+                : d.Catalog.FindBlock(n.Tag)?.FindItem(n.Item) != null)).ToList();
+            if (having.Count != 1) return name;
+            Note(having[0].Name, where + ": device를 적지 않아 " + having[0].Name + "로 읽었다(적은 이름이 모두 있는 장치가 하나다).");
+            return having[0].Name;
+        }
+
         private PlcDevice? FindDevice(string? name, string where, List<string> problems)
         {
             var running = _host.Devices.Where(d => d.Device != null).ToList();
+            var names = string.Join(", ", running.Select(d => d.Name));
             if (string.IsNullOrWhiteSpace(name))
             {
                 if (running.Count == 1) return running[0].Device;
-                problems.Add(where + ": 띄운 장치가 " + running.Count + "개라 device를 적어야 한다.");
+
+                // 어디에 어떻게 적는지까지 알린다. "device를 적어야 한다"만 보고 작은 모델은 이름마다 앞에 붙였다. 한 줄이면 다 풀리니 한 번만 알린다.
+                var howTo = ": 어느 장치인지 적지 않았다. 파일 맨 위(name 아래)에 한 줄을 넣는다: device: 장치이름 (띄운 장치 " + names +
+                            " 가운데 하나). 모든 기대와 client 단계에 쓰이고, 다른 장치를 보는 기대나 단계에는 그 안에 device를 따로 적는다.";
+                if (!problems.Any(p => p.EndsWith(howTo, StringComparison.Ordinal))) problems.Add(where + howTo);
                 return null;
             }
 
             var found = running.FirstOrDefault(d => string.Equals(d.Name, name!.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (found is null) problems.Add(where + ": 띄운 장치 중에 '" + name!.Trim() + "'가 없다.");
+            if (found is null) problems.Add(where + ": 띄운 장치 중에 '" + name!.Trim() + "'가 없다. 띄운 장치: " + names + ".");
             return found?.Device;
         }
 

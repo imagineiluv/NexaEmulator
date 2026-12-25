@@ -238,12 +238,12 @@ namespace NexaEmulator.Workflows
                 if (block is null)
                 {
                     var missing = catalog.MissingBlock(condition.Tag);
-                    Add(condition + "의 태그(블록) '" + condition.Tag + "'가 없다." + missing.Hint, missing);
+                    Add(condition + "의 태그(블록) '" + condition.Tag + "'가 없다." + missing.HintInList(" " + Condition.Describe(condition.Op) + " " + condition.Value), missing);
                 }
                 else if (condition.Item != null && block.FindItem(condition.Item) is null)
                 {
                     var missing = catalog.MissingItem(block, condition.Tag, condition.Item);
-                    Add(condition + "의 블록 " + block.Name + "에 항목 '" + condition.Item + "'가 없다." + missing.Hint, missing);
+                    Add(condition + "의 블록 " + block.Name + "에 항목 '" + condition.Item + "'가 없다." + missing.HintInList(" " + Condition.Describe(condition.Op) + " " + condition.Value), missing);
                 }
                 else if (condition.Item is null && block.Items.Count != 1)
                     Add(condition + "의 블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 '" + condition.Tag + ".항목'처럼 적어야 한다.");

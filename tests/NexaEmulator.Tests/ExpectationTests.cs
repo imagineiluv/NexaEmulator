@@ -201,6 +201,51 @@ namespace NexaEmulator.Tests
         }
 
         /// <summary>
+        /// 장치가 여럿일 때 device는 맨 위에 한 번만 적어도 된다. 적지 않았으면 이름 앞의 장치 이름이나 그 이름이 있는 하나뿐인 장치로 읽고,
+        /// 정할 수 없으면 어디에 무엇을 적는지 한 번만 알린다(8B 모델은 "device를 적어야 한다"만 보고 이름마다 앞에 UNLOADER.를 붙이며 시간을 다 썼다).
+        /// </summary>
+        [Fact]
+        public async Task Device_is_written_once_or_found_from_the_names()
+        {
+            var settings = EmulatorSettings.Load(TestSupport.Sample("scenario", "emulator.yaml"));
+            foreach (var d in settings.Devices) d.Port = 0;
+            await using var host = await EmulatorHost.StartAsync(settings);
+
+            const string Steps = "client:\n  - write: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 5\n  - wait: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 0\n" +
+                                 "expectations:\n  - when: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 5\n    then: OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 0\n";
+            using (var runner = new ExpectationRunner(ExpectationFile.Parse(Steps), host))
+                Assert.EndsWith(": 어느 장치인지 적지 않았다. 파일 맨 위(name 아래)에 한 줄을 넣는다: device: 장치이름 (띄운 장치 LOADER, MAIN, UNLOADER 가운데 하나). " +
+                                "모든 기대와 client 단계에 쓰이고, 다른 장치를 보는 기대나 단계에는 그 안에 device를 따로 적는다.", Assert.Single(runner.Check()));
+
+            var top = ExpectationFile.Parse("name: x\ndevice: UNLOADER\n" + Steps + "    device: MAIN\n");
+            Assert.Equal(new[] { "UNLOADER", "UNLOADER", "MAIN" }, top.Client.Select(c => c.Device).Concat(top.Expectations.Select(e => e.Device)));
+            using (var runner = new ExpectationRunner(top, host)) Assert.Empty(runner.Check());
+
+            var before = ExpectationFile.Parse(Steps.Replace("OPERATOR_CALL_EVENT_BLOCK.", "UNLOADER.OPERATOR_CALL_EVENT_BLOCK."));
+            using (var runner = new ExpectationRunner(before, host))
+            {
+                Assert.Empty(runner.Check());
+                Assert.All(before.Client.Select(c => c.Device).Concat(before.Expectations.Select(e => e.Device)), d => Assert.Equal("UNLOADER", d));
+                Assert.Equal("OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 5", before.Client[0].Write);
+                Assert.Equal("OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT = 0", before.Expectations[0].Then);
+                Assert.Equal("기대 파일의 UNLOADER.OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT는 장치 UNLOADER의 OPERATOR_CALL_EVENT_BLOCK.OPERATOR_CALL_EVENT로 읽었다(장치 이름은 device에 적는다).",
+                    Assert.Single(runner.Notes).Text);
+            }
+
+            var only = ExpectationFile.Parse("client:\n  - write: REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE = 3\n  - delay: 1s\n");
+            using (var runner = new ExpectationRunner(only, host))
+            {
+                var owners = settings.Devices.Where(d => Tags.TagCatalog.Load(settings.Resolve(d.MapFile)!, null, null).FindBlock("REQUEST_PORT_STATE_BLOCK") != null).Select(d => d.Name).ToList();
+                Assert.Equal(owners.Count == 1 ? 0 : 1, runner.Check().Count);
+                Assert.Equal(owners.Count == 1 ? owners[0] : null, only.Client[0].Device);
+                Assert.Null(only.Client[1].Device);
+            }
+
+            using (var runner = new ExpectationRunner(ExpectationFile.Parse("device: EQ01\n" + Steps), host))
+                Assert.All(runner.Check(), p => Assert.EndsWith("띄운 장치 중에 'EQ01'가 없다. 띄운 장치: LOADER, MAIN, UNLOADER.", p));
+        }
+
+        /// <summary>
         /// 기대 파일에 항목 이름만 적으면(8K 모델이 그랬다) 그 항목이 있는 블록 하나로 읽고, 무엇으로 읽었는지 남긴다.
         /// 그 이름의 항목이 있는 블록이 둘 이상이면 그대로 두고 검사가 없는 태그로 알린다.
         /// </summary>

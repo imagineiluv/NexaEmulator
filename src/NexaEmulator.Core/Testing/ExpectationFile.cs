@@ -52,6 +52,9 @@ namespace NexaEmulator.Testing
         /// <summary>시험 묶음 이름(JUnit testsuite). 비우면 파일 이름.</summary>
         public string? Name { get; set; }
 
+        /// <summary>device를 적지 않은 기대·단계·run의 장치. 장치가 하나면 생략한다.</summary>
+        public string? Device { get; set; }
+
         /// <summary>전체 제한 시간(예: 60s, 2m). 이 안에 끝나지 않은 기대는 실패한다.</summary>
         public string? Timeout { get; set; }
 
@@ -200,6 +203,13 @@ namespace NexaEmulator.Testing
             catch (FormatException ex)
             {
                 throw new InvalidDataException(source + ": " + ex.Message, ex);
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.Device))
+            {
+                foreach (var run in file.Run.Where(r => string.IsNullOrWhiteSpace(r.Device))) run.Device = file.Device;
+                foreach (var spec in file.Expectations.Where(e => string.IsNullOrWhiteSpace(e.Device))) spec.Device = file.Device;
+                foreach (var step in file.Client.Where(c => string.IsNullOrWhiteSpace(c.Device))) step.Device = file.Device;
             }
 
             return file;

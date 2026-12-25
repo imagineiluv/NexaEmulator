@@ -244,9 +244,10 @@ Invoke-RestMethod http://127.0.0.1:8790/api/health     # 상태 끝점
 
 ```yaml
 name: LOT 시작 핸드셰이크
+device: EQ01_PLC                # 장치가 여럿일 때만. 모든 run·기대·단계에 쓰인다(그 안에 device를 적으면 그것이 먼저)
 timeout: 60s                    # 이 안에 정해지지 않은 기대는 실패
 run:                            # 띄운 뒤 실행할 워크플로우(선택)
-  - workflow: reference         # id나 이름. 장치가 여럿이면 device도 적는다
+  - workflow: reference         # id나 이름
     delay: 1s
 expectations:
   - name: REQ 뒤 3초 안에 응답

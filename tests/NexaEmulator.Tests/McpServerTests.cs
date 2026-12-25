@@ -181,6 +181,10 @@ namespace NexaEmulator.Tests
             Assert.Contains("client:", expectGuide);
             Assert.DoesNotContain("plc.wait", expectGuide);
             Assert.EndsWith("워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).", expectGuide.TrimEnd());
+            Assert.DoesNotContain("\ndevice: ", expectGuide); // 장치가 하나면 적지 않는다
+            await using (var several = new Harness(TestSupport.Sample("scenario", "emulator.yaml")))
+                Assert.Contains("name: LOT 시작 주고받기\ndevice: LOADER               # 시험할 장치: LOADER, MAIN, UNLOADER 가운데 하나\ntimeout: 30s",
+                    (await several.CallAsync("emu_nodes", new JsonObject { ["part"] = "expect" })).Text.Replace("\r\n", "\n"));
             var (all, _) = await mcp.CallAsync("emu_nodes", new JsonObject { ["part"] = "all" });
             Assert.Contains("일하는 순서", all);
             Assert.Contains("client:", all);

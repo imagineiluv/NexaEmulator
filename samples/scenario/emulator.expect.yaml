@@ -1,7 +1,7 @@
 # 시나리오 기대 시험 샘플(콘솔 모드 --expect). 클라이언트처럼 작업 시작 순서를 보내고 세 장치의 응답을 본다.
 #   NexaEmulator.Console.exe samples\scenario\emulator.yaml --expect samples\scenario\emulator.expect.yaml
 # 화면이나 서비스가 이 설정을 띄워 둔 채로 시험하려면 --free-ports를 붙인다(빈 포트에 따로 띄워, 그쪽과 섞이지 않는다).
-# 장치가 셋이라 기대·단계마다 device를 적는다. 기대 파일 형식은 samples\emulator.expect.yaml과 README의 "기대 시험"을 본다.
+# 장치 셋을 함께 보므로 기대·단계마다 device를 적는다(한 장치만 보면 맨 위에 device를 한 번 적는다). 기대 파일 형식은 samples\emulator.expect.yaml과 README의 "기대 시험"을 본다.
 name: 시나리오 작업 시작
 timeout: 30s
 expectations:

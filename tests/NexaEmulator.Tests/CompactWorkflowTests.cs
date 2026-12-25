@@ -79,6 +79,19 @@ namespace NexaEmulator.Tests
             Assert.True(compiled != null, string.Join(" / ", errors));
         }
 
+        /// <summary>
+        /// 8B 모델은 기다린 뒤 앞의 노드로 되돌아가게 잇고, "directed cycle"이라는 오류에 다른 연결을 지웠다 다시 넣기를 되풀이했다.
+        /// </summary>
+        [Fact]
+        public void A_way_back_is_named_with_what_to_do_instead()
+        {
+            var (compiled, errors) = Parse(EndsWith("\"answer -> check\", \"check.true -> clear\", \"check.false -> answer\"")).Compile();
+            Assert.Null(compiled);
+            var error = Assert.Single(errors, e => e.Contains("GRAPH_CYCLE"));
+            Assert.Contains("되돌아가는 연결: \"check.false -> answer\". 워크플로우는 앞으로만 가므로 이 연결을 지운다.", error);
+            Assert.Contains("새 노드를 만들어 그리로 잇는다(\"check.false -> 새노드\"). 여러 번 되풀이하려면 flow.repeat를 쓴다.", error);
+        }
+
         [Theory]
         [InlineData("\"answr -> end\"", "1번째 연결 'answr -> end': 노드 'answr'가 없다.")]
         [InlineData("\"check.no -> end\"", "노드 'check'에 나가는 포트 'no'가 없다(있는 포트: true, false).")]

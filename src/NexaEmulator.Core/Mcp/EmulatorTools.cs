@@ -131,7 +131,7 @@ namespace NexaEmulator.Mcp
             "    then: EQ01_STATUS.MODE = 1         # when 없이: 시작부터 within 안에\n" +
             "  - name: 거절하지 않는다\n" +
             "    never: LOT_START_REPLY.RESULT = 2\n" +
-            "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 기대와 client 단계에 device를 적는다.\n" +
+            "- count: 적어도 일어날 횟수(기본 1, 0이면 안 일어나도 된다). 장치가 여럿이면 맨 위에 device: 장치이름을 적는다(기대나 client 단계마다 따로 적어도 된다).\n" +
             "- client 단계는 write, wait(within, match), delay 중 하나. expectations 없이 client만 적어도 된다.";
 
         /// <summary>쓰는 법 모두(예전 emu_nodes와 같다).</summary>
@@ -352,7 +352,7 @@ namespace NexaEmulator.Mcp
             switch ((Str(args, "part") ?? "workflow").Trim().ToLowerInvariant())
             {
                 case "expect":
-                    text.AppendLine(ExpectGuide);
+                    text.AppendLine(ExpectGuideHere());
                     // 8K 모델은 두 번 다 이것만 부르고 워크플로우 형식을 지어냈다.
                     text.AppendLine();
                     text.AppendLine("이것은 기대 파일 쓰는 법이다. 워크플로우(.workflow)를 쓰려면 먼저 part: workflow로 부른다(모양이 다르다).");
@@ -380,6 +380,25 @@ namespace NexaEmulator.Mcp
             }
 
             return Done(text);
+        }
+
+        /// <summary>기대 파일 쓰는 법. 설정에 장치가 여럿이면 예에 device 줄을 넣는다: 작은 모델은 예를 그대로 따라 쓴다.</summary>
+        private string ExpectGuideHere()
+        {
+            const string After = "name: LOT 시작 주고받기\n";
+            List<string> devices;
+            try
+            {
+                devices = LoadSettings().Devices.Where(d => d.Enabled).Select(d => d.Name).ToList();
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                return ExpectGuide; // 설정을 못 읽어도 쓰는 법은 보인다
+            }
+
+            return devices.Count < 2
+                ? ExpectGuide
+                : ExpectGuide.Replace(After, After + ("device: " + devices[0]).PadRight(29) + "# 시험할 장치: " + string.Join(", ", devices) + " 가운데 하나\n");
         }
 
         private static void AppendNode(StringBuilder text, NodeTypeInfo type)

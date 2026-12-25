@@ -76,15 +76,49 @@ namespace NexaEmulator.Tests
         /// 경고는 "혹시 REQUEST_PORT_STATE_BLOCK?"뿐이라 item도 고쳐야 한다는 것을 알 수 없었다.
         /// </summary>
         [Theory]
-        [InlineData("REQUEST_PORT_STATE", "STATE", "태그(블록) 'REQUEST_PORT_STATE'가 없다. 태그(tag)에는 블록 REQUEST_PORT_STATE_BLOCK, 항목(item)에는 REQUEST_PORT_STATE를 적는다. ")]
-        [InlineData("REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE", "", "태그(블록) 'REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE'가 없다. 태그(tag)에는 블록 REQUEST_PORT_STATE_BLOCK, 항목(item)에는 REQUEST_PORT_STATE를 적는다. ")]
-        [InlineData("REQUEST_PORT_STATE_BLOCK", "STATE", "블록 REQUEST_PORT_STATE_BLOCK에 항목 'STATE'가 없다. 이 블록의 항목은 REQUEST_PORT_STATE 하나다.")]
+        [InlineData("REQUEST_PORT_STATE", "STATE", "태그(블록) 'REQUEST_PORT_STATE'가 없다. \"tag\": \"REQUEST_PORT_STATE_BLOCK\", \"item\": \"REQUEST_PORT_STATE\"로 적는다")]
+        [InlineData("REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE", "", "태그(블록) 'REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE'가 없다. \"tag\": \"REQUEST_PORT_STATE_BLOCK\", \"item\": \"REQUEST_PORT_STATE\"로 적는다")]
+        [InlineData("REQUEST_PORT_STATE_BLOCK", "STATE", "블록 REQUEST_PORT_STATE_BLOCK에 항목 'STATE'가 없다. 이 블록의 항목은 REQUEST_PORT_STATE 하나다. \"tag\": \"REQUEST_PORT_STATE_BLOCK\", \"item\": \"REQUEST_PORT_STATE\"로 적는다")]
         [InlineData("REQUEST_PORT_STAT_BLOCK", "", "태그(블록) 'REQUEST_PORT_STAT_BLOCK'가 없다. 혹시 REQUEST_PORT_STATE_BLOCK")]
         public void A_name_in_the_wrong_place_says_where_it_belongs(string tag, string item, string expected)
         {
             var catalog = TagCatalog.Load(TestSupport.Sample("scenario", "UNLOADER_MAP.xml"), null, null);
             var model = new WorkflowModel("w", "w") { Trigger = new TriggerSpec { Kind = TriggerKind.Write, Tag = tag, Item = item, Value = "3" } };
             Assert.StartsWith("트리거: " + expected, Assert.Single(model.CheckTags(catalog)));
+        }
+
+        /// <summary>
+        /// 목록과 조건의 경고는 그대로 옮겨 적을 글을 보인다. 8B 모델은 "블록.항목"으로 적으라는 말에 REQUEST_PORT_STATE_BLOCK.REQUEST_PORT_STATE.STATE처럼 뒤에 더 붙였다.
+        /// </summary>
+        [Theory]
+        [InlineData("plc.write", "writes", "PORT_MOVE_REQUEST_01.STATE = 1", "이렇게 적는다: PORT_MOVE_REQUEST_01_BLOCK.PORT_MOVE_REQUEST_01 = 1")]
+        [InlineData("plc.write", "writes", "PORT_MOVE_REQUEST_01_BLOCK.PORT_MOVE_REQUEST_01.STATE = 1", "이 블록의 항목은 PORT_MOVE_REQUEST_01 하나다. 이렇게 적는다: PORT_MOVE_REQUEST_01_BLOCK.PORT_MOVE_REQUEST_01 = 1")]
+        [InlineData("plc.check", "also", "PORT_MOVE_REQUEST_01.STATE != 0", "이렇게 적는다: PORT_MOVE_REQUEST_01_BLOCK.PORT_MOVE_REQUEST_01 ≠ 0")]
+        [InlineData("plc.check", "value", "{PORT_MOVE_REQUEST_01.STATE}", "이렇게 적는다: {PORT_MOVE_REQUEST_01_BLOCK.PORT_MOVE_REQUEST_01}")]
+        public void A_wrong_name_in_a_list_shows_the_text_to_write(string type, string property, string text, string expected)
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("scenario", "UNLOADER_MAP.xml"), null, null);
+            var model = new WorkflowModel("w", "w");
+            var node = model.AddNode(EmulatorNodeTypes.Find(type)!, 0, 0);
+            node.SetText(node.Type!.Properties.Single(p => p.Name == property), text);
+            if (type == "plc.check")
+            {
+                node.SetText(node.Type!.Properties.Single(p => p.Name == "tag"), "PORT_MOVE_REQUEST_01_BLOCK");
+                node.SetText(node.Type!.Properties.Single(p => p.Name == "item"), "PORT_MOVE_REQUEST_01");
+            }
+
+            Assert.EndsWith(" " + expected, Assert.Single(model.CheckTags(catalog)));
+        }
+
+        /// <summary>항목이 여럿인 블록이라도 맞는 항목 뒤에 더 붙인 것은 알아본다.</summary>
+        [Fact]
+        public void Something_after_a_right_item_is_named()
+        {
+            var catalog = TagCatalog.Load(TestSupport.Sample("EQ01_PLC_MAP.xml"), null, null);
+            var missing = catalog.MissingItem(catalog.FindBlock("LOT_START_REQ")!, "LOT_START_REQ", "REQ.STATE");
+            Assert.Equal(" 이렇게 적는다: LOT_START_REQ.REQ = 1", missing.HintInList(" = 1"));
+            Assert.StartsWith(" \"fromTag\": \"LOT_START_REQ\", \"fromItem\": \"REQ\"로 적는다", missing.HintFor("fromTag", "fromItem"));
+            Assert.Null(catalog.MissingItem(catalog.FindBlock("LOT_START_REQ")!, "LOT_START_REQ", "STATE.REQ").Meant);
         }
 
         [Theory]

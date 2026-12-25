@@ -390,8 +390,44 @@ namespace NexaEmulator.Workflows
             }
 
             if (!result.IsSuccess)
-                errors.AddRange(result.Diagnostics.Select(d => d.Code + ": " + d.Message + (d.NodeId is null ? string.Empty : " (" + d.NodeId + ")")));
+                errors.AddRange(result.Diagnostics.Select(d => d.Code + ": " + d.Message + (d.NodeId is null ? string.Empty : " (" + d.NodeId + ")") +
+                                                               (d.Code.EndsWith("GRAPH_CYCLE", StringComparison.Ordinal) ? HowToBreakCycle() : string.Empty)));
             return (errors.Count == 0 ? result.Workflow : null, errors);
+        }
+
+        /// <summary>
+        /// 되돌아가는 연결과 대신 하는 법. "directed cycle"과 노드 하나만 알리면 작은 모델은 같은 연결을 지웠다 다시 넣기를 되풀이한다.
+        /// </summary>
+        private string HowToBreakCycle()
+        {
+            var back = BackEdges();
+            if (back.Count == 0) return string.Empty;
+            return " 되돌아가는 연결: " + string.Join(", ", back.Take(3).Select(e => "\"" + e.FromNode + "." + e.FromPort + " -> " + e.ToNode + "\"")) +
+                   ". 워크플로우는 앞으로만 가므로 이 연결을 지운다. 그때 할 일(값 쓰기 등)이 더 있으면 새 노드를 만들어 그리로 잇는다(\"" +
+                   back[0].FromNode + "." + back[0].FromPort + " -> 새노드\"). 여러 번 되풀이하려면 flow.repeat를 쓴다.";
+        }
+
+        /// <summary>앞에서부터 따라갈 때 이미 지나온 노드로 가는 연결.</summary>
+        private List<EdgeModel> BackEdges()
+        {
+            var back = new List<EdgeModel>();
+            var state = new Dictionary<string, bool>(StringComparer.Ordinal); // true = 지금 따라가는 길 위, false = 다 봤다
+            void Visit(string node)
+            {
+                state[node] = true;
+                foreach (var edge in Edges.Where(e => e.FromNode == node))
+                {
+                    if (!state.TryGetValue(edge.ToNode, out var onPath)) Visit(edge.ToNode);
+                    else if (onPath) back.Add(edge);
+                }
+
+                state[node] = false;
+            }
+
+            var entered = new HashSet<string>(Edges.Select(e => e.ToNode), StringComparer.Ordinal);
+            foreach (var node in Nodes.OrderBy(n => entered.Contains(n.Id) ? 1 : 0))
+                if (!state.ContainsKey(node.Id)) Visit(node.Id);
+            return back;
         }
 
         /// <summary>태그·항목 이름이 장치에 있는지. 없는 것을 글로 돌려준다(실행은 막지 않는다).</summary>
@@ -417,12 +453,12 @@ namespace NexaEmulator.Workflows
                 if (block is null)
                 {
                     var missing = catalog.MissingBlock(tag);
-                    problems.Add(new TagProblem(where, "태그(블록) '" + tag + "'가 없다." + missing.Hint, missing, node?.Id, tagProperty));
+                    problems.Add(new TagProblem(where, "태그(블록) '" + tag + "'가 없다." + missing.HintFor(tagProperty, itemProperty), missing, node?.Id, tagProperty));
                 }
                 else if (item.Length > 0 && block.FindItem(item) is null)
                 {
                     var missing = catalog.MissingItem(block, tag, item);
-                    problems.Add(new TagProblem(where, "블록 " + block.Name + "에 항목 '" + item + "'가 없다." + missing.Hint, missing, node?.Id, itemProperty));
+                    problems.Add(new TagProblem(where, "블록 " + block.Name + "에 항목 '" + item + "'가 없다." + missing.HintFor(tagProperty, itemProperty), missing, node?.Id, itemProperty));
                 }
                 else if (item.Length == 0 && !emptyItemMeansBlock && block.Items.Count != 1)
                     problems.Add(new TagProblem(where, "블록 " + block.Name + "에는 항목이 " + block.Items.Count + "개라 항목을 적어야 한다.", null, node?.Id, itemProperty));

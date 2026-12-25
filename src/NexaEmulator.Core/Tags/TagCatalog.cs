@@ -206,9 +206,7 @@ namespace NexaEmulator.Tags
         /// <summary>없는 태그(블록) 이름과 비슷한 블록 이름·IOName.</summary>
         public MissingName MissingBlock(string tag) =>
             new MissingName(tag, null, NameSuggest.Find(tag, Blocks.Select(b => b.Name).Concat(IoTags.Where(t => _blocks.ContainsKey(t.BlockName)).Select(t => t.IoName))), Array.Empty<string>(),
-                ItemMeant(tag) is { } meant
-                    ? "태그(tag)에는 블록 " + meant.Block + ", 항목(item)에는 " + meant.Item + "를 적는다. 쓸 값 목록(writes)과 조건에는 " + meant.Block + "." + meant.Item + "로 적는다."
-                    : null);
+                ItemMeant(tag));
 
         /// <summary>
         /// 블록 자리에 "블록.항목"이나 항목 이름만 적었으면 그 블록과 항목. "혹시 …_BLOCK?"이라고만 하면 작은 모델은 두 꼴 사이를 오가며 고치지 못한다.
@@ -226,11 +224,20 @@ namespace NexaEmulator.Tags
         internal static string HintOf(IReadOnlyList<string> suggestions) =>
             suggestions.Count == 0 ? string.Empty : " 혹시 " + string.Join(", ", suggestions) + "?";
 
-        /// <summary>블록에 없는 항목 이름과 비슷한 항목, 같은 이름의 항목이 있는 다른 블록.</summary>
-        public MissingName MissingItem(PlcBlock block, string tag, string item) =>
-            new MissingName(item, tag, NameSuggest.Find(item, block.Items.Select(i => i.Name)),
+        /// <summary>
+        /// 블록에 없는 항목 이름과 비슷한 항목, 같은 이름의 항목이 있는 다른 블록. 항목이 하나뿐이거나 맞는 항목 뒤에 무엇을 더 붙였으면
+        /// ("REQ.STATE") 그 항목으로 적는 법도.
+        /// </summary>
+        public MissingName MissingItem(PlcBlock block, string tag, string item)
+        {
+            var dot = item.LastIndexOf('.');
+            var only = block.Items.Count == 1 ? block.Items[0] : null;
+            var meant = only ?? (dot > 0 ? block.FindItem(item.Substring(0, dot).Trim()) : null);
+            return new MissingName(item, tag, NameSuggest.Find(item, block.Items.Select(i => i.Name)),
                 Blocks.Where(b => !ReferenceEquals(b, block) && b.FindItem(item) != null).Select(b => b.Name).Take(NameSuggest.MaxCount).ToList(),
-                block.Items.Count == 1 ? "이 블록의 항목은 " + block.Items[0].Name + " 하나다." : null);
+                meant is null ? ((string, string)?)null : (tag.Trim(), meant.Name),
+                only is null ? null : "이 블록의 항목은 " + only.Name + " 하나다.");
+        }
 
         /// <summary>블록을 가리키는 IOName들.</summary>
         public IEnumerable<IoTag> IoTagsOf(PlcBlock block) =>
