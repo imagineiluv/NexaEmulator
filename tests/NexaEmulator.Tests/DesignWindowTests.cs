@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using NexaEmulator.Desktop;
 using NexaEmulator.Desktop.ViewModels;
@@ -125,6 +126,10 @@ namespace NexaEmulator.Tests
                     WpfThread.Settle();
                     Assert.False(Appearance.GetIsInvalid(input));
                     Assert.Equal("파일 1개 바꾸기", Part<Button>(window, "ApplyButton").Content);
+
+                    // Tab은 위의 목록에서 시작해 아래 버튼으로 간다.
+                    Part<DialogWidget>(window, "Frame").MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                    Assert.Same(input, FocusManager.GetFocusedElement(window));
                 });
             }
             finally
