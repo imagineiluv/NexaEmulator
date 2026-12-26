@@ -265,7 +265,12 @@ namespace NexaEmulator.Desktop
                 : _editing.Edges.Where(e => e.FromNode == node.Id || e.ToNode == node.Id).ToList();
         }
 
-        private void OnShowNodeTypes(object sender, RoutedEventArgs e) => AddNodePopup.IsOpen = true;
+        private void OnShowNodeTypes(object sender, RoutedEventArgs e)
+        {
+            // 화면보다 길면 WPF가 아래를 잘라 버린다. 낮은 화면에서도 끝 항목까지 스크롤로 간다.
+            NodeTypeScroll.MaxHeight = Math.Min(560, SystemParameters.WorkArea.Height * 0.6);
+            AddNodePopup.IsOpen = true;
+        }
 
         private void OnAddNodeOfType(object sender, RoutedEventArgs e)
         {

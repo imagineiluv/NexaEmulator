@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -74,6 +75,29 @@ namespace NexaEmulator.Tests
                 if (!hasWords && !(Has("AutomationProperties.Name") && Has("ToolTip"))) bare.Add(button.ToString().Split('\n')[0]);
             }
             Assert.True(bare.Count == 0, string.Join("\n", bare));
+        }
+
+        /// <summary>표는 칸이 모자라면 너비를 정한 열부터 줄인다. 가장 좁은 너비가 없으면 시각이 "11…"만 남는다.</summary>
+        [Fact]
+        public void 너비를_정한_열에는_가장_좁은_너비가_있다()
+        {
+            var window = XDocument.Load(Path.Combine(TestSupport.RepoRoot(), "src", "NexaEmulator.Desktop", "MainWindow.xaml"));
+            var grids = window.Descendants().Where(e => e.Name.LocalName == "DataGrid").ToList();
+            Assert.NotEmpty(grids);
+            foreach (var grid in grids)
+            {
+                var least = 0d;
+                foreach (var column in grid.Descendants().Where(e => e.Name.LocalName.EndsWith("Column", StringComparison.Ordinal) && e.Attribute("Header") != null))
+                {
+                    var width = (string?)column.Attribute("Width") ?? string.Empty;
+                    var min = (double?)column.Attribute("MinWidth") ?? 0;
+                    if (double.TryParse(width, NumberStyles.Float, CultureInfo.InvariantCulture, out var fixedWidth) && fixedWidth > 60) Assert.True(min >= 56, column.ToString());
+                    least += min;
+                }
+
+                // 창이 가장 좁고(1100) 옆 칸이 처음 너비(264)면 표에는 796이 남는다. 그 안에서는 가로 스크롤 없이 다 보인다.
+                Assert.True(least <= 780, (string?)grid.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")) + ": " + least);
+            }
         }
     }
 }
