@@ -26,7 +26,7 @@ namespace NexaEmulator.Desktop
             if (_expectRun != null) return;
             if (_settingsPath is null)
             {
-                Notify(NoticeLevel.Warning, "기대 시험: 설정을 먼저 연다(기대 파일은 설정 파일과 같은 폴더의 이름.expect.yaml).");
+                Notify(NoticeLevel.Warning, "기대 시험 전에 설정 열기 필요(기대 파일은 설정 파일과 같은 폴더의 이름.expect.yaml)");
                 return;
             }
 
@@ -35,10 +35,10 @@ namespace NexaEmulator.Desktop
             menu.Items.Clear();
             var files = WindowExpectations.FilesNear(settings);
             if (files.Count > 1)
-                menu.Items.Add(ExpectItem("모두 돌리기(" + files.Count + "개, 이름 순)", WindowExpectations.AllNear(settings), "파일마다 장치를 새로 띄워 하나씩 돌린다"));
+                menu.Items.Add(ExpectItem("모두 돌리기(" + files.Count + "개, 이름 순)", WindowExpectations.AllNear(settings), "파일마다 장치를 새로 띄워 하나씩 실행"));
             foreach (var file in files) menu.Items.Add(ExpectItem(Path.GetFileName(file), file, file));
             if (files.Count == 0)
-                menu.Items.Add(new MenuItem { Header = "설정 폴더에 기대 파일(*.expect.yaml)이 없다", IsEnabled = false });
+                menu.Items.Add(new MenuItem { Header = "설정 폴더에 기대 파일(*.expect.yaml) 없음", IsEnabled = false });
             menu.Items.Add(new Separator());
             var pick = new MenuItem { Header = "다른 기대 파일 고르기…" };
             pick.Click += (s, a) => PickExpectFile(settings);
@@ -79,8 +79,8 @@ namespace NexaEmulator.Desktop
             using var cancel = new CancellationTokenSource();
             _expectCancel = cancel;
             ExpectButton.IsEnabled = false;
-            ExpectButtonText.Text = "기대 시험 중…";
-            Notify(NoticeLevel.Info, "기대 시험을 돌리는 중: " + name + " (빈 포트에 따로 띄운다. 화면의 장치는 그대로)");
+            ExpectButton.Content = "기대 시험 중…";
+            Notify(NoticeLevel.Info, "기대 시험을 돌리는 중: " + name + " (빈 포트에 따로 실행, 화면의 장치는 그대로)");
             try
             {
                 var result = await Task.Run(() => WindowExpectations.RunAsync(settings, path, cancel.Token));
@@ -90,7 +90,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (!(ex is OperationCanceledException))
             {
-                Notify(NoticeLevel.Error, "기대 시험(" + name + ")을 돌리지 못했다: " + ex.Message);
+                Notify(NoticeLevel.Error, "기대 시험(" + name + ") 실행 실패: " + ex.Message);
             }
             catch (OperationCanceledException)
             {
@@ -101,7 +101,7 @@ namespace NexaEmulator.Desktop
                 _expectCancel = null;
                 _expectRun = null;
                 ExpectButton.IsEnabled = true;
-                ExpectButtonText.Text = "기대 시험";
+                ExpectButton.Content = "기대 시험";
             }
         }
 

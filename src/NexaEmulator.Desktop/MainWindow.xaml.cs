@@ -17,6 +17,7 @@ using NexaEmulator.Configuration;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Workflows;
+using NexaFramework.Design.ViewModels;
 using NexaFramework.Workflow.Definitions;
 using NexaLogic.Plc.Simulator;
 using NexaOps.Common;
@@ -96,6 +97,7 @@ namespace NexaEmulator.Desktop
         public MainWindow()
         {
             InitializeComponent();
+            DesignTheme.Follow(this);
             ShowSettingsName(null);
             VersionText.Text = BuildInfo.Display;
             System.Windows.Automation.AutomationProperties.SetName(VersionText, "버전 " + BuildInfo.Display);
@@ -123,7 +125,7 @@ namespace NexaEmulator.Desktop
             CommGrid.ItemsSource = _comm;
             PropertyItems.ItemsSource = _properties;
             _notices.Changed += (s, e) => UpdateNoticeBadge();
-            NoticeBar.MoreRequested += (s, e) => OpenNotices();
+            NoticeBar.ActionCommand = new RelayCommand(OpenNotices);
             NodeTypeList.ItemsSource = EmulatorNodeTypes.All.Select(t => new NodeTypeChoice(t)).ToList();
 
             _commView = CollectionViewSource.GetDefaultView(_comm);
@@ -229,7 +231,7 @@ namespace NexaEmulator.Desktop
         {
             if (_busy)
             {
-                SetStatus("장치를 띄우거나 닫는 중이다. 끝난 뒤 다시 누른다.");
+                SetStatus("장치 시작 또는 종료 중. 끝난 뒤 다시 시도.");
                 return false;
             }
 
@@ -242,7 +244,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex)
             {
                 if (_host is null) ReleaseGuard(); // 아무것도 돌지 않으니 다른 쪽이 띄울 수 있게 한다.
-                Notify(NoticeLevel.Error, "장치를 띄우지 못했다", ex.Message);
+                Notify(NoticeLevel.Error, "장치 시작 실패", ex.Message);
             }
             finally
             {
@@ -264,7 +266,7 @@ namespace NexaEmulator.Desktop
         private void ShowSettingsName(string? path)
         {
             var name = path is null ? null : SettingsWindow.ShortName(path);
-            SettingsPathText.Text = name ?? "설정 파일 없음 — 설정 편집으로 만들거나 설정 열기로 고른다";
+            SettingsPathText.Text = name ?? "설정 파일 없음. 설정 편집으로 만들거나 설정 열기로 선택";
             SettingsChip.ToolTip = path;
             Title = "NexaEmulator " + BuildInfo.Version + " — " + (name ?? "설비 PLC");
         }
@@ -283,7 +285,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                Notify(NoticeLevel.Error, "설정을 읽지 못했다: " + Path.GetFileName(settingsPath), ex.Message);
+                Notify(NoticeLevel.Error, "설정 읽기 실패: " + Path.GetFileName(settingsPath), ex.Message);
                 return;
             }
 
@@ -291,8 +293,8 @@ namespace NexaEmulator.Desktop
             _guard = InstanceGuard.TryAcquire(settingsPath, out var running);
             if (_guard is null)
             {
-                Notify(NoticeLevel.Error, "이미 돌고 있는 설정이라 띄우지 않았다: " + Path.GetFileName(settingsPath),
-                    running + " 다른 창·콘솔·서비스를 멈춘 뒤 다시 시작을 누른다.");
+                Notify(NoticeLevel.Error, "이미 실행 중인 설정이라 시작 안 함: " + Path.GetFileName(settingsPath),
+                    running + " 다른 창, 콘솔, 서비스를 멈춘 뒤 다시 시작 누르기.");
                 return;
             }
 
@@ -341,13 +343,13 @@ namespace NexaEmulator.Desktop
 
             var failed = _host.Devices.Where(d => d.Error != null).ToList();
             if (failed.Count > 0)
-                Notify(NoticeLevel.Error, _host.Devices.Count + "개 장치 가운데 " + failed.Count + "개를 띄우지 못했다(장치 카드에 이유)",
+                Notify(NoticeLevel.Error, _host.Devices.Count + "개 장치 가운데 " + failed.Count + "개 시작 실패(장치 카드에 사유)",
                     string.Join(Environment.NewLine, failed.Select(d => d.Name + ": " + d.Error)));
             else SetStatus(_host.Devices.Count + "개 장치 시작");
 
             // 띄울 때 쓰지 못한 IOConfig 초기값·메모리 상태(태그 탭 아래에도 보인다).
             var skipped = _host.Devices.SelectMany(d => d.InitValues.Problems.Concat(d.Snapshot.Problems).Select(p => d.Name + ": " + p)).ToList();
-            if (skipped.Count > 0) Notify(NoticeLevel.Warning, "띄울 때 쓰지 못한 값이 " + skipped.Count + "개 있다", string.Join(Environment.NewLine, skipped));
+            if (skipped.Count > 0) Notify(NoticeLevel.Warning, "시작할 때 쓰지 못한 값 " + skipped.Count + "개", string.Join(Environment.NewLine, skipped));
             WatchRemote(_host);
             if (_devices.Count > 0) DeviceList.SelectedIndex = 0;
             UpdateStatusBar();
@@ -356,7 +358,7 @@ namespace NexaEmulator.Desktop
         /// <summary>원격 제어로 바꾼 것을 장치 알림에 남기고, 통신 이상이 바뀌었으면 카드를 다시 그린다.</summary>
         private void WatchRemote(EmulatorHost host)
         {
-            if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어를 켜지 못했다", host.RemoteError);
+            if (host.RemoteError != null) Notify(NoticeLevel.Warning, "원격 제어 켜기 실패", host.RemoteError);
             if (!(host.Remote is RemoteControlServer remote)) return;
             Notify(NoticeLevel.Info, remote.Description);
             _logFiles?.Watch(remote);
@@ -422,7 +424,7 @@ namespace NexaEmulator.Desktop
             {
                 // 장치를 띄우는 중에 닫으면 띄운 장치를 아무도 닫지 않는다. 끝나면 닫는다.
                 _closeWhenIdle = true;
-                SetStatus("장치를 띄우는 중이다. 끝나면 창을 닫는다.");
+                SetStatus("장치 시작 중. 끝나면 창 닫힘.");
                 return;
             }
 
@@ -493,20 +495,20 @@ namespace NexaEmulator.Desktop
             if (editor.AppliedPath is null)
             {
                 if (editor.SavedPath != null)
-                    SetStatus("설정을 저장했다: " + Path.GetFileName(editor.SavedPath) + " — 다시 시작하면 적용한다.");
+                    SetStatus("설정 저장됨: " + Path.GetFileName(editor.SavedPath) + ". 다시 시작하면 적용.");
                 return;
             }
 
             CommitPendingEdits();
             if (!ConfirmDiscard())
             {
-                SetStatus("설정을 저장했다. 워크플로우를 저장한 뒤 다시 시작하면 적용한다.");
+                SetStatus("설정 저장됨. 워크플로우를 저장한 뒤 다시 시작하면 적용.");
                 return;
             }
 
             _dirty = false;
             if (await RestartAsync(editor.AppliedPath))
-                SetStatus("설정을 저장하고 장치를 다시 띄웠다: " + Path.GetFileName(editor.AppliedPath));
+                SetStatus("설정 저장, 장치 다시 시작됨: " + Path.GetFileName(editor.AppliedPath));
         }
 
         private async void OnRestart(object sender, RoutedEventArgs e)

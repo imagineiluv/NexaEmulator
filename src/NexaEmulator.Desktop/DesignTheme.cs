@@ -1,7 +1,9 @@
 using System;
 using System.Linq;
 using System.Windows;
+using NexaFramework.Design;
 using NexaFramework.Design.Wpf;
+using NexaOps.Common;
 using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
@@ -12,6 +14,15 @@ namespace NexaEmulator.Desktop
     /// </summary>
     internal static class DesignTheme
     {
+        /// <summary>알림의 무게마다 라이브러리의 색과 그림.</summary>
+        public static VisualTone ToneOf(NoticeLevel level) => level switch
+        {
+            NoticeLevel.Error => VisualTone.Danger,
+            NoticeLevel.Warning => VisualTone.Warning,
+            NoticeLevel.Success => VisualTone.Success,
+            _ => VisualTone.Info,
+        };
+
         /// <summary>창이 닫힐 때까지 <see cref="ThemeManager"/>를 따른다. 창의 리소스에 <see cref="NexaTheme"/>이 하나 있어야 한다.</summary>
         public static void Follow(Window window)
         {

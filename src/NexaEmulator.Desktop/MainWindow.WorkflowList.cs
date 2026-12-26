@@ -69,9 +69,9 @@ namespace NexaEmulator.Desktop
             var text = WorkflowSearchBox.Text;
             var searching = text.Trim().Length > 0;
             var shown = _workflowRows.Count(r => r.Matches(text));
-            WorkflowSearchHint.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
             WorkflowCountText.Text = searching ? shown + " / " + _workflowRows.Count : string.Empty;
-            WorkflowEmptyText.Text = _workflowRows.Count == 0 ? "워크플로우가 없다. + 로 새로 만든다." : "맞는 워크플로우가 없다.";
+            WorkflowEmptyText.Text = _workflowRows.Count == 0 ? "워크플로우 없음. +로 새로 만들기." : "맞는 워크플로우 없음";
             WorkflowEmptyText.Visibility = shown == 0 && _device?.Engine != null ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -97,7 +97,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex)
             {
                 ShowEditor(null, null);
-                Notify(NoticeLevel.Error, "워크플로우를 열지 못했다: " + Path.GetFileName(row.Entry.FilePath), row.Entry.FilePath + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "워크플로우 열기 실패: " + Path.GetFileName(row.Entry.FilePath), row.Entry.FilePath + Environment.NewLine + ex.Message);
             }
         }
 
@@ -138,7 +138,7 @@ namespace NexaEmulator.Desktop
             var path = _editingPath;
             if (path is null || !e.Touches(path))
             {
-                SetStatus("워크플로우 폴더가 바뀌어 다시 읽었다(파일 " + e.Count + "개).");
+                SetStatus("폴더가 바뀌어 워크플로우 다시 읽음(파일 " + e.Count + "개).");
                 return;
             }
 
@@ -147,18 +147,18 @@ namespace NexaEmulator.Desktop
             {
                 if (_dirty)
                 {
-                    Notify(NoticeLevel.Warning, "폴더에서 없어졌다: " + name + ". 고친 내용은 남아 있고, 저장하면 다시 만든다.");
+                    Notify(NoticeLevel.Warning, "폴더에서 파일 없어짐: " + name + ". 수정한 내용은 남아 있음. 저장하면 파일 다시 생성.");
                     return;
                 }
 
                 ShowEditor(null, null);
-                SetStatus("폴더에서 없어져 편집기를 닫았다: " + name);
+                SetStatus("폴더에서 없어져 편집기 닫음: " + name);
                 return;
             }
 
             if (_dirty)
             {
-                Notify(NoticeLevel.Warning, "밖에서 바뀌었다: " + name + ". 고친 내용은 그대로 두었다. 저장하면 덮어쓰고, 다시 읽기(↻)를 누르면 파일 내용으로 바꾼다.");
+                Notify(NoticeLevel.Warning, "다른 곳에서 파일이 바뀜: " + name + ". 수정한 내용은 그대로 있음. 저장하면 덮어쓰기, 다시 읽기를 누르면 파일 내용으로 교체.");
                 return;
             }
 
@@ -169,7 +169,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Warning, "밖에서 바뀌었는데 읽지 못했다: " + name + " — " + ex.Message);
+                Notify(NoticeLevel.Warning, "다른 곳에서 바뀐 파일 읽기 실패: " + name + " — " + ex.Message);
                 return;
             }
 
@@ -184,7 +184,7 @@ namespace NexaEmulator.Desktop
                 ShowSelectedNode();
             }
 
-            SetStatus("밖에서 바뀌어 다시 열었다: " + name);
+            SetStatus("다른 곳에서 바뀌어 다시 엶: " + name);
         }
 
         private void OnReloadWorkflows(object sender, RoutedEventArgs e)
@@ -240,18 +240,18 @@ namespace NexaEmulator.Desktop
             var message = new StringBuilder();
             message.AppendLine("'" + name + "' 워크플로우를 지울까?");
             message.AppendLine();
-            message.AppendLine("파일은 휴지통으로 옮긴다(휴지통에서 되살릴 수 있다).");
+            message.AppendLine("파일은 휴지통으로 이동(휴지통에서 복원 가능).");
             message.AppendLine(path);
             if (entry != null && (entry.IsRunning || entry.HasPendingRun))
             {
                 message.AppendLine();
-                message.AppendLine("지금 돌고 있는 실행은 멈춘다.");
+                message.AppendLine("진행 중인 실행 정지.");
             }
 
             if (editingThis && _dirty)
             {
                 message.AppendLine();
-                message.AppendLine("저장하지 않은 변경도 함께 버린다.");
+                message.AppendLine("저장하지 않은 변경도 함께 삭제.");
             }
 
             var answer = MessageBox.Show(this, message.ToString().TrimEnd(), "워크플로우 삭제", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
@@ -263,7 +263,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is OperationCanceledException)
             {
-                Notify(NoticeLevel.Error, "워크플로우를 지우지 못했다: " + Path.GetFileName(path), path + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "워크플로우 삭제 실패: " + Path.GetFileName(path), path + Environment.NewLine + ex.Message);
                 return;
             }
 
@@ -274,7 +274,7 @@ namespace NexaEmulator.Desktop
             }
 
             ShowWorkflows();
-            SetStatus("워크플로우를 지웠다(휴지통): " + path);
+            SetStatus("워크플로우 삭제됨(휴지통): " + path);
 
             // 지운 카드에 있던 포커스를 남은 카드로 돌린다(키보드로 이어서 고르거나 지울 수 있게). 고르지는 않는다.
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>

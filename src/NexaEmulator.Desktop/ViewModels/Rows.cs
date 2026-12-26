@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
 using NexaEmulator.Workflows;
+using NexaFramework.Design;
 using NexaLogic.Plc.Simulator;
 using NexaOps.Common;
 using NexaOps.Common.Wpf;
@@ -86,8 +87,14 @@ namespace NexaEmulator.Desktop.ViewModels
         public string ConnectionText
         {
             get => _connectionText;
-            private set => Set(ref _connectionText, value);
+            private set
+            {
+                if (Set(ref _connectionText, value)) Raise(nameof(ConnectionShort));
+            }
         }
+
+        /// <summary>주소 뒤에 붙는 짧은 글.</summary>
+        public string ConnectionShort => " · " + ConnectionText.Replace("클라이언트 ", string.Empty);
 
         public DeviceState State
         {
@@ -120,7 +127,7 @@ namespace NexaEmulator.Desktop.ViewModels
             if (device is null)
             {
                 State = DeviceState.Failed;
-                Endpoint = "시작하지 못했다";
+                Endpoint = "시작 실패";
                 ConnectionText = "오류";
                 return;
             }
@@ -132,7 +139,7 @@ namespace NexaEmulator.Desktop.ViewModels
             ConnectionText = device.IsListening
                 ? (faulted ? "연결 " + device.ConnectedClientCount + " · ! 통신 이상" : "클라이언트 연결 " + device.ConnectedClientCount)
                 : "끊음 · 새 접속 막음";
-            SuspendTip = device.IsListening ? "연결 끊기: 클라이언트 연결을 끊고 새 접속을 받지 않는다(메모리 값은 남는다)" : "다시 받기";
+            SuspendTip = device.IsListening ? "연결 끊기: 클라이언트 연결을 끊고 새 접속 막기(메모리 값은 유지)" : "다시 받기";
             SuspendGlyph = device.IsListening ? IconGlyphs.Power : IconGlyphs.Play;
             SuspendText = device.IsListening ? "연결 끊고 새 접속 막기" : "다시 받기";
         }
@@ -482,17 +489,13 @@ namespace NexaEmulator.Desktop.ViewModels
         public NoticeRow(Notice notice)
         {
             Notice = notice;
-            var look = NoticeBar.Look(notice.Level);
-            Glyph = look.Glyph;
-            Foreground = System.Windows.Application.Current?.TryFindResource(look.Brush) as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
+            Tone = DesignTheme.ToneOf(notice.Level);
             Time = notice.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         }
 
         public Notice Notice { get; }
 
-        public string Glyph { get; }
-
-        public System.Windows.Media.Brush Foreground { get; }
+        public VisualTone Tone { get; }
 
         public string Time { get; }
 
@@ -525,7 +528,7 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public bool HasTargets => Targets.Length > 0;
 
-        public string TargetText => HasTargets ? "→ " + Targets : "연결 없음(여기서 끝난다)";
+        public string TargetText => HasTargets ? "→ " + Targets : "연결 없음(여기서 끝)";
 
         public static string Describe(string port) => port switch
         {
@@ -683,6 +686,15 @@ namespace NexaEmulator.Desktop.ViewModels
 
         public string Tone { get; }
 
+        public VisualTone BadgeTone => Tone switch
+        {
+            "accent" => VisualTone.Info,
+            "success" => VisualTone.Success,
+            "danger" => VisualTone.Danger,
+            "warning" => VisualTone.Warning,
+            _ => VisualTone.Neutral,
+        };
+
         public string Node { get; }
 
         public string Status { get; }
@@ -740,15 +752,15 @@ namespace NexaEmulator.Desktop.ViewModels
         {
             if (devices is null) throw new ArgumentNullException(nameof(devices));
             var listening = devices.Where(d => d.IsListening && d.LocalEndPoint != null).ToList();
-            if (listening.Count == 0) return "접속을 받는 장치가 없다. 장치 카드의 단추로 다시 받거나, 설정 열기로 장치를 띄운다.";
+            if (listening.Count == 0) return "접속을 받는 장치 없음. 장치 카드의 단추로 다시 받거나 설정 열기로 장치 시작.";
             if (listening.Any(d => d.ConnectedClientCount > 0))
-                return "아직 보일 기록이 없다. 클라이언트가 값을 쓰면 여기에 남는다. 읽은 것은 \"읽기\"를 켜면 보인다.";
+                return "아직 기록 없음. 클라이언트가 값을 쓰면 여기에 표시. 읽은 것은 \"읽기\"를 켜면 표시.";
             var lines = listening.Take(MaxEmptyLines).Select(d =>
                 d.Name + "  " + (d.LocalEndPoint!.Address.Equals(IPAddress.Any) ? "이 PC의 IP" : d.LocalEndPoint.Address.ToString()) + ":" + d.LocalEndPoint.Port).ToList();
             if (listening.Count > MaxEmptyLines) lines.Add("그 밖에 " + (listening.Count - MaxEmptyLines) + "대");
             if (listening.Any(d => IPAddress.IsLoopback(d.LocalEndPoint!.Address)))
-                lines.Add("127.0.0.1은 이 PC 안의 클라이언트만 붙는다. 다른 PC에서 붙이려면 설정 편집에서 받을 주소를 0.0.0.0으로 바꾼다.");
-            return "아직 통신 기록이 없다. 클라이언트 PLC 드라이버의 주소와 포트를 여기에 맞춘다.\n" + string.Join("\n", lines);
+                lines.Add("127.0.0.1은 이 PC의 클라이언트만 접속 가능. 다른 PC에서 접속하려면 설정 편집에서 받을 주소를 0.0.0.0으로 변경.");
+            return "아직 통신 기록 없음. 클라이언트 PLC 드라이버의 주소와 포트를 아래에 맞추기.\n" + string.Join("\n", lines);
         }
 
         private const int MaxEmptyLines = 5;
@@ -761,6 +773,15 @@ namespace NexaEmulator.Desktop.ViewModels
         }
 
         public string DeviceName { get; }
+
+        public VisualTone BadgeTone => Kind switch
+        {
+            CommKind.Write => VisualTone.Info,
+            CommKind.Connect => VisualTone.Success,
+            CommKind.Disconnect => VisualTone.Danger,
+            CommKind.Notice => VisualTone.Warning,
+            _ => VisualTone.Neutral,
+        };
 
         public CommKind Kind { get; }
 
