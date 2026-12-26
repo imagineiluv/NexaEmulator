@@ -26,7 +26,7 @@ namespace NexaEmulator.Desktop
             var selected = FlowCanvas.SelectedNodeId;
             if (!(redo ? _history.Redo(_editing) : _history.Undo(_editing)))
             {
-                SetStatus(redo ? "다시 할 것이 없다." : "되돌릴 것이 없다.");
+                SetStatus(redo ? "다시 할 것 없음" : "되돌릴 것 없음");
                 return;
             }
 
@@ -48,7 +48,7 @@ namespace NexaEmulator.Desktop
             ShowSelectedNode();
             ShowWorkflowInfo();
             UpdateUndoButtons();
-            SetStatus((redo ? "다시 했다" : "되돌렸다") + (_dirty ? " (저장 안 함)" : " (저장한 내용과 같다)"));
+            SetStatus((redo ? "다시 하기 완료" : "되돌리기 완료") + (_dirty ? " (저장 안 함)" : " (저장한 내용과 같음)"));
         }
 
         private void UpdateUndoButtons()
@@ -63,7 +63,7 @@ namespace NexaEmulator.Desktop
             if (node is null) return;
             CommitPendingEdits();
             s_copiedNode = node.CloneAs(node.Id);
-            SetStatus("노드를 복사했다: " + (node.Label ?? node.Id) + ". Ctrl+V로 붙인다(다른 워크플로우에도).");
+            SetStatus("노드 복사됨: " + (node.Label ?? node.Id) + ". Ctrl+V로 붙이기(다른 워크플로우에도 가능).");
         }
 
         private void PasteNode()
@@ -76,7 +76,7 @@ namespace NexaEmulator.Desktop
             FlowCanvas.Redraw();
             FlowCanvas.Select(node.Id);
             FlowCanvas.ScrollToNode(node.Id);
-            SetStatus("노드를 붙였다: " + node.Id + " (연결은 따라오지 않는다)");
+            SetStatus("노드 붙임: " + node.Id + " (연결은 제외)");
         }
 
         private void DuplicateNode()

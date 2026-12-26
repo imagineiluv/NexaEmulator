@@ -171,19 +171,19 @@ namespace NexaEmulator.Desktop.Controls
             string empty;
             if (catalog is null)
             {
-                empty = "MAP을 읽지 못해 고를 이름이 없다. 직접 칠 수는 있다.";
+                empty = "MAP을 읽지 못해 고를 이름 없음. 직접 입력은 가능.";
             }
             else if (BlockSource is null)
             {
                 rows = TagSearch.Find(catalog, text);
-                empty = "맞는 태그가 없다.";
+                empty = "맞는 태그 없음";
             }
             else
             {
                 var tag = BlockSource();
                 var block = NameTemplate.FindBlocks(tag, catalog).FirstOrDefault(); // 이름에 변수가 있으면 맞는 첫 블록의 항목을 보인다
                 if (block != null) rows = TagSearch.FindItems(catalog, block, text);
-                empty = block is null ? (tag.Length == 0 ? "태그를 먼저 고른다." : (NameTemplate.HasVariables(tag) ? "'" + tag + "'에 맞는 블록이 MAP에 없어 고를 항목이 없다." : "블록 " + tag + "이 MAP에 없어 고를 항목이 없다.")) : "블록 " + block.Name + "에 맞는 항목이 없다.";
+                empty = block is null ? (tag.Length == 0 ? "태그 먼저 선택" : (NameTemplate.HasVariables(tag) ? "'" + tag + "'에 맞는 블록이 MAP에 없어 고를 항목 없음" : "블록 " + tag + "이 MAP에 없어 고를 항목 없음")) : "블록 " + block.Name + "에 맞는 항목 없음";
             }
 
             Rows.ItemsSource = rows;

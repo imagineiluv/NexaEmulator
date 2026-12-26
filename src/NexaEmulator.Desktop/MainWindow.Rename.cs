@@ -43,8 +43,8 @@ namespace NexaEmulator.Desktop
                 if (missing.Rows.Count > 0)
                     return new RenameWindow("MAP에 없는 이름 고치기",
                         "워크플로우와 기대 시험 파일에 있지만 MAP에 없는 블록과 항목. 대신 쓸 이름을 고르면 그 이름을 쓰는 모든 파일에 적용.", missing, backup, _layout);
-                if (fixes.Notes.Count == 0) Notify(NoticeLevel.Success, "워크플로우에 적은 이름이 모두 MAP에 있다");
-                else Notify(NoticeLevel.Warning, "MAP에 없는 이름은 없지만 읽지 못한 파일이 있다", string.Join(Environment.NewLine, fixes.Notes));
+                if (fixes.Notes.Count == 0) Notify(NoticeLevel.Success, "워크플로우의 이름이 모두 MAP에 있음");
+                else Notify(NoticeLevel.Warning, "MAP에 없는 이름은 없음. 읽지 못한 파일 확인.", string.Join(Environment.NewLine, fixes.Notes));
                 return null;
             });
         }
@@ -57,7 +57,7 @@ namespace NexaEmulator.Desktop
             var engine = runtime?.Engine;
             if (runtime is null || engine is null || _host is null)
             {
-                Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 워크플로우의 이름을 바꾸지 못한다.");
+                Notify(NoticeLevel.Warning, "실행 중인 장치가 없어 이름 바꾸기 불가. 장치 시작 확인.");
                 return;
             }
 
@@ -71,17 +71,17 @@ namespace NexaEmulator.Desktop
             window.Owner = this;
             if (window.ShowDialog() != true)
             {
-                SetStatus("이름 바꾸기를 취소했다. 아무것도 바꾸지 않았다.");
+                SetStatus("이름 바꾸기 취소. 바뀐 것 없음.");
                 return;
             }
 
             var report = window.Plan.Apply(backup);
             engine.Reload();
             ReopenEditing();
-            var done = "파일 " + report.Written.Count + "개의 이름을 바꿨다";
+            var done = "파일 " + report.Written.Count + "개의 이름 바꿈";
             var kept = report.Written.Count > 0 ? "바꾸기 전 파일: " + backup : string.Empty;
             if (report.Problems.Count == 0) Notify(NoticeLevel.Success, done, kept);
-            else Notify(NoticeLevel.Warning, done + ", " + report.Problems.Count + "개는 바꾸지 못했다", string.Join(Environment.NewLine, report.Problems.Concat(new[] { kept })));
+            else Notify(NoticeLevel.Warning, done + ", " + report.Problems.Count + "개는 실패", string.Join(Environment.NewLine, report.Problems.Concat(new[] { kept })));
         }
 
         /// <summary>파일을 읽고 쓰기 전에, 고치던 것을 저장하거나 버린다. 그만두면 거짓.</summary>
@@ -110,7 +110,7 @@ namespace NexaEmulator.Desktop
                 var report = window.Plan.Apply(engine.Folder);
                 if (report.Written.Count == 0)
                 {
-                    Notify(NoticeLevel.Error, "사본을 만들지 못했다", string.Join(Environment.NewLine, report.Problems));
+                    Notify(NoticeLevel.Error, "사본 만들기 실패", string.Join(Environment.NewLine, report.Problems));
                     return;
                 }
 
@@ -120,11 +120,11 @@ namespace NexaEmulator.Desktop
                 ShowEditor(WorkflowModel.Load(made), made);
                 ShowWorkflows();
                 Tabs.SelectedIndex = 0;
-                SetStatus("사본을 만들었다: " + made);
+                SetStatus("사본 만듦: " + made);
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "워크플로우를 복제하지 못했다: " + Path.GetFileName(path), ex.Message);
+                Notify(NoticeLevel.Error, "워크플로우 복제 실패: " + Path.GetFileName(path), ex.Message);
             }
         }
 
@@ -149,7 +149,7 @@ namespace NexaEmulator.Desktop
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
                 ShowEditor(null, null);
-                Notify(NoticeLevel.Error, "워크플로우를 열지 못했다: " + Path.GetFileName(path), ex.Message);
+                Notify(NoticeLevel.Error, "워크플로우 열기 실패: " + Path.GetFileName(path), ex.Message);
                 return;
             }
 
