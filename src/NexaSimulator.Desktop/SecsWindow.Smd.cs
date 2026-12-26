@@ -90,6 +90,7 @@ namespace NexaSimulator.Desktop
             _smdPath = path;
             _smdDirty = dirty;
             _viewerStale = true;
+            _sendLog?.SmdChanged();
             ScenarioPane.SmdChanged();
             ShowSmdName();
             RefreshMessages(file.Messages.FirstOrDefault());
@@ -105,6 +106,7 @@ namespace NexaSimulator.Desktop
         private void Changed()
         {
             _viewerStale = true;
+            _sendLog?.SmdChanged();
             ScenarioPane.SmdChanged();
             if (_smdDirty) return;
             _smdDirty = true;
@@ -363,7 +365,7 @@ namespace NexaSimulator.Desktop
             _bodyTextPending = false;
             _message = message;
             EditorPanel.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
-            EditorEmptyText.Visibility = message is null ? Visibility.Visible : Visibility.Collapsed;
+            EditorEmptyPanel.Visibility = message is null ? Visibility.Visible : Visibility.Collapsed;
             ShowEditorError(null);
             if (message is null)
             {

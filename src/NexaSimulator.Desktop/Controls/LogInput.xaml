@@ -1,0 +1,42 @@
+<UserControl x:Class="NexaSimulator.Desktop.Controls.LogInput"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources>
+    <ResourceDictionary Source="/NexaSimulator;component/Parts.xaml" />
+  </UserControl.Resources>
+  <!-- 로그 글을 넣는 칸. 변환 창과 로그로 보내기 창이 같이 쓴다. -->
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" Height="32">
+      <Button x:Name="OpenFileButton" DockPanel.Dock="Right" Click="OnOpenFile" ToolTip="로그 파일 열기. 창에 끌어다 놓기도 가능">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+          <TextBlock Text="파일 열기" />
+        </StackPanel>
+      </Button>
+      <TextBlock Style="{StaticResource Nx.H2}" Text="로그" />
+      <TextBlock x:Name="SourceText" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="10,0" TextTrimming="CharacterEllipsis" />
+    </DockPanel>
+    <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+      <StackPanel Style="{StaticResource Field}" Margin="0,0,10,0">
+        <TextBlock Style="{StaticResource Caption}" Text="로그 형식" />
+        <ComboBox x:Name="FormatBox" Width="190" AutomationProperties.Name="로그 형식" DisplayMemberPath="Name" SelectionChanged="OnFormatChanged"
+                  ToolTip="가장 잘 읽히는 형식을 스스로 선택. 다르게 읽으려면 여기서 변경" />
+      </StackPanel>
+      <StackPanel Style="{StaticResource Field}" Margin="0">
+        <TextBlock Style="{StaticResource Caption}" Text="로그를 남긴 쪽" />
+        <ComboBox x:Name="WriterBox" Width="110" AutomationProperties.Name="로그를 남긴 쪽" SelectionChanged="OnWriterChanged"
+                  ToolTip="로그의 보냄·받음이 누구 기준인지. 메시지를 보낸 쪽(장비, 호스트)을 정할 때 사용">
+          <ComboBoxItem Content="장비" />
+          <ComboBoxItem Content="호스트" />
+        </ComboBox>
+      </StackPanel>
+    </WrapPanel>
+    <Border Style="{StaticResource Nx.Card}" ClipToBounds="True">
+      <Grid>
+        <TextBox x:Name="LogBox" Style="{StaticResource BodyBox}" BorderThickness="0" AutomationProperties.Name="로그 글" TextChanged="OnLogChanged" />
+        <TextBlock x:Name="LogHint" Style="{StaticResource Nx.Muted}" Margin="16,14" LineHeight="21" TextWrapping="Wrap" IsHitTestVisible="False"
+                   Text="로그 붙여 넣기(Ctrl+V), 파일 끌어다 놓기, 또는 파일 열기.&#x0a;&#x0a;예&#x0a;10:00:01 SEND S6F11 W&#x0a;&lt;L&#x0a;  &lt;U4 1&gt;&#x0a;  &lt;U4 5000&gt;&#x0a;&gt;" />
+      </Grid>
+    </Border>
+  </DockPanel>
+</UserControl>

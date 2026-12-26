@@ -25,6 +25,9 @@ namespace NexaSimulator.Secs
 
         public IReadOnlyList<NamedItem> Children { get; }
 
+        /// <summary>글에 A·J 항목으로 담지 못하는 글자(한글 등)가 있어 <c>?</c>로 바뀌었는지. 그대로 보내면 로그와 다른 값이 나간다.</summary>
+        public bool HasLostText { get; internal set; }
+
         /// <summary>이름 없는 항목으로 감싼다.</summary>
         public static NamedItem From(Item item) => new NamedItem(item, string.Empty, item.Items.Select(From).ToArray());
     }
@@ -306,6 +309,7 @@ namespace NexaSimulator.Secs
 
                     // 한글처럼 한 글자가 여러 바이트인 글은 로그마다 세는 법이 달라 보지 않는다.
                     var countable = !text || IsAscii(from, Position);
+                    result.HasLostText = !countable && leaf.GetString().IndexOf('?') >= 0;
 
                     // 바이트 수로 적는 로그도 있다(<U4 [4] 1>). 값의 수와 바이트 수 가운데 하나만 맞으면 된다.
                     if (declared is not null && countable && (leaf.Count < declared.Value.Min || leaf.Count > declared.Value.Max) &&

@@ -42,7 +42,7 @@ namespace NexaSimulator.Tests
         public void Names_in_quotes_are_on_the_screen()
         {
             var folder = Path.Combine(TestSupport.RepoRoot(), "src", "NexaSimulator.Desktop");
-            var screen = string.Join("\n", Directory.GetFiles(folder, "*.*", SearchOption.TopDirectoryOnly)
+            var screen = string.Join("\n", new[] { folder, Path.Combine(folder, "Controls") }.SelectMany(f => Directory.GetFiles(f))
                 .Where(f => f.EndsWith(".xaml", StringComparison.Ordinal) || f.EndsWith(".cs", StringComparison.Ordinal))
                 .Select(File.ReadAllText)).Replace("&quot;", "\"");
             var names = Topics().SelectMany(t => t.Lines).SelectMany(l => Regex.Matches(l.Text, "\"([^\"]+)\"").Cast<Match>()).Select(m => m.Groups[1].Value).Distinct().ToList();

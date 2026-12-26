@@ -472,9 +472,16 @@
               <!-- ───────── 메시지 편집 ───────── -->
               <Border Style="{StaticResource Nx.Card}" Padding="14,10,14,12">
                 <Grid>
-                  <TextBlock x:Name="EditorEmptyText" Style="{StaticResource Nx.Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                             TextWrapping="Wrap" LineHeight="20"
-                             Text="왼쪽에서 메시지를 고르거나, '표준 메시지 넣기'나 + 단추로 메시지를 만든다.&#x0a;SMD 파일을 열어도 된다." />
+                  <StackPanel x:Name="EditorEmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Nx.Muted}" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20"
+                               Text="왼쪽에서 메시지를 고르거나, '표준 메시지 넣기'나 + 단추로 메시지를 만든다.&#x0a;SMD 파일을 열어도 된다. 메시지 로그가 있으면 SMD 없이 바로 보낼 수 있다." />
+                    <Button x:Name="EmptySendLogButton" HorizontalAlignment="Center" Margin="0,12,0,0" Click="OnSendLog" ToolTip="로그 글이나 파일의 메시지를 형식 확인 후 바로 전송 (Ctrl+L)">
+                      <StackPanel Orientation="Horizontal">
+                          <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+                          <TextBlock Text="로그로 보내기…" />
+                        </StackPanel>
+                      </Button>
+                  </StackPanel>
                   <DockPanel x:Name="EditorPanel" Visibility="Collapsed">
                     <!-- 머리: 이름, SxFy, 방향, 설명 / 그 아래에 켜고 끄는 것 -->
                     <StackPanel DockPanel.Dock="Top">
@@ -527,6 +534,13 @@
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE724;" />
                           <TextBlock Text="보내기" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="SendLogButton" DockPanel.Dock="Right" Click="OnSendLog" VerticalAlignment="Bottom" Margin="0,0,8,0"
+                              ToolTip="로그 글이나 파일의 메시지를 형식 확인 후 바로 전송 (Ctrl+L)">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+                          <TextBlock Text="로그로 보내기…" />
                         </StackPanel>
                       </Button>
                       <TextBlock x:Name="EditorErrorText" DockPanel.Dock="Top" Foreground="{DynamicResource Nx.Danger}" TextWrapping="Wrap" Visibility="Collapsed"
@@ -814,6 +828,13 @@
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8F4;" />
                     <TextBlock Text="SMD 만들기…" />
+                  </StackPanel>
+                </Button>
+                <Button x:Name="SendViewerLogButton" DockPanel.Dock="Right" Click="OnSendViewerLog" VerticalAlignment="Bottom" Margin="12,0,0,6"
+                        ToolTip="읽은 메시지를 형식 확인 후 바로 전송 (Ctrl+L). 보낼 것을 고르는 창 표시">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
+                    <TextBlock Text="로그로 보내기…" />
                   </StackPanel>
                 </Button>
                 <WrapPanel>

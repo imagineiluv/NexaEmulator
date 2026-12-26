@@ -80,6 +80,7 @@
     <Compile Include="SecsSmdTests.cs" />
     <Compile Include="SecsWindowTests.cs" />
     <Compile Include="SecsWindowTests.Scenario.cs" />
+    <Compile Include="SecsWindowTests.SendLog.cs" />
     <Compile Include="TestSupport.cs" />
     <Compile Include="WpfThread.cs" />
   </ItemGroup>

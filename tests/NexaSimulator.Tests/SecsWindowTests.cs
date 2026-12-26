@@ -147,9 +147,9 @@ namespace NexaSimulator.Tests
 
                 // 로그를 남긴 쪽을 바꾸면 방향이 뒤집힌다.
                 Assert.Equal("H->E", convert.Rows[1].Direction);
-                ((ComboBox)convert.FindName("WriterBox")).SelectedIndex = 1;
+                ((ComboBox)convert.Input.FindName("WriterBox")).SelectedIndex = 1;
                 Assert.Equal("H<-E", convert.Rows[1].Direction);
-                ((ComboBox)convert.FindName("WriterBox")).SelectedIndex = 0;
+                ((ComboBox)convert.Input.FindName("WriterBox")).SelectedIndex = 0;
 
                 convert.Rows[2].IsPicked = false;
                 Assert.True(convert.Submit(asNewFile: false));
@@ -174,12 +174,12 @@ namespace NexaSimulator.Tests
                 Press(window, "AddMessageButton");
                 var smd = window.Smd;
                 var log = Path.Combine(_folder, "long.log");
-                File.WriteAllText(log, new string(' ', 60) + "\n" + string.Concat(Enumerable.Repeat("10:00:00 SEND S1F1 W\n", ConvertWindow.ShownTextLimit / 20)) + "10:00:01 SEND S5F1 W <L <B 1> <U4 9>>\n");
+                File.WriteAllText(log, new string(' ', 60) + "\n" + string.Concat(Enumerable.Repeat("10:00:00 SEND S1F1 W\n", LogInput.ShownTextLimit / 20)) + "10:00:01 SEND S5F1 W <L <B 1> <U4 9>>\n");
                 var convert = window.CreateConvert(fromViewer: false);
                 Assert.True(convert.LoadFile(log));
-                Assert.Equal(ConvertWindow.ShownTextLimit, Box(convert, "LogBox").Text.Length);
-                Assert.True(Box(convert, "LogBox").IsReadOnly);
-                Assert.Contains("앞부분만", ((TextBlock)convert.FindName("SourceText")).Text);
+                Assert.Equal(LogInput.ShownTextLimit, ((TextBox)convert.Input.FindName("LogBox")).Text.Length);
+                Assert.True(((TextBox)convert.Input.FindName("LogBox")).IsReadOnly);
+                Assert.Contains("앞부분만", ((TextBlock)convert.Input.FindName("SourceText")).Text);
                 Assert.Contains(convert.Rows, r => r.SxFy == "S5F1 W"); // 보이지 않는 끝 줄
 
                 window.AskOverride = _ => MessageBoxResult.Cancel;
@@ -543,7 +543,7 @@ namespace NexaSimulator.Tests
 
                 // 변환 창은 읽은 로그를 그대로 받는다. 비어 있던 SMD라 모두 골라져 있다.
                 var convert = window.CreateConvert(fromViewer: true);
-                Assert.Equal("example-vendor.log", ((TextBlock)convert.FindName("SourceText")).Text);
+                Assert.Equal("example-vendor.log", ((TextBlock)convert.Input.FindName("SourceText")).Text);
                 Assert.All(convert.Rows, r => Assert.True(r.IsPicked));
                 Assert.True(convert.Submit(asNewFile: true));
                 Assert.Equal(4, window.Smd.Messages.Count);

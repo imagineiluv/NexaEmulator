@@ -34,6 +34,12 @@ namespace NexaSimulator.Desktop
                 return true;
             }
 
+            if (key == Key.L && modifiers == ModifierKeys.Control)
+            {
+                ShowSendLog(ReferenceEquals(Tabs.SelectedItem, ViewerTab));
+                return true;
+            }
+
             if (ReferenceEquals(Tabs.SelectedItem, ViewerTab))
             {
                 if (key != Key.F || modifiers != ModifierKeys.Control) return false;

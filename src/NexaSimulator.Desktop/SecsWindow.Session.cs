@@ -262,6 +262,7 @@ namespace NexaSimulator.Desktop
             ShowLinkSummary();
             ShowSendHint();
             ScenarioPane.ShowRun();
+            _sendLog?.ShowState();
         }
 
         /// <summary>옆 칸이 이보다 낮으면 연결 설정을 스스로 접어 메시지 목록에 자리를 준다.</summary>
@@ -316,6 +317,7 @@ namespace NexaSimulator.Desktop
             if (_loading) return;
             ShowLinkSummary();
             RefreshMessages(null);
+            _sendLog?.SmdChanged();
             ScenarioPane.SmdChanged();
         }
 
