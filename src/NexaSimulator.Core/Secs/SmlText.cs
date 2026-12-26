@@ -197,12 +197,12 @@ namespace NexaSimulator.Secs
             text.Append('>');
         }
 
-        /// <summary>리스트의 i번째 항목에 맞는 정의. 항목이 하나뿐인 가변 리스트는 그 정의를 되풀이한다.</summary>
+        /// <summary>리스트의 i번째 항목에 맞는 정의. 되풀이되는 가변 리스트는 늘 첫 항목의 정의다.</summary>
         internal static SmdItem? ChildFor(SmdItem? list, int index)
         {
             if (list is null || list.Format != "L") return null;
-            if (index < list.Children.Count) return list.Children[index];
-            return !list.Fixed && list.Children.Count == 1 ? list.Children[0] : null;
+            if (list.Repeats) return list.Children.FirstOrDefault();
+            return index < list.Children.Count ? list.Children[index] : null;
         }
 
         private static bool IsPlainName(string name) =>

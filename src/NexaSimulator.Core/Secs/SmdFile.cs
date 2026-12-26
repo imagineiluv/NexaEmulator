@@ -375,6 +375,16 @@ namespace NexaSimulator.Secs
         /// <summary>개수가 고정인지. 적혀 있지 않으면 고정이 아닌 것으로 본다.</summary>
         public bool Fixed { get => SmdMessage.IsTrue(Attribute("Fixed")); set => Set("Fixed", SmdMessage.Flag(value), nameof(Fixed)); }
 
+        /// <summary>
+        /// 항목이 되풀이되는 가변 리스트인지. 받은 항목 수를 보지 않고 첫 항목의 모양과만 견준다. 고정을 끈 리스트에 항목이 하나뿐이면 저절로 그렇고,
+        /// 둘 이상이면 <c>Repeat="True"</c>가 적혀 있을 때만 그렇다(이 프로그램이 더한 속성. 다른 도구의 파일에는 없다).
+        /// </summary>
+        public bool Repeats
+        {
+            get => IsList && !Fixed && (Children.Count <= 1 || SmdMessage.IsTrue(Attribute("Repeat")));
+            set => Set("Repeat", value ? "True" : null, nameof(Repeats));
+        }
+
         /// <summary>값. 숫자가 여럿이면 빈칸으로 나눈다. 리스트는 값이 없다.</summary>
         public string Value
         {

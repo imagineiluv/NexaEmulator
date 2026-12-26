@@ -112,7 +112,7 @@ namespace NexaSimulator.Secs
         /// <summary>흔한 형식을 설정 없이 읽는 기본 형식.</summary>
         public static LogFormat Auto { get; } = new LogFormat(
             "자동",
-            @"(?<![A-Za-z0-9_])[Ss](?<s>\d{1,3})[Ff](?<f>\d{1,3})(?![0-9A-Za-z])(?<w>\s*W(?![A-Za-z0-9]))?",
+            @"(?<![A-Za-z0-9_])[Ss](?<s>\d{1,3})[Ff](?<f>\d{1,3})(?:(?![0-9A-Za-z])(?<w>['""]?\s*W(?![A-Za-z0-9]))?|(?<w>W)(?![A-Za-z0-9]))",
             @"→|송신|\b(?:SEND|SENT|SND|OUT|TX)\b",
             @"←|수신|\b(?:RECV|RECEIVED?|RCV|IN|RX)\b");
 
@@ -225,13 +225,16 @@ namespace NexaSimulator.Secs
     }
 
     /// <summary>SECS 로그 글을 읽는다.</summary>
-    /// <remarks>본문은 첫 줄의 나머지나 다음 줄부터 이어지는 <c>&lt;…&gt;</c>다. 다음 메시지의 첫 줄을 넘어가지 않는다.</remarks>
+    /// <remarks>
+    /// 본문은 첫 줄의 나머지나 다음 줄부터 이어지는 <c>&lt;…&gt;</c>다. 다음 메시지의 첫 줄을 넘어가지 않는다.
+    /// 시각이나 방향을 적은 줄 바로 다음에 같은 메시지의 SML 머리(<c>'S6F11'W</c>)가 또 나오면 한 건으로 읽는다.
+    /// </remarks>
     public static class SecsLog
     {
         private const string Tags = @"(?:L|A|B|J|BOOLEAN|BOOL|TF|[UI][1248]|F[48])\b";
 
         private static readonly Regex SystemBytesPattern =
-            new Regex(@"(?:SB|System\s?Bytes?)\s*[=:]\s*(?<sb>(?:0x)?[0-9A-F]{1,10})(?![0-9A-Z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            new Regex(@"(?:SB|\bsys|System\s?Bytes?)\s*[=:]\s*(?<sb>(?:0x)?[0-9A-F]{1,10})(?![0-9A-Z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex TimePattern =
             new Regex(@"(?:\d{4}[-/.]\d{2}[-/.]\d{2}[ T])?\d{2}:\d{2}:\d{2}(?:[.,:]\d{1,7})?", RegexOptions.CultureInvariant);
@@ -330,8 +333,16 @@ namespace NexaSimulator.Secs
                 var entry = match.Success ? ReadHeader(line, match, format, sent, received) : null;
                 if (entry is not null)
                 {
-                    Close();
-                    open = entry;
+                    if (open is not null && body.Length == 0 && IsSmlHeaderOf(open, entry))
+                    {
+                        open = new LogEntry(open.Time, open.Direction, open.Stream, open.Function, open.Wait || entry.Wait, open.SystemBytes);
+                    }
+                    else
+                    {
+                        Close();
+                        open = entry;
+                    }
+
                     var from = Math.Max(match.Groups["f"].Index + match.Groups["f"].Length, match.Groups["w"].Index + match.Groups["w"].Length);
                     separateBody = line.Substring(from).TrimStart().StartsWith("본문", StringComparison.Ordinal);
                     var start = InlineBody(line, from);
@@ -346,6 +357,13 @@ namespace NexaSimulator.Secs
 
             Close();
             return entries;
+        }
+
+        /// <summary><paramref name="line"/>이 <paramref name="open"/>에 딸린 SML 머리인지. SxFy가 같고, 앞 줄에 적힌 시각·방향·SystemBytes가 이 줄에는 하나도 없다.</summary>
+        private static bool IsSmlHeaderOf(LogEntry open, LogEntry line)
+        {
+            static bool HasDetails(LogEntry e) => e.Time is not null || e.Direction != LogDirection.Unknown || e.SystemBytes is not null;
+            return open.Stream == line.Stream && open.Function == line.Function && HasDetails(open) && !HasDetails(line);
         }
 
         private static LogEntry? ReadHeader(string line, Match match, LogFormat format, Regex sent, Regex received)

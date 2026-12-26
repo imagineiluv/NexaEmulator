@@ -79,8 +79,8 @@ namespace NexaSimulator.Secs
                 return;
             }
 
-            // 항목이 하나뿐인 가변 리스트는 그 항목이 되풀이된다. 그 밖에는 항목 수가 정의와 같아야 한다.
-            var repeats = !definition.Fixed && definition.Children.Count <= 1;
+            // 되풀이되는 가변 리스트가 아니면 항목 수가 정의와 같아야 한다.
+            var repeats = definition.Repeats;
             if (!repeats && item.Count != definition.Children.Count)
             {
                 differences.Add(path + ": 항목이 " + item.Count + "개다(정의는 " + definition.Children.Count + "개).");

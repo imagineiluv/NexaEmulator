@@ -72,10 +72,10 @@ namespace NexaSimulator.Secs
         {
             if (item.IsList)
             {
-                var repeats = !item.Fixed && item.Children.Count <= 1;
+                var repeats = item.Repeats;
                 if (!repeats && item.Count is int declared && declared != item.Children.Count)
                     problem(item.Path + ": 개수는 " + declared + "로 적혀 있는데 항목이 " + item.Children.Count + "개다.");
-                if (!item.Fixed && item.Children.Count >= 2)
+                if (!item.Fixed && !repeats)
                     note(item.Path + ": 가변 리스트인데 항목이 " + item.Children.Count + "개다. 항목 수가 꼭 같아야 하는 것으로 본다.");
                 foreach (var child in item.Children) Check(child, problem, note);
                 return;
