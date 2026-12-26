@@ -1,23 +1,28 @@
 <Window x:Class="NexaEmulator.Desktop.CloseWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:nexa="urn:nexaframework:design"
         Title="NexaEmulator" Width="420" SizeToContent="Height" ResizeMode="NoResize"
-        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
-        Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
-        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
-  <StackPanel>
-    <StackPanel Margin="20,18,20,18">
-      <TextBlock Text="에뮬레이터를 끌까?" FontSize="{StaticResource Nx.FontSubtitle}" FontWeight="SemiBold" />
-      <TextBlock x:Name="MessageText" Margin="0,8,0,0" TextWrapping="Wrap" />
-      <CheckBox x:Name="DontAskBox" Style="{StaticResource Nx.Switch}" Margin="0,16,0,0" Content="다음부터 묻지 않는다"
-                ToolTip="다시 묻게 하려면 %LOCALAPPDATA%\NexaEmulator\layout.txt에서 askOnClose 줄을 지운다" />
+        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        nexa:WindowTheme.IsEnabled="True">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <nexa:NexaTheme Density="Compact" Profile="nexa-default" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <nexa:DialogWidget Header="에뮬레이터 끄기">
+    <StackPanel>
+      <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+      <nexa:SwitchWidget x:Name="DontAskBox" Margin="0,16,0,0" Content="다음부터 묻지 않기"
+                         ToolTip="다시 물어보게 하려면 %LOCALAPPDATA%\NexaEmulator\layout.txt의 askOnClose 줄 삭제" />
     </StackPanel>
-    <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,1,0,0" Padding="20,12">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <!-- 실수로 닫은 것을 막는 물음이라 Enter와 Esc는 모두 취소다. -->
-        <Button x:Name="CancelButton" Content="취소" IsCancel="True" IsDefault="True" MinWidth="72" />
-        <Button x:Name="CloseButton" Style="{StaticResource Nx.PrimaryButton}" Content="끄기" MinWidth="72" Margin="8,0,0,0" Click="OnCloseClick" />
-      </StackPanel>
-    </Border>
-  </StackPanel>
+    <nexa:DialogWidget.Buttons>
+      <!-- 실수로 닫은 것을 막는 물음이라 Enter와 Esc는 모두 취소다. -->
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" IsDefault="True" />
+      <Button x:Name="CloseButton" Content="끄기" nexa:Appearance.Variant="Primary" Click="OnCloseClick" />
+    </nexa:DialogWidget.Buttons>
+  </nexa:DialogWidget>
 </Window>

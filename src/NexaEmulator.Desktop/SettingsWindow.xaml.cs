@@ -54,18 +54,12 @@ namespace NexaEmulator.Desktop
                 _checkTimer.Stop();
                 RunCheck();
             };
-            FollowTheme(null, EventArgs.Empty);
-            ThemeManager.Changed += FollowTheme;
-            Closed += (s, e) => ThemeManager.Changed -= FollowTheme;
+            DesignTheme.Follow(this);
             PreviewKeyDown += OnPreviewKey;
             Closing += OnClosing;
 
             if (path is null || !TryLoad(path)) NewSettings();
         }
-
-        /// <summary>이 창의 테마를 제품의 밝게/어둡게에 맞춘다. 고대비는 테마가 스스로 따라간다.</summary>
-        private void FollowTheme(object? sender, EventArgs e) =>
-            Resources.MergedDictionaries.OfType<NexaTheme>().Single().Mode = ThemeManager.IsDark ? NexaThemeMode.Dark : NexaThemeMode.Light;
 
         /// <summary>이 창에서 마지막으로 저장한 파일. 저장하지 않았으면 null.</summary>
         public string? SavedPath { get; private set; }

@@ -1,13 +1,13 @@
 using System;
 using System.Linq;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
+using NexaFramework.Design.Wpf;
 using NexaOps.Common.Wpf;
 
 namespace NexaEmulator.Desktop
@@ -26,7 +26,7 @@ namespace NexaEmulator.Desktop
         public RenameWindow(string heading, string help, RenamePlan plan, string backupFolder, LayoutStore layout)
             : this(heading, help, "Rename", layout)
         {
-            FooterText.Text = "바꾸기 전 파일은 " + backupFolder + "에 남긴다.";
+            Frame.Note = "바꾸기 전 파일은 " + backupFolder + "에 보관.";
             Show(plan);
             Loaded += (s, e) => (ApplyButton.IsEnabled ? ApplyButton : CancelButton).Focus();
         }
@@ -55,7 +55,7 @@ namespace NexaEmulator.Desktop
         {
             _missing = missing ?? throw new ArgumentNullException(nameof(missing));
             Height = 780;
-            FooterText.Text = "바꾸기 전 파일은 " + backupFolder + "에 남긴다.";
+            Frame.Note = "바꾸기 전 파일은 " + backupFolder + "에 보관.";
             MissingPanel.Visibility = Visibility.Visible;
             MissingRows.ItemsSource = missing.Rows;
             missing.Changed += (s, e) => ShowMissing();
@@ -66,7 +66,7 @@ namespace NexaEmulator.Desktop
                 MissingTitle.Text = "MAP에 없는 이름 " + missing.Rows.Count + "개, 고른 것 " + missing.ChosenCount + "개";
                 FillButton.IsEnabled = missing.Rows.Any(r => r.Chosen.Length == 0 && r.Suggestions.Count > 0);
                 Show(missing.Plan());
-                if (missing.ChosenCount == 0) SummaryText.Text = "대신 쓸 이름을 고르면 바뀔 칸이 아래에 나온다. 고르지 않은 이름은 그대로 둔다.";
+                if (missing.ChosenCount == 0) SummaryText.Text = "대신 쓸 이름을 고르면 바뀔 곳이 아래에 표시됨. 고르지 않은 이름은 그대로 유지.";
             }
         }
 
@@ -76,9 +76,16 @@ namespace NexaEmulator.Desktop
             var grid = new GridLayout(RowsGrid, layoutName, layout);
             Closed += (s, e) => grid.Save(layout);
             Title = heading;
-            HeadingText.Text = heading;
-            HelpText.Text = help;
-            SourceInitialized += (s, e) => ThemeManager.ApplyTitleBar(this);
+            Frame.Header = heading;
+            Frame.Description = help;
+            DesignTheme.Follow(this);
+        }
+
+        /// <summary>배율이 크거나 모니터가 작아도 아래쪽 바꾸기 단추가 화면 안에 있게 한다.</summary>
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            ScreenFit.Apply(this);
         }
 
         /// <summary>지금 보이는 계획.</summary>
@@ -88,14 +95,13 @@ namespace NexaEmulator.Desktop
         {
             Plan = plan;
             RowsGrid.ItemsSource = plan.Rows;
-            SummaryText.Text = plan.Summary;
-            SummaryText.SetResourceReference(TextBlock.ForegroundProperty, plan.Problem is null ? "Nx.Text" : "Nx.Danger");
-            ApplyText.Text = _copy != null ? "사본 만들기" : plan.CanApply ? "파일 " + plan.Files.Count + "개 바꾸기" : "바꾸기";
-            AutomationProperties.SetName(ApplyButton, ApplyText.Text);
+            SummaryText.Text = plan.Problem ?? (plan.CanApply ? "바뀔 파일 " + plan.Files.Count + "개, 바뀔 곳 " + plan.Rows.Count + "곳" : "바꿀 곳 없음");
+            SummaryText.SetResourceReference(TextBlock.ForegroundProperty, plan.Problem is null ? ThemeKeys.Text : ThemeKeys.DangerText);
+            ApplyButton.Content = _copy != null ? "사본 만들기" : plan.CanApply ? "파일 " + plan.Files.Count + "개 바꾸기" : "바꾸기";
             ApplyButton.IsEnabled = plan.CanApply;
             ApplyButton.IsDefault = _copy != null;
             NotesPanel.Visibility = plan.Notes.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            NotesTitle.Text = "직접 볼 것 " + plan.Notes.Count + "개";
+            NotesTitle.Text = "직접 확인할 것 " + plan.Notes.Count + "개";
             NotesBox.Text = string.Join(Environment.NewLine, plan.Notes);
         }
 

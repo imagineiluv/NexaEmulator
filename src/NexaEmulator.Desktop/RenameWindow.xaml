@@ -1,131 +1,144 @@
 <Window x:Class="NexaEmulator.Desktop.RenameWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
+        xmlns:nexa="urn:nexaframework:design"
         xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
+        xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
         Title="이름 바꾸기" Height="620" Width="1000" MinWidth="720" MinHeight="420"
-        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Malgun Gothic" FontSize="{StaticResource Nx.FontBody}"
-        Background="{DynamicResource Nx.Window}" Foreground="{DynamicResource Nx.Text}"
-        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+        Icon="/Assets/NexaEmulator.ico" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        nexa:WindowTheme.IsEnabled="True">
   <Window.Resources>
-    <Style x:Key="Cell" TargetType="TextBlock">
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
-    </Style>
-    <Style x:Key="MonoCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
-      <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
-    </Style>
-    <Style x:Key="OldCell" TargetType="TextBlock" BasedOn="{StaticResource MonoCell}">
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-    </Style>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <nexa:NexaTheme Density="Compact" Profile="nexa-default">
+          <!-- TagPicker는 주 창과 함께 쓰므로 아직 Nx 색을 쓴다. 이 창에서는 그 이름이 이 창의 색을 가리킨다. -->
+          <nexa:NexaTheme.Aliases>
+            <nexa:ThemeAlias Key="Nx.Surface" For="{x:Static nexa:ThemeKeys.SurfaceElevated}" />
+            <nexa:ThemeAlias Key="Nx.SurfaceAlt" For="{x:Static nexa:ThemeKeys.Hover}" />
+            <nexa:ThemeAlias Key="Nx.AccentSoft" For="{x:Static nexa:ThemeKeys.Selected}" />
+            <nexa:ThemeAlias Key="Nx.Border" For="{x:Static nexa:ThemeKeys.Divider}" />
+            <nexa:ThemeAlias Key="Nx.Text" For="{x:Static nexa:ThemeKeys.Text}" />
+            <nexa:ThemeAlias Key="Nx.TextMuted" For="{x:Static nexa:ThemeKeys.MutedText}" />
+            <nexa:ThemeAlias Key="Nx.TextSubtle" For="{x:Static nexa:ThemeKeys.MutedText}" />
+          </nexa:NexaTheme.Aliases>
+        </nexa:NexaTheme>
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- GridLayout이 머리글 메뉴에 쓰는 이름이다. 이 창에서는 이 창의 테마로 보인다. -->
+      <Style x:Key="Nx.ContextMenu" TargetType="ContextMenu" BasedOn="{StaticResource {x:Type ContextMenu}}" />
+
+      <Style x:Key="Cell" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="nexa:TrimmedText.ShowsToolTip" Value="True" />
+      </Style>
+    </ResourceDictionary>
   </Window.Resources>
 
-  <DockPanel>
-    <!-- ───────── 머리 ───────── -->
-    <StackPanel DockPanel.Dock="Top" Margin="20,16,20,12">
-      <TextBlock x:Name="HeadingText" FontSize="{StaticResource Nx.FontSubtitle}" FontWeight="SemiBold" />
-      <TextBlock x:Name="HelpText" Style="{StaticResource Nx.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
-      <StackPanel x:Name="NumberPanel" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
-        <TextBlock Text="바꿀 글" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBox x:Name="FromBox" Width="140" AutomationProperties.Name="바꿀 글" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnNumberChanged" />
-        <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE72A;" FontSize="{StaticResource Nx.FontSmall}" VerticalAlignment="Center" Margin="12,0"
-                   Foreground="{DynamicResource Nx.TextMuted}" />
-        <TextBlock Text="새 글" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBox x:Name="ToBox" Width="140" AutomationProperties.Name="새 글" FontFamily="{StaticResource Nx.MonoFont}" TextChanged="OnNumberChanged" />
-      </StackPanel>
-      <!-- 없는 이름 고치기: 이름마다 대신 쓸 이름을 고른다. -->
-      <DockPanel x:Name="MissingPanel" Margin="0,12,0,0" Visibility="Collapsed">
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-          <Button DockPanel.Dock="Right" x:Name="FillButton" Click="OnFillSuggestions" ToolTip="비어 있는 줄을 가장 비슷한 이름으로 채운다. 바꾸기 전에 한 줄씩 확인한다">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE945;" />
-              <TextBlock Text="제안으로 채우기" />
-            </StackPanel>
-          </Button>
-          <TextBlock x:Name="MissingTitle" FontWeight="SemiBold" VerticalAlignment="Center" />
-        </DockPanel>
-        <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-          <ScrollViewer MaxHeight="252" VerticalScrollBarVisibility="Auto" Focusable="False">
-            <ItemsControl x:Name="MissingRows" Focusable="False" AutomationProperties.Name="없는 이름">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Border BorderBrush="{DynamicResource Nx.Border}" BorderThickness="0,0,0,1" Padding="12,6">
-                    <Grid>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.3*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="280" />
-                        <ColumnDefinition Width="1.3*" />
-                      </Grid.ColumnDefinitions>
-                      <TextBlock Style="{StaticResource MonoCell}" Text="{Binding Text}" Margin="0,0,12,0" />
-                      <TextBlock Grid.Column="1" Style="{StaticResource Cell}" Text="{Binding FilesText}" ToolTip="{Binding Tip}" common:TrimmedToolTip.IsEnabled="False"
-                                 Foreground="{DynamicResource Nx.TextMuted}" Margin="0,0,12,0" />
-                      <controls:TagPicker Grid.Column="2" Text="{Binding Chosen, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" BlockSource="{Binding BlockSource}"
-                                          Hint="{Binding Hint}" ErrorText="{Binding Error}" AutomationProperties.Name="{Binding PickerName}" VerticalAlignment="Center" />
-                      <ItemsControl Grid.Column="3" ItemsSource="{Binding Suggestions}" Focusable="False" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate>
-                            <WrapPanel />
-                          </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate>
-                            <Button Click="OnPickSuggestion" Padding="8,2" MinHeight="24" Margin="0,2,6,2" FontSize="{StaticResource Nx.FontSmall}" ToolTip="이 이름으로 고친다"
-                                    AutomationProperties.Name="{Binding}">
-                              <TextBlock Text="{Binding}" />
-                            </Button>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </Border>
-      </DockPanel>
-      <TextBlock x:Name="SummaryText" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-    </StackPanel>
-
-    <!-- ───────── 아래 줄 ───────── -->
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}"
-            BorderThickness="0,1,0,0" Padding="20,12">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button x:Name="CancelButton" Content="취소" IsCancel="True" MinWidth="72" />
-          <Button x:Name="ApplyButton" Style="{StaticResource Nx.PrimaryButton}" Margin="8,0,0,0" Click="OnApply">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE73E;" />
-              <TextBlock x:Name="ApplyText" Text="바꾸기" />
-            </StackPanel>
-          </Button>
+  <nexa:DialogWidget x:Name="Frame">
+    <DockPanel>
+      <!-- ───────── 바꿀 글 ───────── -->
+      <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+        <StackPanel x:Name="NumberPanel" Orientation="Horizontal" Margin="0,0,0,12" Visibility="Collapsed">
+          <Label Content="바꿀 글" Target="{Binding ElementName=FromBox}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox x:Name="FromBox" Width="140" AutomationProperties.Name="바꿀 글" TextChanged="OnNumberChanged"
+                   FontFamily="{DynamicResource {x:Static nexa:ThemeKeys.MonospaceFontFamily}}" />
+          <nexa:IconWidget Data="{x:Static nexa:Icons.ChevronRight}" Size="16" VerticalAlignment="Center" Margin="12,0"
+                           Foreground="{DynamicResource {x:Static nexa:ThemeKeys.MutedText}}" />
+          <Label Content="새 글" Target="{Binding ElementName=ToBox}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox x:Name="ToBox" Width="140" AutomationProperties.Name="새 글" TextChanged="OnNumberChanged"
+                   FontFamily="{DynamicResource {x:Static nexa:ThemeKeys.MonospaceFontFamily}}" />
         </StackPanel>
-        <TextBlock x:Name="FooterText" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                   common:TrimmedToolTip.IsEnabled="True" Margin="0,0,12,0" />
-      </DockPanel>
-    </Border>
 
-    <!-- ───────── 바꾸지 못한 것 ───────── -->
-    <Border DockPanel.Dock="Bottom" x:Name="NotesPanel" Style="{StaticResource Nx.Card}" Margin="20,0,20,16" Padding="12,8" Visibility="Collapsed">
-      <DockPanel>
-        <TextBlock DockPanel.Dock="Top" x:Name="NotesTitle" FontWeight="SemiBold" Foreground="{DynamicResource Nx.Warning}" Margin="0,0,0,4" />
-        <TextBox x:Name="NotesBox" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Nx.Text}" Padding="0"
-                 TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="바꾸지 못한 것" />
-      </DockPanel>
-    </Border>
+        <!-- 없는 이름 고치기: 이름마다 대신 쓸 이름을 고른다. -->
+        <StackPanel x:Name="MissingPanel" Margin="0,0,0,12" Visibility="Collapsed">
+          <StackPanel.Resources>
+            <!-- TagPicker가 FieldError로 알리는 잘못된 이름을 이 테마의 오류 모양으로 보인다. -->
+            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+              <Style.Triggers>
+                <Trigger Property="common:FieldError.HasError" Value="True">
+                  <Setter Property="nexa:Appearance.IsInvalid" Value="True" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </StackPanel.Resources>
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" x:Name="FillButton" Click="OnFillSuggestions" Content="제안으로 채우기"
+                    ToolTip="빈 줄을 가장 비슷한 이름으로 채우기. 바꾸기 전에 한 줄씩 확인 필요" />
+            <TextBlock x:Name="MissingTitle" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </DockPanel>
+          <nexa:CardWidget Padding="0">
+            <ScrollViewer MaxHeight="252" VerticalScrollBarVisibility="Auto" Focusable="False">
+              <ItemsControl x:Name="MissingRows" Focusable="False" AutomationProperties.Name="없는 이름">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}" BorderThickness="0,0,0,1" Padding="12,6">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="1.3*" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="280" />
+                          <ColumnDefinition Width="1.3*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Cell}" Text="{Binding Text}" Margin="0,0,12,0"
+                                   FontFamily="{DynamicResource {x:Static nexa:ThemeKeys.MonospaceFontFamily}}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource Cell}" Text="{Binding FilesText}" ToolTip="{Binding Tip}"
+                                   Foreground="{DynamicResource {x:Static nexa:ThemeKeys.MutedText}}" Margin="0,0,12,0" />
+                        <controls:TagPicker Grid.Column="2" Text="{Binding Chosen, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" BlockSource="{Binding BlockSource}"
+                                            Hint="{Binding Hint}" ErrorText="{Binding Error}" AutomationProperties.Name="{Binding PickerName}" VerticalAlignment="Center" />
+                        <ItemsControl Grid.Column="3" ItemsSource="{Binding Suggestions}" Focusable="False" Margin="12,0,0,0" VerticalAlignment="Center">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Button Click="OnPickSuggestion" Padding="8,2" MinHeight="24" Margin="0,2,6,2" nexa:Appearance.FillMode="Subtle"
+                                      FontSize="{DynamicResource {x:Static nexa:ThemeKeys.FontSizeCaption}}" ToolTip="이 이름으로 바꾸기"
+                                      AutomationProperties.Name="{Binding}">
+                                <TextBlock Text="{Binding}" />
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </nexa:CardWidget>
+        </StackPanel>
+        <TextBlock x:Name="SummaryText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
 
-    <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True" Margin="20,0,20,16">
+      <!-- ───────── 바꾸지 못한 것 ───────── -->
+      <nexa:CardWidget DockPanel.Dock="Bottom" x:Name="NotesPanel" Margin="0,12,0,0" Padding="12,8" Visibility="Collapsed">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+            <nexa:IconWidget Data="{x:Static nexa:Icons.Warning}" Size="18" Margin="0,0,8,0" VerticalAlignment="Center"
+                             Foreground="{DynamicResource {x:Static nexa:ThemeKeys.WarningText}}" />
+            <TextBlock x:Name="NotesTitle" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBox x:Name="NotesBox" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0"
+                   TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="직접 확인할 것" />
+        </DockPanel>
+      </nexa:CardWidget>
+
       <DataGrid x:Name="RowsGrid" AutomationProperties.Name="바꿀 곳" AutoGenerateColumns="False" CanUserAddRows="False"
-                CanUserDeleteRows="False" IsReadOnly="True">
+                CanUserDeleteRows="False" IsReadOnly="True" MinHeight="96" nexa:TableAppearance.EmptyText="바꿀 곳 없음">
         <DataGrid.Columns>
-          <DataGridTextColumn x:Name="FileColumn" Header="파일" Binding="{Binding File}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
-          <DataGridTextColumn Header="자리" Binding="{Binding Change.Where}" Width="*" MinWidth="110" ElementStyle="{StaticResource Cell}" />
-          <DataGridTextColumn Header="지금" Binding="{Binding Change.Before}" Width="1.6*" MinWidth="120" ElementStyle="{StaticResource OldCell}" />
-          <DataGridTextColumn Header="바꾼 뒤" Binding="{Binding Change.After}" Width="1.6*" MinWidth="120" ElementStyle="{StaticResource MonoCell}" />
+          <DataGridTextColumn x:Name="FileColumn" Header="파일" Binding="{Binding File}" Width="*" MinWidth="110" />
+          <DataGridTextColumn Header="자리" Binding="{Binding Change.Where}" Width="*" MinWidth="110" />
+          <DataGridTextColumn Header="지금" Binding="{Binding Change.Before}" Width="1.6*" MinWidth="120" nexa:TableAppearance.TextKind="Code" />
+          <DataGridTextColumn Header="바꾼 뒤" Binding="{Binding Change.After}" Width="1.6*" MinWidth="120" nexa:TableAppearance.TextKind="Code" />
         </DataGrid.Columns>
       </DataGrid>
-    </Border>
-  </DockPanel>
+    </DockPanel>
+    <nexa:DialogWidget.Buttons>
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" />
+      <nexa:ButtonWidget x:Name="ApplyButton" Content="바꾸기" Icon="{x:Static nexa:Icons.Check}" Variant="Primary" Click="OnApply" />
+    </nexa:DialogWidget.Buttons>
+  </nexa:DialogWidget>
 </Window>

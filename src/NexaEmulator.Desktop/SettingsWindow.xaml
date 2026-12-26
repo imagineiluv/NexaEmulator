@@ -8,8 +8,6 @@
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <!-- 이 창만 NexaFramework.Design.Wpf를 쓴다. 다른 창은 NexaOps.Common.Wpf의 모양 그대로다.
-             밝게/어둡게는 ThemeManager를 따라 코드에서 맞춘다. nexa-default가 이 제품의 파란색과 가장 가깝다. -->
         <nexa:NexaTheme Density="Compact" Profile="nexa-default" />
       </ResourceDictionary.MergedDictionaries>
 
@@ -25,7 +23,7 @@
   <DockPanel>
     <!-- ───────── 머리 ───────── -->
     <Border DockPanel.Dock="Top" Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}"
-            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}" BorderThickness="0,0,0,1" Padding="20,12">
+            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}" BorderThickness="0,0,0,1" Padding="20,12">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <nexa:ButtonWidget x:Name="NewButton" Content="새로" Icon="{x:Static nexa:Icons.Add}" Click="OnNew" ToolTip="빈 설정으로 시작" />
@@ -47,7 +45,7 @@
 
     <!-- ───────── 아래 줄 ───────── -->
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}"
-            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}" BorderThickness="0,1,0,0" Padding="20,12">
+            BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}" BorderThickness="0,1,0,0" Padding="20,12">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="CloseButton" Content="닫기" Click="OnCloseClick" IsCancel="True" MinWidth="72" />
@@ -71,7 +69,7 @@
       </Grid.ColumnDefinitions>
 
       <!-- ───────── 장치 목록 ───────── -->
-      <Border Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}" BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Border}}"
+      <Border Background="{DynamicResource {x:Static nexa:ThemeKeys.Surface}}" BorderBrush="{DynamicResource {x:Static nexa:ThemeKeys.Divider}}"
               BorderThickness="0,0,1,0">
         <DockPanel Margin="16,14">
           <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">

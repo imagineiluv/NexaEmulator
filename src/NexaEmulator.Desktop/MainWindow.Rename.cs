@@ -29,7 +29,7 @@ namespace NexaEmulator.Desktop
         {
             if (!(EditingCatalog is TagCatalog catalog)) return;
             RenameInFiles((workflows, expectations, ofDevice, backup) => new RenameWindow("IOName을 블록 이름으로 바꾸기",
-                "워크플로우와 기대 시험 파일에 적은 IOName을 MAP의 블록 이름으로 바꾼다. 조건·목록·값의 자리표시까지 바꾸고 뜻은 그대로다. 모두 바꾸면 설정에서 IOConfig를 빼도 된다.",
+                "워크플로우와 기대 시험 파일의 IOName을 MAP의 블록 이름으로 변경. 조건, 목록, 값의 자리표시도 함께 바뀌고 뜻은 그대로 유지. 모두 바꾸면 설정에서 IOConfig 제외 가능.",
                 RenamePlan.Create(workflows, expectations, ofDevice, skipped => TagRenamer.ToBlockNames(catalog, skipped)), backup, _layout));
         }
 
@@ -42,7 +42,7 @@ namespace NexaEmulator.Desktop
                 var missing = new MissingNameList(fixes, catalog);
                 if (missing.Rows.Count > 0)
                     return new RenameWindow("MAP에 없는 이름 고치기",
-                        "워크플로우와 기대 시험 파일에 적혔지만 MAP에 없는 블록과 항목이다. 대신 쓸 이름을 고르면 그 이름을 쓰는 모든 파일에서 바꾼다.", missing, backup, _layout);
+                        "워크플로우와 기대 시험 파일에 있지만 MAP에 없는 블록과 항목. 대신 쓸 이름을 고르면 그 이름을 쓰는 모든 파일에 적용.", missing, backup, _layout);
                 if (fixes.Notes.Count == 0) Notify(NoticeLevel.Success, "워크플로우에 적은 이름이 모두 MAP에 있다");
                 else Notify(NoticeLevel.Warning, "MAP에 없는 이름은 없지만 읽지 못한 파일이 있다", string.Join(Environment.NewLine, fixes.Notes));
                 return null;
@@ -104,7 +104,7 @@ namespace NexaEmulator.Desktop
                 var source = WorkflowModel.Load(path);
                 var (from, to) = WorkflowCopy.Suggest(source, path, catalog, engine.Workflows);
                 var window = new RenameWindow("번호 바꿔 복제: " + source.Name,
-                    "이름, id, 설명, 블록 이름에 든 글을 새 글로 바꾼 사본을 만든다. 번호가 여럿이면 앞 글까지 적는다(PORT01 → PORT02). 값이나 기록 글은 바꾸지 않는다.",
+                    "이름, id, 설명, 블록 이름에 든 글을 새 글로 바꾼 사본 만들기. 번호가 여럿이면 앞 글까지 입력(예: PORT01 → PORT02). 값과 기록 글은 그대로 유지.",
                     from, to, (a, b) => WorkflowCopy.Create(source, path, a, b, catalog, engine.Workflows), _layout) { Owner = this };
                 if (window.ShowDialog() != true) return;
                 var report = window.Plan.Apply(engine.Folder);
