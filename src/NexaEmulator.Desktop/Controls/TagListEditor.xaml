@@ -3,13 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:NexaEmulator.Desktop.Controls"
              xmlns:vm="clr-namespace:NexaEmulator.Desktop.ViewModels"
+             xmlns:nexa="urn:nexaframework:design"
              x:Name="Root" Focusable="False">
   <UserControl.Resources>
-    <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource Nx.IconButton}">
-      <Setter Property="Width" Value="24" />
-      <Setter Property="Height" Value="28" />
-      <Setter Property="FontSize" Value="{StaticResource Nx.FontCaption}" />
-    </Style>
+    
     <!-- 빈 글 칸에 무엇을 적는지 보이는 흐린 글 -->
     <Style x:Key="CellHint" TargetType="TextBlock">
       <Setter Property="Margin" Value="11,0,6,0" />
@@ -21,7 +18,7 @@
   </UserControl.Resources>
   <StackPanel>
     <DockPanel MinHeight="28">
-      <Button x:Name="ModeButton" DockPanel.Dock="Right" Style="{StaticResource Nx.GhostButton}" Padding="8,2" MinHeight="24" FontSize="{StaticResource Nx.FontSmall}"
+      <Button x:Name="ModeButton" DockPanel.Dock="Right" nexa:Appearance.FillMode="Flat" Padding="8,2" MinHeight="24" FontSize="{StaticResource Nx.FontSmall}"
               VerticalAlignment="Center" Click="OnToggleMode" />
       <TextBlock Text="{Binding Label, ElementName=Root}" ToolTip="{Binding Help, ElementName=Root}" Style="{StaticResource Nx.FormLabel}" />
     </DockPanel>
@@ -33,9 +30,9 @@
             <Border Background="{DynamicResource Nx.SurfaceAlt}" CornerRadius="6" Padding="6" Margin="0,0,0,6">
               <StackPanel>
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="&#xE711;" Click="OnRemove" ToolTip="이 줄 빼기" />
-                  <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="&#xE70D;" Click="OnMoveDown" ToolTip="아래로" />
-                  <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="&#xE70E;" Click="OnMoveUp" ToolTip="위로" />
+                  <nexa:ButtonWidget DockPanel.Dock="Right" FillMode="Flat" MinWidth="24" Width="26" Icon="{x:Static nexa:Icons.Close}" Click="OnRemove" ToolTip="이 줄 빼기" AutomationProperties.Name="이 줄 빼기" />
+                  <nexa:ButtonWidget DockPanel.Dock="Right" FillMode="Flat" MinWidth="24" Width="26" Icon="{x:Static nexa:Icons.ChevronDown}" Click="OnMoveDown" ToolTip="아래로" AutomationProperties.Name="아래로" />
+                  <nexa:ButtonWidget DockPanel.Dock="Right" FillMode="Flat" MinWidth="24" Width="26" Icon="{x:Static nexa:Icons.ChevronUp}" Click="OnMoveUp" ToolTip="위로" AutomationProperties.Name="위로" />
                   <controls:TagPicker x:Name="TagBox" Text="{Binding Tag, Mode=TwoWay}" CatalogSource="{Binding CatalogSource}" Hint="{Binding TagHint}" ToolTip="{Binding TagTip}"
                                       AutomationProperties.Name="줄의 태그" />
                 </DockPanel>
@@ -47,7 +44,7 @@
                   </Grid.ColumnDefinitions>
                   <Grid Visibility="{Binding IsRead, Converter={StaticResource Nx.BoolToVisibility}}">
                     <TextBox x:Name="VariableBox" Text="{Binding Variable, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="줄의 변수"
-                             ToolTip="값을 넣을 변수. 뒤에서 {$이름}으로 쓴다. 항목이 *이면 항목 이름 앞에 붙일 글" />
+                             ToolTip="값을 넣을 변수. 뒤에서 {$이름}으로 사용. 항목이 *이면 항목 이름 앞에 붙일 글" />
                     <TextBlock Text="변수">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource CellHint}">
@@ -97,7 +94,7 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Button x:Name="AddButton" HorizontalAlignment="Left" Padding="8,2" MinHeight="26" FontSize="{StaticResource Nx.FontSmall}" Click="OnAdd" />
+      <Button x:Name="AddButton" nexa:Appearance.FillMode="Subtle" HorizontalAlignment="Left" Padding="8,2" MinHeight="26" FontSize="{StaticResource Nx.FontSmall}" Click="OnAdd" />
     </StackPanel>
 
     <StackPanel x:Name="TextPanel" Visibility="Collapsed">

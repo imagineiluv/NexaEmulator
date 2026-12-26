@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using NexaFramework.Design.Wpf;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Tags;
@@ -208,7 +209,7 @@ namespace NexaEmulator.Desktop
                     {
                         var row = new PropertyRow(property, node.GetText(property.Name)) { NodeTag = node.GetText("tag") };
                         row.CatalogSource = () => EditingCatalog;
-                        if (row.Info.Kind == NodePropertyKind.Tag && UsesIoNames) row.Note = " · IOName도 된다";
+                        if (row.Info.Kind == NodePropertyKind.Tag && UsesIoNames) row.Note = " · IOName도 가능";
                         row.PropertyChanged += OnPropertyRowChanged;
                         _properties.Add(row);
                     }
@@ -223,8 +224,8 @@ namespace NexaEmulator.Desktop
                 ShowFieldWarnings();
                 ShowPorts();
                 EdgeHintText.Text = node is null
-                    ? "캔버스에서 노드를 고르면 그 노드에서 나가는 연결을 만든다."
-                    : NodeName(node.Id) + "에서 나가는 연결을 만든다. 포트에 연결이 없으면 그 갈래는 거기서 끝난다.";
+                    ? "캔버스에서 노드를 고른 뒤 나가는 연결 추가"
+                    : NodeName(node.Id) + "에서 나가는 연결. 연결 없는 포트의 갈래는 거기서 끝.";
                 EdgePortBox.ItemsSource = node?.OutputPorts ?? (IReadOnlyList<string>)Array.Empty<string>();
                 EdgePortBox.SelectedIndex = node is null ? -1 : 0;
                 EdgeTargetBox.ItemsSource = _editing?.Nodes.Where(n => n != node).Select(n => n.Id).ToList() ?? new List<string>();
@@ -241,7 +242,7 @@ namespace NexaEmulator.Desktop
         {
             var node = _shownNode;
             if (node is null) return;
-            NodeIconText.Text = IconGlyphs.OfNodeType(node.TypeId);
+            NodeIconText.Data = EmulatorIcons.Of(IconGlyphs.OfNodeType(node.TypeId));
             NodeTitleText.Text = string.IsNullOrWhiteSpace(node.Label) ? node.Id : node.Label;
             NodeIdText.Text = node.Id;
             NodeTypeText.Text = node.Type is null ? "알 수 없는 노드 형식 " + node.TypeId : node.Type.DisplayName + "  (" + node.TypeId + ")";

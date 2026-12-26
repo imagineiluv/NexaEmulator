@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using NexaFramework.Design.Wpf;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Workflows;
 
@@ -283,29 +284,28 @@ namespace NexaEmulator.Desktop.Controls
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            var icon = new TextBlock
+            var icon = new IconWidget
             {
-                FontFamily = IconFont,
-                FontSize = FontOf("Nx.FontSubtitle"),
+                Size = 16,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 0, 0),
             };
             switch (state)
             {
                 case NodeVisualState.Running:
-                    icon.Text = IconGlyphs.OfNodeType(node.TypeId);
+                    icon.Data = EmulatorIcons.Of(IconGlyphs.OfNodeType(node.TypeId));
                     icon.Foreground = accent;
                     break;
                 case NodeVisualState.Succeeded:
-                    icon.Text = IconGlyphs.Success;
+                    icon.Data = Icons.Success;
                     icon.Foreground = Brush("Nx.Success");
                     break;
                 case NodeVisualState.Failed:
-                    icon.Text = IconGlyphs.Error;
+                    icon.Data = Icons.Danger;
                     icon.Foreground = Brush("Nx.Danger");
                     break;
                 default:
-                    icon.Text = IconGlyphs.OfNodeType(node.TypeId);
+                    icon.Data = EmulatorIcons.Of(IconGlyphs.OfNodeType(node.TypeId));
                     icon.Foreground = Brush("Nx.TextSubtle");
                     break;
             }

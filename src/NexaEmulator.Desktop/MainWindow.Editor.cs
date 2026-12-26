@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using NexaFramework.Design.Wpf;
 using NexaEmulator.Desktop.Controls;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
@@ -73,7 +74,7 @@ namespace NexaEmulator.Desktop
             _dirty = _history is null || !_history.IsAtSaved;
             UpdateUndoButtons();
             ShowWorkflowInfo();
-            SetStatus((_dirty ? "저장 안 한 변경: " : "저장한 내용과 같다: ") + _editing.Name);
+            SetStatus((_dirty ? "저장 안 한 변경: " : "저장한 내용과 같음: ") + _editing.Name);
         }
 
         private bool ConfirmDiscard()
@@ -96,7 +97,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex)
             {
-                Notify(NoticeLevel.Error, "저장하지 못했다: " + _editing.Name, _editingPath + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "저장 실패: " + _editing.Name, _editingPath + Environment.NewLine + ex.Message);
                 return false;
             }
 
@@ -106,7 +107,7 @@ namespace NexaEmulator.Desktop
             _device?.Engine?.Reload();
             var (_, errors) = _editing.Compile();
             if (errors.Count > 0)
-                Notify(NoticeLevel.Warning, "저장했지만 오류가 " + errors.Count + "개 있어 실행되지 않는다: " + _editing.Name, string.Join(Environment.NewLine, errors));
+                Notify(NoticeLevel.Warning, "저장됨. 오류 " + errors.Count + "개로 실행 안 됨: " + _editing.Name, string.Join(Environment.NewLine, errors));
             else SetStatus("저장: " + _editingPath);
             return true;
         }
@@ -126,7 +127,7 @@ namespace NexaEmulator.Desktop
             if (_editing is null) return;
             CommitPendingEdits();
             var (_, errors) = _editing.Compile();
-            var warnings = EditingCatalog is TagCatalog catalog ? _editing.CheckTags(catalog) : new[] { "태그는 검사하지 못했다: " + (_editorCatalog.Error ?? "고른 장치가 없다.") };
+            var warnings = EditingCatalog is TagCatalog catalog ? _editing.CheckTags(catalog) : new[] { "태그 검사 실패: " + (_editorCatalog.Error ?? "고른 장치 없음") };
             var lines = errors.Select(error => "오류: " + error).Concat(warnings.Select(warning => "경고: " + warning)).ToList();
             if (lines.Count == 0) Notify(NoticeLevel.Success, "검사: " + _editing.Name + " — 문제 없음");
             else
@@ -143,7 +144,7 @@ namespace NexaEmulator.Desktop
             CommitPendingEdits();
             if (_dirty)
             {
-                var answer = MessageBox.Show(this, "실행은 저장된 파일로 한다. 먼저 저장할까?", "실행", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                var answer = MessageBox.Show(this, "저장하지 않은 변경 있음. 저장하고 실행?", "실행", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
                 if (answer == MessageBoxResult.Cancel) return;
                 if (answer == MessageBoxResult.Yes && !SaveEditing()) return;
             }
@@ -170,12 +171,12 @@ namespace NexaEmulator.Desktop
         {
             var entry = EditingEntry;
             var paused = entry?.IsPaused == true;
-            PauseWorkflowIcon.Text = paused ? IconGlyphs.Play : IconGlyphs.Stop;
-            PauseWorkflowText.Text = paused ? "재개" : "정지";
+            PauseWorkflowButton.Icon = paused ? Icons.Play : EmulatorIcons.Stop;
+            PauseWorkflowButton.Content = paused ? "재개" : "정지";
             AutomationProperties.SetName(PauseWorkflowButton, paused ? "워크플로우 재개" : "워크플로우 정지");
             PauseWorkflowButton.ToolTip = paused
-                ? "자동 실행(트리거)을 다시 켠다"
-                : "돌고 있는 실행을 멈추고 자동 실행(트리거)도 멈춘다";
+                ? "자동 실행(트리거) 다시 켜기"
+                : "진행 중인 실행과 자동 실행(트리거) 모두 정지";
             PauseWorkflowButton.IsEnabled = entry != null && entry.IsRunnable &&
                                             (paused || entry.IsRunning || entry.HasPendingRun || entry.Trigger.Kind != TriggerKind.Manual);
         }
@@ -198,12 +199,12 @@ namespace NexaEmulator.Desktop
             if (entry.IsPaused)
             {
                 engine.Resume(path);
-                SetStatus("재개했다: " + entry.Name + " — 자동 실행을 다시 켰다.");
+                SetStatus("재개: " + entry.Name + ". 자동 실행 켜짐.");
             }
             else
             {
                 engine.Pause(path);
-                SetStatus("정지했다: " + entry.Name + " — 자동 실행을 멈췄다. 재개하면 다시 켠다.");
+                SetStatus("정지: " + entry.Name + ". 자동 실행 꺼짐, 재개하면 다시 켜짐.");
             }
 
             var row = _workflowRows.FirstOrDefault(r => PathEquals(r.Entry.FilePath, path));

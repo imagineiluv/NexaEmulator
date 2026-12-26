@@ -137,13 +137,13 @@ namespace NexaEmulator.Desktop.Controls
                 try
                 {
                     var lines = ListText.Parse(Kind, Text, NodeTag);
-                    if (lines.Count > MaxTableRows && !_tableAnyway) note = "줄이 " + lines.Count + "개라 글로 보인다.";
+                    if (lines.Count > MaxTableRows && !_tableAnyway) note = "줄이 " + lines.Count + "개라 글로 표시";
                     else if (!s_preferText)
                         foreach (var line in lines) Rows.Add(NewRow(line));
                 }
                 catch (FormatException ex)
                 {
-                    note = "표로 보려면 먼저 글을 고친다: " + ex.Message;
+                    note = "표로 보려면 글 수정 필요: " + ex.Message;
                 }
 
                 ShowMode(s_preferText || note != null, note);

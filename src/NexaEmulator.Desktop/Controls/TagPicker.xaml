@@ -2,14 +2,15 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:common="clr-namespace:NexaOps.Common.Wpf;assembly=NexaOps.Common.Wpf"
+             xmlns:nexa="urn:nexaframework:design"
              x:Name="Root" Focusable="False">
   <Grid>
     <TextBox x:Name="Box" PreviewKeyDown="OnBoxKeyDown" TextChanged="OnBoxTextChanged" LostKeyboardFocus="OnBoxLostFocus" Padding="8,0,28,0"
              common:FieldError.Text="{Binding ErrorText, ElementName=Root}" />
     <TextBlock x:Name="HintText" Margin="11,0,28,0" VerticalAlignment="Center" Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
     <!-- 콤보 상자의 화살표가 아니라 돋보기다: 치면 찾는 칸이라는 것이 보여야 한다. -->
-    <Button x:Name="OpenButton" Style="{StaticResource Nx.IconButton}" HorizontalAlignment="Right" Content="&#xE721;" FontSize="{StaticResource Nx.FontSmall}"
-            Focusable="False" Width="28" MinWidth="0" Padding="0" Click="OnOpenClick" ToolTip="찾기: 칸에 이름·항목·주소 일부를 친다. 누르면 모두 보인다 (Ctrl+Space)" AutomationProperties.Name="찾기" />
+    <nexa:ButtonWidget x:Name="OpenButton" FillMode="Flat" HorizontalAlignment="Right" Icon="{x:Static nexa:Icons.Search}"
+            Focusable="False" Width="28" MinWidth="0" MinHeight="0" Margin="2" Click="OnOpenClick" ToolTip="찾기: 칸에 이름, 항목, 주소 일부 입력. 누르면 모두 표시 (Ctrl+Space)" AutomationProperties.Name="찾기" />
     <Popup x:Name="List" PlacementTarget="{Binding ElementName=Box}" Placement="Bottom" StaysOpen="True" AllowsTransparency="True" Focusable="False">
       <Border Background="{DynamicResource Nx.Surface}" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" CornerRadius="6" Margin="0,4,8,8"
               Padding="4" Width="440">
