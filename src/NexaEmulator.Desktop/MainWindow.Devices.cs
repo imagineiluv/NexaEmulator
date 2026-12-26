@@ -71,7 +71,7 @@ namespace NexaEmulator.Desktop
             else FaultToggleIcon.ClearValue(TextBlock.ForegroundProperty);
             if (faults.IsActive) FaultCard.Visibility = Visibility.Visible;
             FaultStateText.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Nx.TextMuted" : "Nx.Danger");
-            FaultStateText.Text = error != null ? "! " + error : faults.IsActive ? "지금: " + faults.Describe() : "지금 넣는 이상이 없다.";
+            FaultStateText.Text = error != null ? "! " + error : faults.IsActive ? "지금: " + faults.Describe() : "지금 넣는 이상 없음";
         }
 
         private void OnApplyFaults(object sender, RoutedEventArgs e)
@@ -96,14 +96,14 @@ namespace NexaEmulator.Desktop
                 };
                 if (faults.Response == FaultResponse.ErrorEndCode)
                 {
-                    if (!CommFaults.TryParseEndCode(FaultEndCodeBox.Text, out var code)) throw new FormatException("오류 코드는 C059 같은 16진수다.");
+                    if (!CommFaults.TryParseEndCode(FaultEndCodeBox.Text, out var code)) throw new FormatException("오류 코드는 C059 같은 16진수로 입력.");
                     faults.EndCode = code;
                 }
 
                 device.SetFaults(faults);
                 var applied = device.Faults;
                 ShowFaultState(applied, null);
-                AddNotice(runtime, applied.IsActive ? "통신 이상을 켰다: " + applied.Describe() : "통신 이상을 모두 껐다.");
+                AddNotice(runtime, applied.IsActive ? "통신 이상 켜짐: " + applied.Describe() : "통신 이상 모두 꺼짐");
                 SetStatus(runtime.Name + " 통신 이상: " + applied.Describe());
             }
             catch (Exception ex) when (ex is FormatException || ex is ArgumentException || ex is KeyNotFoundException)
@@ -118,7 +118,7 @@ namespace NexaEmulator.Desktop
             var trimmed = text.Trim();
             if (trimmed.Length == 0) return 0;
             if (!int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
-                throw new FormatException(what + "는 정수로 적는다: '" + text + "'");
+                throw new FormatException(what + "는 정수로 입력: '" + text + "'");
             return value;
         }
 
@@ -133,8 +133,8 @@ namespace NexaEmulator.Desktop
             var wasActive = device.Faults.IsActive;
             device.SetFaults(new CommFaults());
             ShowFaults();
-            if (wasActive) AddNotice(runtime, "통신 이상을 모두 껐다.");
-            SetStatus(runtime.Name + " 통신 이상을 모두 껐다.");
+            if (wasActive) AddNotice(runtime, "통신 이상 모두 꺼짐");
+            SetStatus(runtime.Name + " 통신 이상 모두 꺼짐");
         }
 
         private void OnDisconnectClients(object sender, RoutedEventArgs e)
@@ -170,12 +170,12 @@ namespace NexaEmulator.Desktop
             if (runtime is null)
             {
                 dotKey = "Nx.TextSubtle";
-                DeviceSummaryText.Text = _host is null ? "장치 없음" : "장치를 고른다";
+                DeviceSummaryText.Text = _host is null ? "장치 없음" : "장치 선택 필요";
             }
             else if (device is null)
             {
                 dotKey = "Nx.Danger";
-                DeviceSummaryText.Text = runtime.Name + " 시작하지 못했다";
+                DeviceSummaryText.Text = runtime.Name + " 시작 실패";
             }
             else
             {

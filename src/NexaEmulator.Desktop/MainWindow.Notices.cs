@@ -30,7 +30,7 @@ namespace NexaEmulator.Desktop
             StatusText.Text = notice.Time.ToString("HH:mm:ss ", CultureInfo.InvariantCulture) + title;
             StatusText.SetResourceReference(TextBlock.ForegroundProperty,
                 level == NoticeLevel.Error ? "Nx.Danger" : level == NoticeLevel.Warning ? "Nx.Warning" : "Nx.TextMuted");
-            if (notice.ShowsBar) NoticeBar.Show(notice);
+            if (notice.ShowsBar) NoticeBar.Show(DesignTheme.ToneOf(level), title, notice.Detail);
             if (NoticePopup.IsOpen) ShowNoticeList();
         }
 
@@ -76,7 +76,7 @@ namespace NexaEmulator.Desktop
         {
             _notices.Clear();
             ShowNoticeList();
-            NoticeBar.Hide();
+            NoticeBar.Close();
             ClearNoticesButton.Focus();
         }
 
@@ -101,7 +101,7 @@ namespace NexaEmulator.Desktop
             Post(() =>
             {
                 InsertComm(CommRow.ForNotice("에뮬레이터", "오류 — " + e.Source + ": " + e.Message));
-                Notify(NoticeLevel.Error, "에뮬레이터 오류: " + e.Source, e.Message + Environment.NewLine + "통신 기록과 기록 파일에도 남겼다.");
+                Notify(NoticeLevel.Error, "에뮬레이터 오류: " + e.Source, e.Message + Environment.NewLine + "통신 기록과 기록 파일에도 저장됨");
             });
         }
 

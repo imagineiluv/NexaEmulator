@@ -64,7 +64,7 @@ namespace NexaEmulator.Tests
             await using var local = new PlcDevice("LOADER", IPAddress.Loopback, 0, catalog);
             await using var any = new PlcDevice("MAIN", IPAddress.Any, 0, catalog);
             var devices = new[] { local, any };
-            Assert.StartsWith("접속을 받는 장치가 없다.", CommRow.DescribeEmpty(devices));
+            Assert.StartsWith("접속을 받는 장치 없음.", CommRow.DescribeEmpty(devices));
 
             await any.StartAsync();
             var text = CommRow.DescribeEmpty(devices);
@@ -79,7 +79,7 @@ namespace NexaEmulator.Tests
             using var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, local.LocalEndPoint.Port);
             await TestSupport.EventuallyAsync(() => local.ConnectedClientCount == 1, "클라이언트가 붙지 않았다");
-            Assert.StartsWith("아직 보일 기록이 없다. 클라이언트가 값을 쓰면", CommRow.DescribeEmpty(devices));
+            Assert.StartsWith("아직 기록 없음. 클라이언트가 값을 쓰면", CommRow.DescribeEmpty(devices));
         }
 
         [Theory]
