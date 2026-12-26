@@ -11,6 +11,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Microsoft.Win32;
+using NexaEmulator.Desktop.Controls;
+using NexaFramework.Design.Wpf;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Workflows;
@@ -46,8 +48,8 @@ namespace NexaEmulator.Desktop
             var summary = "MAP " + device.Catalog.Blocks.Count + "블록" + (device.Catalog.IoTags.Count > 0 ? ", IOConfig " + device.Catalog.IoTags.Count + "태그." : ".");
             var initValues = _device!.InitValues;
             var snapshot = _device.Snapshot;
-            if (initValues.Written.Count > 0) summary += " 띄울 때 IOConfig 초기값 " + initValues.Written.Count + "개를 썼다.";
-            if (snapshot.Written.Count > 0) summary += " 띄울 때 메모리 상태 파일에서 블록 " + snapshot.Written.Count + "개를 썼다.";
+            if (initValues.Written.Count > 0) summary += " 시작할 때 IOConfig 초기값 " + initValues.Written.Count + "개 적용.";
+            if (snapshot.Written.Count > 0) summary += " 시작할 때 메모리 상태 파일에서 블록 " + snapshot.Written.Count + "개 적용.";
             var warnings = device.Catalog.Warnings.Concat(initValues.Problems).Concat(snapshot.Problems).ToList();
             if (warnings.Count == 0)
                 ShowTagWarnings(summary + " 경고 없음.", false);
@@ -61,15 +63,15 @@ namespace NexaEmulator.Desktop
         {
             var hasIoNames = _device?.Device?.Catalog.IoTags.Count > 0;
             _gridLayouts[TagGrid].SetAvailable(TagIoNameColumn, hasIoNames);
-            TagSearchHint.Text = hasIoNames ? "블록, IOName, 항목, 주소 검색…" : "블록, 항목, 주소 검색…";
+            Appearance.SetPlaceholder(TagSearchBox, hasIoNames ? "블록, IOName, 항목, 주소 검색…" : "블록, 항목, 주소 검색…");
             _gridLayouts[WatchGrid].SetAvailable(WatchIoNameColumn, _host?.Devices.Any(d => d.Device?.Catalog.IoTags.Count > 0) == true);
         }
 
         private void ShowTagWarnings(string text, bool warning)
         {
             TagWarningsBox.Text = text;
-            TagWarningsIcon.Text = warning ? "" : "";
-            TagWarningsIcon.SetResourceReference(TextBlock.ForegroundProperty, warning ? "Nx.Warning" : "Nx.TextMuted");
+            TagWarningsIcon.Data = warning ? Icons.Warning : Icons.Info;
+            TagWarningsIcon.SetResourceReference(IconWidget.ForegroundProperty, warning ? "Nx.Warning" : "Nx.TextMuted");
             TagWarningsBox.SetResourceReference(ForegroundProperty, warning ? "Nx.Warning" : "Nx.TextMuted");
         }
 
@@ -108,7 +110,7 @@ namespace NexaEmulator.Desktop
                 box.SetResourceReference(BackgroundProperty, "Nx.DangerSoft");
                 box.ToolTip = ex.Message;
                 AutomationProperties.SetItemStatus(box, "오류: " + ex.Message);
-                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + " 값을 쓰지 못했다: " + ex.Message, "칸을 고치거나 Esc로 되돌린다.");
+                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + " 쓰기 실패: " + ex.Message, "값을 수정하거나 Esc로 되돌리기");
                 return;
             }
 
@@ -120,7 +122,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             if (device is null)
             {
-                Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 상태를 저장하지 못한다.");
+                Notify(NoticeLevel.Warning, "실행 중인 장치가 없어 상태 저장 불가. 장치 시작 확인.");
                 return;
             }
 
@@ -140,20 +142,20 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "메모리 상태를 저장하지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "메모리 상태 저장 실패", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
         /// <summary>IOConfig의 초기값을 메모리 상태 파일로 저장한다. 그 파일을 시작 값으로 쓰면 IOConfig가 없어도 된다.</summary>
         private void OnExportInitValues(object sender, RoutedEventArgs e)
         {
-            var device = TagListDevice("내보내지");
+            var device = TagListDevice("내보내기");
             if (device is null) return;
             var problems = new List<string>();
             var snapshot = InitValues.ToSnapshot(device.Name, device.Catalog, problems);
             if (snapshot.Blocks.Count == 0)
             {
-                Notify(NoticeLevel.Warning, "내보낼 IOConfig 초기값이 없다", string.Join(Environment.NewLine, problems));
+                Notify(NoticeLevel.Warning, "내보낼 IOConfig 초기값 없음", string.Join(Environment.NewLine, problems));
                 return;
             }
 
@@ -171,12 +173,12 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "IOConfig 초기값을 내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "IOConfig 초기값 내보내기 실패", dialog.FileName + Environment.NewLine + ex.Message);
                 return;
             }
 
-            var text = "블록 " + snapshot.Blocks.Count + "개의 초기값을 저장했다: " + Path.GetFileName(dialog.FileName);
-            const string next = "설정 편집에서 이 장치의 \"메모리 상태\"로 고르면 띄울 때 쓴다.";
+            var text = "블록 " + snapshot.Blocks.Count + "개의 초기값 저장됨: " + Path.GetFileName(dialog.FileName);
+            const string next = "설정 편집에서 이 장치의 \"메모리 상태\"로 고르면 시작할 때 적용";
             if (problems.Count == 0) Notify(NoticeLevel.Success, text, next);
             else Notify(NoticeLevel.Warning, text + ", " + problems.Count + "개는 건너뜀", string.Join(Environment.NewLine, problems.Concat(new[] { next })));
         }
@@ -186,7 +188,7 @@ namespace NexaEmulator.Desktop
             var device = _device?.Device;
             if (device is null)
             {
-                Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 상태를 불러오지 못한다.");
+                Notify(NoticeLevel.Warning, "실행 중인 장치가 없어 상태 불러오기 불가. 장치 시작 확인.");
                 return;
             }
 
@@ -200,12 +202,12 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is System.Text.Json.JsonException)
             {
-                Notify(NoticeLevel.Error, "메모리 상태를 불러오지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "메모리 상태 불러오기 실패", dialog.FileName + Environment.NewLine + ex.Message);
                 return;
             }
 
             RefreshTagValues();
-            var text = device.Name + "에 블록 " + report.Written.Count + "개를 썼다: " + Path.GetFileName(dialog.FileName);
+            var text = device.Name + "에 블록 " + report.Written.Count + "개 적용됨: " + Path.GetFileName(dialog.FileName);
             if (report.Problems.Count == 0)
             {
                 SetStatus(text);
@@ -231,7 +233,7 @@ namespace NexaEmulator.Desktop
         private PlcDevice? TagListDevice(string action)
         {
             var device = _device?.Device;
-            if (device is null) Notify(NoticeLevel.Warning, "떠 있는 장치가 없어 목록을 " + action + " 못한다.");
+            if (device is null) Notify(NoticeLevel.Warning, "실행 중인 장치가 없어 목록 " + action + " 불가. 장치 시작 확인.");
             return device;
         }
 
@@ -242,16 +244,16 @@ namespace NexaEmulator.Desktop
             return _tagView.Cast<TagRow>().Select(r => new TagListEntry(device.Name, r.IoNames, r.BlockName, r.ItemName, r.Address, r.Representation, r.Value)).ToList();
         }
 
-        private string FilteredNote() => TagSearchBox.Text.Trim().Length > 0 ? " 검색으로 거른 행만 꺼냈다." : string.Empty;
+        private string FilteredNote() => TagSearchBox.Text.Trim().Length > 0 ? " 검색으로 거른 행만 포함." : string.Empty;
 
         private void OnCopyTagList(object sender, RoutedEventArgs e)
         {
-            var device = TagListDevice("꺼내지");
+            var device = TagListDevice("꺼내기");
             if (device is null) return;
             var entries = VisibleTagEntries(device);
             if (entries.Count == 0)
             {
-                Notify(NoticeLevel.Warning, "꺼낼 행이 없다.", "검색 칸을 비우면 모든 행이 보인다.");
+                Notify(NoticeLevel.Warning, "꺼낼 행 없음", "검색 칸을 비우면 모든 행 표시");
                 return;
             }
 
@@ -261,16 +263,16 @@ namespace NexaEmulator.Desktop
             }
             catch (ExternalException ex)
             {
-                Notify(NoticeLevel.Error, "클립보드에 넣지 못했다", ex.Message);
+                Notify(NoticeLevel.Error, "클립보드 복사 실패", ex.Message);
                 return;
             }
 
-            SetStatus(device.Name + " 태그 " + entries.Count + "행을 복사했다(탭 구분, 엑셀에 바로 붙는다)." + FilteredNote());
+            SetStatus(device.Name + " 태그 " + entries.Count + "행 복사됨(탭 구분, 엑셀에 바로 붙이기 가능)." + FilteredNote());
         }
 
         private void OnExportTagList(object sender, RoutedEventArgs e)
         {
-            var device = TagListDevice("꺼내지");
+            var device = TagListDevice("꺼내기");
             if (device is null) return;
             var entries = VisibleTagEntries(device);
             var dialog = new SaveFileDialog
@@ -289,13 +291,13 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "목록을 내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "목록 내보내기 실패", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
         private void OnPasteTagList(object sender, RoutedEventArgs e)
         {
-            var device = TagListDevice("넣지");
+            var device = TagListDevice("넣기");
             if (device is null) return;
             string text;
             try
@@ -304,13 +306,13 @@ namespace NexaEmulator.Desktop
             }
             catch (ExternalException ex)
             {
-                Notify(NoticeLevel.Error, "클립보드를 읽지 못했다", ex.Message);
+                Notify(NoticeLevel.Error, "클립보드 읽기 실패", ex.Message);
                 return;
             }
 
             if (text.Trim().Length == 0)
             {
-                Notify(NoticeLevel.Warning, "클립보드에 글이 없다.", "엑셀에서 블록·항목·값 열을 머리줄과 함께 복사한 뒤 다시 누른다.");
+                Notify(NoticeLevel.Warning, "클립보드가 비어 있음", "엑셀에서 블록, 항목, 값 열을 머리줄과 함께 복사한 뒤 다시 시도");
                 return;
             }
 
@@ -319,7 +321,7 @@ namespace NexaEmulator.Desktop
 
         private void OnImportTagList(object sender, RoutedEventArgs e)
         {
-            var device = TagListDevice("넣지");
+            var device = TagListDevice("넣기");
             if (device is null) return;
             var dialog = new OpenFileDialog
             {
@@ -339,7 +341,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "목록 파일을 읽지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "목록 파일 읽기 실패", dialog.FileName + Environment.NewLine + ex.Message);
                 return;
             }
 
@@ -352,33 +354,33 @@ namespace NexaEmulator.Desktop
             var plan = TagValueList.Plan(device, text);
             if (plan.Problem != null)
             {
-                Notify(NoticeLevel.Warning, "목록을 읽지 못했다: " + source, plan.Problem);
+                Notify(NoticeLevel.Warning, "목록 읽기 실패: " + source, plan.Problem);
                 return;
             }
 
             var preview = new TagImportWindow(plan, source, _layout) { Owner = this };
             if (preview.ShowDialog() != true)
             {
-                SetStatus("목록 넣기를 취소했다. 아무것도 쓰지 않았다.");
+                SetStatus("목록 넣기 취소. 쓴 값 없음.");
                 return;
             }
 
             if (!ReferenceEquals(_device?.Device, device))
             {
-                Notify(NoticeLevel.Warning, "미리 보는 동안 장치가 바뀌어 쓰지 않았다.", "목록을 다시 넣는다.");
+                Notify(NoticeLevel.Warning, "미리 보는 동안 장치가 바뀌어 쓰기 취소", "목록 다시 넣기 필요");
                 return;
             }
 
             var report = plan.Apply(device);
             RefreshTagValues();
-            var summary = device.Name + "에 값 " + report.Written.Count + "개를 썼다(" + source + ")" + (plan.Skipped > 0 ? ", 건너뛴 줄 " + plan.Skipped + "개" : string.Empty);
+            var summary = device.Name + "에 값 " + report.Written.Count + "개 적용됨(" + source + ")" + (plan.Skipped > 0 ? ", 건너뛴 줄 " + plan.Skipped + "개" : string.Empty);
             if (report.Problems.Count == 0)
             {
                 SetStatus(summary + ".");
                 return;
             }
 
-            Notify(NoticeLevel.Warning, summary + ", " + report.Problems.Count + "개는 쓰지 못했다", string.Join(Environment.NewLine, report.Problems));
+            Notify(NoticeLevel.Warning, summary + ", " + report.Problems.Count + "개는 실패", string.Join(Environment.NewLine, report.Problems));
         }
 
         // ───────────────────────── 태그를 노드로 ─────────────────────────
@@ -422,13 +424,13 @@ namespace NexaEmulator.Desktop
             }
             catch (FormatException ex)
             {
-                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + "을 넣지 못했다", ex.Message);
+                Notify(NoticeLevel.Warning, row.BlockName + "." + row.ItemName + " 넣기 실패", ex.Message);
                 return;
             }
 
             if (done is null)
             {
-                SetStatus("이미 그렇게 적혀 있다: " + row.BlockName + "." + row.ItemName);
+                SetStatus("이미 같은 값: " + row.BlockName + "." + row.ItemName);
                 return;
             }
 
@@ -515,8 +517,8 @@ namespace NexaEmulator.Desktop
         {
             var pinned = _device != null && _tagWatches.TryGetValue(_device, out var watch) ? watch.Count : 0;
             WatchSummary.Text = pinned == 0
-                ? "위 표의 핀(고정)을 누른 항목의 값이 바뀔 때마다 한 줄씩 남는다(최근 " + MaxWatchRows.ToString("N0", CultureInfo.InvariantCulture) + "줄)."
-                : "이 장치에서 " + pinned + "개 고정 · " + _watch.Count.ToString("N0", CultureInfo.InvariantCulture) + "줄 · 같은 값을 다시 쓴 것은 남기지 않는다.";
+                ? "최근 " + MaxWatchRows.ToString("N0", CultureInfo.InvariantCulture) + "줄까지"
+                : "이 장치에서 " + pinned + "개 고정 · " + _watch.Count.ToString("N0", CultureInfo.InvariantCulture) + "줄 · 같은 값을 다시 쓴 것은 제외";
         }
 
         private void OnClearWatch(object sender, RoutedEventArgs e)
@@ -545,7 +547,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "내보내기 실패", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
@@ -560,7 +562,6 @@ namespace NexaEmulator.Desktop
 
         private void OnTagSearchChanged(object sender, TextChangedEventArgs e)
         {
-            TagSearchHint.Visibility = TagSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             _tagView?.Refresh();
         }
     }

@@ -157,20 +157,20 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="FocusVisualStyle" Value="{StaticResource Nx.FocusVisual}" />
-      <Setter Property="ToolTip" Value="고정하면 값이 바뀔 때마다 아래 값 기록에 남는다" />
+      <Setter Property="ToolTip" Value="고정하면 값이 바뀔 때마다 아래 값 기록에 저장" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <Border Background="Transparent" Padding="6,2">
-              <TextBlock x:Name="Glyph" FontFamily="{StaticResource Nx.IconFont}" FontSize="{StaticResource Nx.FontBody}" Text="&#xE718;"
-                         Foreground="{DynamicResource Nx.TextSubtle}" />
+              <nexa:IconWidget x:Name="Glyph" Size="14" Data="{x:Static controls:EmulatorIcons.Pin}" Opacity="0.55"
+                               Foreground="{DynamicResource Nx.TextMuted}" />
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Nx.Text}" />
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Glyph" Property="Text" Value="&#xE840;" />
+                <Setter TargetName="Glyph" Property="Opacity" Value="1" />
                 <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Nx.Accent}" />
               </Trigger>
             </ControlTemplate.Triggers>
@@ -303,74 +303,6 @@
       <Setter Property="Padding" Value="10,4,4,4" />
       <Setter Property="ContextMenu" Value="{StaticResource WorkflowMenu}" />
     </Style>
-
-    <Style x:Key="TonePill" TargetType="Border" BasedOn="{StaticResource Nx.Pill}">
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
-      <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.TextMuted}" />
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding Tone}" Value="accent">
-          <Setter Property="Background" Value="{DynamicResource Nx.AccentSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Accent}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Tone}" Value="success">
-          <Setter Property="Background" Value="{DynamicResource Nx.SuccessSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Success}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Tone}" Value="danger">
-          <Setter Property="Background" Value="{DynamicResource Nx.DangerSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Danger}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Tone}" Value="warning">
-          <Setter Property="Background" Value="{DynamicResource Nx.WarningSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Warning}" />
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-
-
-    <Style x:Key="CommPill" TargetType="Border" BasedOn="{StaticResource Nx.Pill}">
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="9,2" />
-      <Setter Property="Background" Value="{DynamicResource Nx.WarningSoft}" />
-      <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Warning}" />
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.Write}">
-          <Setter Property="Background" Value="{DynamicResource Nx.AccentSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Accent}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.HostWrite}">
-          <Setter Property="Background" Value="{DynamicResource Nx.PurpleSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Purple}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.Read}">
-          <Setter Property="Background" Value="{DynamicResource Nx.SurfaceAlt}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.TextMuted}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.Connect}">
-          <Setter Property="Background" Value="{DynamicResource Nx.SuccessSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Success}" />
-        </DataTrigger>
-        <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:CommKind.Disconnect}">
-          <Setter Property="Background" Value="{DynamicResource Nx.DangerSoft}" />
-          <Setter Property="TextElement.Foreground" Value="{DynamicResource Nx.Danger}" />
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-
-
-    <Style x:Key="MonoCell" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource Nx.MonoFont}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="common:TrimmedToolTip.IsEnabled" Value="True" />
-    </Style>
-
-
-    <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
-      <Setter Property="Foreground" Value="{DynamicResource Nx.TextMuted}" />
-    </Style>
-
     </ResourceDictionary>
   </Window.Resources>
 
@@ -1077,18 +1009,13 @@
 
         <!-- ── 진행 ── -->
         <TabItem Header="진행">
-          <DockPanel Margin="20,16,20,18">
+          <DockPanel Margin="16,12,16,12">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-              <Button DockPanel.Dock="Right" Click="OnClearRuns">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74D;" />
-                  <TextBlock Text="지우기" />
-                </StackPanel>
-              </Button>
+              <nexa:ButtonWidget FillMode="Subtle" DockPanel.Dock="Right" Click="OnClearRuns" Content="지우기" Icon="{x:Static nexa:Icons.Delete}" />
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="워크플로우 진행" Style="{StaticResource Nx.H2}" />
                 <TextBlock x:Name="RunCountText" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="10,0,24,0" />
-                <CheckBox x:Name="HideIntervalRunsBox" Style="{StaticResource Nx.Switch}" IsChecked="True" Content="간격 트리거 실행 숨기기" />
+                <nexa:SwitchWidget x:Name="HideIntervalRunsBox" IsChecked="True" Content="간격 트리거 실행 숨기기" />
               </StackPanel>
             </DockPanel>
             <!-- 고른 실행에서 이름 안의 변수를 푼 것. 없으면 숨는다. -->
@@ -1101,81 +1028,31 @@
               </DockPanel>
             </Border>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="RunGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected"
+              <DataGrid x:Name="RunGrid" nexa:TableAppearance.EmptyText="진행 기록 없음. 워크플로우를 실행하면 여기에 표시" CanUserSortColumns="False" BorderThickness="0" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnRunSelected"
                         ContextMenuOpening="OnLogMenuOpening">
                 <DataGrid.ContextMenu>
-                  <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                  <ContextMenu>
                     <MenuItem Header="워크플로우 열기" Click="OnOpenRunWorkflow">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70F;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Edit}" /></MenuItem.Icon>
                     </MenuItem>
                     <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyRunRow">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Copy}" /></MenuItem.Icon>
                     </MenuItem>
                     <Separator />
                     <MenuItem Header="모두 지우기" Click="OnClearRuns">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Delete}" /></MenuItem.Icon>
                     </MenuItem>
                   </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                  <DataGridTemplateColumn Header="시각" Width="124">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Time}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="장치" Width="100">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Device}" Style="{StaticResource Cell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="워크플로우" Width="2.2*" MinWidth="150">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Workflow}" Style="{StaticResource Cell}" FontWeight="SemiBold" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="실행" Width="124">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding RunId}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="단계" Width="96">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <Border Style="{StaticResource TonePill}">
-                          <TextBlock Text="{Binding Kind}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" />
-                        </Border>
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="노드" Width="*" MinWidth="80">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Node}" Style="{StaticResource MonoCell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="결과" Width="100">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource Cell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="내용" Width="3*" MinWidth="120">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Message}" Style="{StaticResource MutedCell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="124" nexa:TableAppearance.TextKind="Code" />
+                  <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" />
+                  <DataGridTextColumn Header="워크플로우" Binding="{Binding Workflow}" Width="2.2*" MinWidth="150" />
+                  <DataGridTextColumn Header="실행" Binding="{Binding RunId}" Width="100" nexa:TableAppearance.TextKind="Code" />
+                  <nexa:TableStatusColumn Header="단계" Binding="{Binding Kind}" ToneBinding="{Binding BadgeTone}" Width="110" />
+                  <DataGridTextColumn Header="노드" Binding="{Binding Node}" Width="*" nexa:TableAppearance.TextKind="Code" MinWidth="80" />
+                  <DataGridTextColumn Header="결과" Binding="{Binding StatusText}" Width="90" />
+                  <DataGridTextColumn Header="내용" Binding="{Binding Message}" Width="3*" nexa:TableAppearance.TextKind="Muted" MinWidth="120" />
                 </DataGrid.Columns>
               </DataGrid>
             </Border>
@@ -1184,68 +1061,54 @@
 
         <!-- ── 태그 ── -->
         <TabItem Header="태그">
-          <DockPanel Margin="20,16,20,18">
+          <DockPanel Margin="16,12,16,12">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
-                <Button x:Name="TagListButton" Click="OnTagListMenu" Margin="0,0,8,0" AutomationProperties.Name="태그 값 목록"
-                        ToolTip="보이는 행의 값을 표(엑셀)로 꺼내거나, 고친 표를 미리 본 뒤 넣는다">
-                  <Button.ContextMenu>
-                    <ContextMenu Style="{StaticResource Nx.ContextMenu}">
-                      <MenuItem x:Name="CopyTagListItem" Header="목록 복사(탭 구분)" Click="OnCopyTagList" ToolTip="보이는 행을 엑셀에 바로 붙는 모양으로 클립보드에 넣는다">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="TagListButton" Click="OnTagListMenu" Margin="0,0,8,0" AutomationProperties.Name="태그 값 목록"
+                        ToolTip="보이는 행의 값을 표(엑셀)로 꺼내기, 수정한 표를 미리 본 뒤 넣기" Icon="{x:Static controls:EmulatorIcons.List}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="목록" />
+                    <nexa:IconWidget Data="{x:Static nexa:Icons.ChevronDown}" Size="12" Margin="6,0,0,0" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <nexa:ButtonWidget.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem x:Name="CopyTagListItem" Header="목록 복사(탭 구분)" Click="OnCopyTagList" ToolTip="보이는 행을 엑셀에 바로 붙일 수 있게 복사">
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Copy}" /></MenuItem.Icon>
                       </MenuItem>
-                      <MenuItem x:Name="ExportTagListItem" Header="목록 내보내기(CSV)…" Click="OnExportTagList" ToolTip="보이는 행을 CSV 파일로 저장한다">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE896;" /></MenuItem.Icon>
+                      <MenuItem x:Name="ExportTagListItem" Header="목록 내보내기(CSV)…" Click="OnExportTagList" ToolTip="보이는 행을 CSV 파일로 저장">
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static controls:EmulatorIcons.Export}" /></MenuItem.Icon>
                       </MenuItem>
-                      <MenuItem x:Name="PasteTagListItem" Header="목록 붙여넣기…" Click="OnPasteTagList" ToolTip="클립보드의 표를 지금 값과 맞춰 보여 준 뒤 쓴다">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE77F;" /></MenuItem.Icon>
+                      <MenuItem x:Name="PasteTagListItem" Header="목록 붙여넣기…" Click="OnPasteTagList" ToolTip="클립보드의 표를 지금 값과 비교해 미리 본 뒤 쓰기">
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static controls:EmulatorIcons.Paste}" /></MenuItem.Icon>
                       </MenuItem>
-                      <MenuItem x:Name="ImportTagListItem" Header="목록 불러오기(CSV·탭 구분)…" Click="OnImportTagList" ToolTip="표 파일을 지금 값과 맞춰 보여 준 뒤 쓴다">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8E5;" /></MenuItem.Icon>
+                      <MenuItem x:Name="ImportTagListItem" Header="목록 불러오기(CSV·탭 구분)…" Click="OnImportTagList" ToolTip="표 파일을 지금 값과 비교해 미리 본 뒤 쓰기">
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static controls:EmulatorIcons.Import}" /></MenuItem.Icon>
                       </MenuItem>
                       <Separator x:Name="InitValuesSeparator" />
                       <MenuItem x:Name="ExportInitValuesItem" Header="IOConfig 초기값을 상태 파일로 내보내기…" Click="OnExportInitValues"
-                                ToolTip="IOConfig의 initValue를 메모리 상태 파일(*.memory.json)로 저장한다. 설정의 메모리 상태로 고르면 IOConfig 없이도 띄울 때 쓴다">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                                ToolTip="IOConfig의 initValue를 메모리 상태 파일(*.memory.json)로 저장. 설정의 메모리 상태로 고르면 IOConfig 없이도 시작할 때 적용">
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Save}" /></MenuItem.Icon>
                       </MenuItem>
                     </ContextMenu>
-                  </Button.ContextMenu>
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8FD;" />
-                    <TextBlock Text="목록" />
-                    <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE70D;" FontSize="{StaticResource Nx.FontCaption}" Margin="6,1,0,0" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="SaveMemoryButton" Click="OnSaveMemory" ToolTip="지금 블록 값을 모두 파일(*.memory.json)로 저장한다">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74E;" />
-                    <TextBlock Text="상태 저장…" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="LoadMemoryButton" Click="OnLoadMemory" Margin="8,0,0,0" ToolTip="저장한 블록 값을 장치 메모리에 쓴다(에뮬레이터 쪽 쓰기)">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE8E5;" />
-                    <TextBlock Text="상태 불러오기…" />
-                  </StackPanel>
-                </Button>
+                  </nexa:ButtonWidget.ContextMenu>
+                </nexa:ButtonWidget>
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="SaveMemoryButton" Click="OnSaveMemory" ToolTip="지금 블록 값을 모두 파일(*.memory.json)로 저장" Content="상태 저장…" Icon="{x:Static nexa:Icons.Save}" />
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="LoadMemoryButton" Click="OnLoadMemory" Margin="8,0,0,0" ToolTip="저장한 블록 값을 장치 메모리에 쓰기(에뮬레이터 쪽 쓰기)" Content="상태 불러오기…" Icon="{x:Static controls:EmulatorIcons.Import}" />
               </StackPanel>
               <Grid DockPanel.Dock="Left" Width="300" VerticalAlignment="Top">
-                <TextBox x:Name="TagSearchBox" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
-                <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
-                           Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                <TextBlock x:Name="TagSearchHint" Text="블록, 항목, 주소 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
+                <TextBox x:Name="TagSearchBox" nexa:Appearance.Placeholder="블록, 항목, 주소 검색…" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
+                <nexa:IconWidget Data="{x:Static nexa:Icons.Search}" Size="14" Margin="11,0,0,0" HorizontalAlignment="Left"
                            Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
               </Grid>
               <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
-                         Text="값 칸을 고치면 장치 메모리에 쓴다."
-                         ToolTip="값 칸을 고치면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓴다(클라이언트가 읽는다). 값은 클라이언트가 받는 모양이다(Multiplier 적용)." />
+                         Text="값 칸을 수정하면 장치 메모리에 바로 쓰기"
+                         ToolTip="값 칸을 수정하면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓰기(클라이언트가 읽는 값). 값은 클라이언트가 받는 모양(Multiplier 적용)." />
             </DockPanel>
-            <Border DockPanel.Dock="Bottom" x:Name="TagWarningsCard" Style="{StaticResource Nx.Card}" Margin="0,12,0,0" Padding="14,10"
-                    Background="{DynamicResource Nx.SurfaceAlt}">
+            <Border DockPanel.Dock="Bottom" x:Name="TagWarningsCard" Margin="4,8,0,0">
               <DockPanel>
-                <TextBlock DockPanel.Dock="Left" x:Name="TagWarningsIcon" Style="{StaticResource Nx.Icon}" Text="&#xE946;" Margin="0,1,10,0"
+                <nexa:IconWidget DockPanel.Dock="Left" x:Name="TagWarningsIcon" Data="{x:Static nexa:Icons.Info}" Margin="0,1,10,0"
                            VerticalAlignment="Top" Foreground="{DynamicResource Nx.TextMuted}" />
-                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="태그 경고" Style="{StaticResource Nx.MultilineBox}" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
+                <TextBox x:Name="TagWarningsBox" AutomationProperties.Name="태그 경고" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="0" IsReadOnly="True" MaxHeight="90" BorderThickness="0"
                          Background="Transparent" Padding="0" />
               </DockPanel>
             </Border>
@@ -1253,14 +1116,14 @@
               <Grid.RowDefinitions>
                 <RowDefinition Height="*" MinHeight="120" />
                 <RowDefinition Height="12" />
-                <RowDefinition Height="220" MinHeight="110" />
+                <RowDefinition Height="190" MinHeight="110" />
               </Grid.RowDefinitions>
             <Border Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited"
+              <DataGrid x:Name="TagGrid" BorderThickness="0" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CellEditEnding="OnTagEdited"
                         ContextMenuOpening="OnTagMenuOpening">
                 <DataGrid.ContextMenu>
                   <!-- 줄은 열 때마다 고른 노드에 맞춰 채운다. -->
-                  <ContextMenu Style="{StaticResource Nx.ContextMenu}" />
+                  <ContextMenu />
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="고정" Width="52" IsReadOnly="True">
@@ -1271,13 +1134,13 @@
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                   </DataGridTemplateColumn>
-                  <DataGridTextColumn x:Name="TagIoNameColumn" Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="1.3*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="1.3*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="*" MinWidth="80" ElementStyle="{StaticResource Cell}" />
-                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="SizeToCells" MinWidth="90" ElementStyle="{StaticResource MonoCell}" />
-                  <DataGridTextColumn Header="표현" Binding="{Binding Representation}" IsReadOnly="True" Width="SizeToCells" MinWidth="80" ElementStyle="{StaticResource MutedCell}" />
-                  <DataGridTextColumn Header="값 (눌러서 고친다)" Binding="{Binding Value, UpdateSourceTrigger=LostFocus}" Width="1.5*" MinWidth="130"
-                                      ElementStyle="{StaticResource MonoCell}" EditingElementStyle="{StaticResource Nx.CellEditor}" />
+                  <DataGridTextColumn x:Name="TagIoNameColumn" Header="IOName" Binding="{Binding IoNames}" IsReadOnly="True" Width="1.3*" MinWidth="90" />
+                  <DataGridTextColumn Header="블록" Binding="{Binding BlockName}" IsReadOnly="True" Width="1.3*" MinWidth="90" />
+                  <DataGridTextColumn Header="항목" Binding="{Binding ItemName}" IsReadOnly="True" Width="*" MinWidth="80" />
+                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" IsReadOnly="True" Width="SizeToCells" MinWidth="90" nexa:TableAppearance.TextKind="Code" />
+                  <DataGridTextColumn Header="표현" Binding="{Binding Representation}" IsReadOnly="True" Width="SizeToCells" MinWidth="80" nexa:TableAppearance.TextKind="Muted" />
+                  <DataGridTextColumn Header="값 (누르면 수정)" Binding="{Binding Value, UpdateSourceTrigger=LostFocus}" Width="1.5*" MinWidth="130"
+                                      nexa:TableAppearance.TextKind="Code" />
                 </DataGrid.Columns>
               </DataGrid>
             </Border>
@@ -1288,47 +1151,37 @@
               <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="16,10,12,8">
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Click="OnExportWatch" ToolTip="값 기록을 CSV로 저장한다">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE896;" />
-                        <TextBlock Text="내보내기" />
-                      </StackPanel>
-                    </Button>
-                    <Button Click="OnClearWatch" Margin="8,0,0,0">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74D;" />
-                        <TextBlock Text="지우기" />
-                      </StackPanel>
-                    </Button>
+                    <nexa:ButtonWidget FillMode="Subtle" Click="OnExportWatch" ToolTip="값 기록을 CSV로 저장" Content="내보내기" Icon="{x:Static controls:EmulatorIcons.Export}" />
+                    <nexa:ButtonWidget FillMode="Subtle" Click="OnClearWatch" Margin="8,0,0,0" Content="지우기" Icon="{x:Static nexa:Icons.Delete}" />
                   </StackPanel>
                   <TextBlock Text="값 기록" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock x:Name="WatchSummary" Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="12,0,12,0" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
-                <DataGrid x:Name="WatchGrid" AutomationProperties.Name="값 기록" AutoGenerateColumns="False" CanUserAddRows="False"
+                <DataGrid x:Name="WatchGrid" nexa:TableAppearance.EmptyText="값 기록 없음. 위 표의 핀을 누르면 그 항목부터 기록" AutomationProperties.Name="값 기록" AutoGenerateColumns="False" CanUserAddRows="False"
                           CanUserDeleteRows="False" IsReadOnly="True" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
                           ContextMenuOpening="OnLogMenuOpening">
                   <DataGrid.ContextMenu>
-                    <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                    <ContextMenu>
                       <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyWatchRow">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Copy}" /></MenuItem.Icon>
                       </MenuItem>
                       <Separator />
                       <MenuItem Header="CSV로 저장…" Click="OnExportWatch">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Save}" /></MenuItem.Icon>
                       </MenuItem>
                       <MenuItem Header="모두 지우기" Click="OnClearWatch">
-                        <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                        <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Delete}" /></MenuItem.Icon>
                       </MenuItem>
                     </ContextMenu>
                   </DataGrid.ContextMenu>
                   <DataGrid.Columns>
-                    <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" ElementStyle="{StaticResource MutedCell}" />
-                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="1.5*" MinWidth="90" ElementStyle="{StaticResource Cell}" />
-                    <DataGridTextColumn x:Name="WatchIoNameColumn" Header="IOName" Binding="{Binding IoNames}" Width="1.2*" MinWidth="90" ElementStyle="{StaticResource MutedCell}" />
-                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
-                    <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" ElementStyle="{StaticResource MutedCell}" />
+                    <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" nexa:TableAppearance.TextKind="Code" />
+                    <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" nexa:TableAppearance.TextKind="Muted" />
+                    <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="1.5*" MinWidth="90" />
+                    <DataGridTextColumn x:Name="WatchIoNameColumn" Header="IOName" Binding="{Binding IoNames}" Width="1.2*" MinWidth="90" nexa:TableAppearance.TextKind="Muted" />
+                    <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" MinWidth="80" nexa:TableAppearance.TextKind="Code" />
+                    <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" MinWidth="80" nexa:TableAppearance.TextKind="Code" />
+                    <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" nexa:TableAppearance.TextKind="Muted" />
                   </DataGrid.Columns>
                 </DataGrid>
               </DockPanel>
@@ -1339,7 +1192,7 @@
 
         <!-- ── 통신 ── -->
         <TabItem Header="통신">
-          <Grid Margin="20,16,20,18">
+          <Grid Margin="16,12,16,12">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
@@ -1351,70 +1204,52 @@
             <!-- 좁으면 거르기 칸이 다음 줄로 넘어간다. 오른쪽 단추는 위에 붙는다. -->
             <DockPanel Margin="0,0,0,12">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                <Button x:Name="FaultToggleButton" Click="OnToggleFaultPanel" Margin="0,0,8,0"
-                        ToolTip="응답 지연, 오류 응답, 응답 안 함, 연결 끊기를 넣는다">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="FaultToggleIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE7BA;" />
-                    <TextBlock x:Name="FaultToggleText" Text="통신 이상" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="PauseCommButton" Click="OnPauseComm" ToolTip="새 기록을 표에 넣지 않고 모아 둔다">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="PauseCommIcon" Style="{StaticResource Nx.ButtonIcon}" Text="&#xE769;" />
-                    <TextBlock x:Name="PauseCommText" Text="일시정지" />
-                  </StackPanel>
-                </Button>
-                <Button Click="OnExportComm" Margin="8,0,0,0" ToolTip="지금 보이는 줄을 CSV로 저장한다">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE896;" />
-                    <TextBlock Text="내보내기" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="LogFolderButton" Click="OnOpenLogFolder" Style="{StaticResource Nx.IconButton}" Margin="4,0,0,0"
-                        Content="&#xE838;" ToolTip="기록 파일 폴더 열기" />
-                <Button Click="OnClearComm" Margin="8,0,0,0">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Nx.ButtonIcon}" Text="&#xE74D;" />
-                    <TextBlock Text="지우기" />
-                  </StackPanel>
-                </Button>
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="FaultToggleButton" Click="OnToggleFaultPanel" Margin="0,0,8,0"
+                        ToolTip="응답 지연, 오류 응답, 응답 안 함, 연결 끊기 넣기" Content="통신 이상" Icon="{x:Static nexa:Icons.Warning}" />
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="PauseCommButton" Click="OnPauseComm" ToolTip="새 기록을 표에 넣지 않고 모아 두기" Content="일시정지" Icon="{x:Static controls:EmulatorIcons.Pause}" />
+                <nexa:ButtonWidget FillMode="Subtle" Click="OnExportComm" Margin="8,0,0,0" ToolTip="지금 보이는 줄을 CSV로 저장" Content="내보내기" Icon="{x:Static controls:EmulatorIcons.Export}" />
+                <nexa:ButtonWidget x:Name="LogFolderButton" Click="OnOpenLogFolder" FillMode="Flat" Margin="4,0,0,0"
+                        Icon="{x:Static nexa:Icons.FolderOpen}" AutomationProperties.Name="기록 파일 폴더 열기" ToolTip="기록 파일 폴더 열기" />
+                <nexa:ButtonWidget FillMode="Subtle" Click="OnClearComm" Margin="8,0,0,0" Content="지우기" Icon="{x:Static nexa:Icons.Delete}" />
               </StackPanel>
 
-              <WrapPanel Orientation="Horizontal">
-                <Grid Width="180" Margin="0,0,12,0">
-                  <TextBox x:Name="CommSearchBox" AutomationProperties.Name="통신 기록 검색" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
-                  <TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" FontSize="{StaticResource Nx.FontSmall}" Margin="11,0,0,0" HorizontalAlignment="Left"
-                             Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-                  <TextBlock x:Name="CommSearchHint" Text="주소, 태그, HEX 검색…" Margin="31,0,0,0" VerticalAlignment="Center"
+              <!-- 좁은 창에서 다음 줄로 넘어가도 줄 사이가 붙지 않게 항목마다 아래 8을 두고 바깥에서 뺀다. -->
+              <WrapPanel Orientation="Horizontal" Margin="0,0,0,-8">
+                <Grid Width="180" Margin="0,0,12,8">
+                  <TextBox x:Name="CommSearchBox" nexa:Appearance.Placeholder="주소, 태그, HEX 검색…" AutomationProperties.Name="통신 기록 검색" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
+                  <nexa:IconWidget Data="{x:Static nexa:Icons.Search}" Size="14" Margin="11,0,0,0" HorizontalAlignment="Left"
                              Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
                 </Grid>
-                <RadioButton x:Name="CommAllChip" Style="{StaticResource Nx.Chip}" GroupName="CommFilter" IsChecked="True" Content="전체"
-                             Checked="OnCommFilterChanged" />
-                <RadioButton x:Name="CommWriteChip" Style="{StaticResource Nx.Chip}" GroupName="CommFilter" Checked="OnCommFilterChanged">
+                <Border Style="{StaticResource SegmentGroup}" Margin="0,0,12,8">
                   <StackPanel Orientation="Horizontal">
-                    <Ellipse Style="{StaticResource ChipDot}" Tag="{DynamicResource Nx.Accent}" />
-                    <TextBlock Text="쓰기" />
+                    <RadioButton x:Name="CommAllChip" Style="{StaticResource Segment}" GroupName="CommFilter" IsChecked="True" Content="전체"
+                                 Checked="OnCommFilterChanged" />
+                    <RadioButton x:Name="CommWriteChip" Style="{StaticResource Segment}" GroupName="CommFilter" Checked="OnCommFilterChanged">
+                      <StackPanel Orientation="Horizontal">
+                        <Ellipse Style="{StaticResource ChipDot}" Tag="{DynamicResource Nx.Accent}" />
+                        <TextBlock Text="쓰기" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="CommConnectChip" Style="{StaticResource Segment}" GroupName="CommFilter" Checked="OnCommFilterChanged">
+                      <StackPanel Orientation="Horizontal">
+                        <Ellipse Style="{StaticResource ChipDot}" Tag="{DynamicResource Nx.Success}" />
+                        <TextBlock Text="연결" />
+                      </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="CommDisconnectChip" Style="{StaticResource Segment}" GroupName="CommFilter" Checked="OnCommFilterChanged">
+                      <StackPanel Orientation="Horizontal">
+                        <Ellipse Style="{StaticResource ChipDot}" Tag="{DynamicResource Nx.Danger}" />
+                        <TextBlock Text="끊김" />
+                      </StackPanel>
+                    </RadioButton>
                   </StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="CommConnectChip" Style="{StaticResource Nx.Chip}" GroupName="CommFilter" Checked="OnCommFilterChanged">
-                  <StackPanel Orientation="Horizontal">
-                    <Ellipse Style="{StaticResource ChipDot}" Tag="{DynamicResource Nx.Success}" />
-                    <TextBlock Text="연결" />
-                  </StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="CommDisconnectChip" Style="{StaticResource Nx.Chip}" GroupName="CommFilter" Checked="OnCommFilterChanged">
-                  <StackPanel Orientation="Horizontal">
-                    <Ellipse Style="{StaticResource ChipDot}" Tag="{DynamicResource Nx.Danger}" />
-                    <TextBlock Text="끊김" />
-                  </StackPanel>
-                </RadioButton>
-                <!-- 단추와 같은 높이(33)로 두어 다음 줄로 넘어가도 위 단추에 붙지 않게 한다. -->
-                <CheckBox x:Name="ShowHostWritesBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" MinHeight="33" Content="내부 쓰기"
+                </Border>
+                <nexa:SwitchWidget x:Name="ShowHostWritesBox" Margin="0,0,12,8" MinHeight="33" Content="내부 쓰기"
                           Checked="OnCommFilterChanged" Unchecked="OnCommFilterChanged"
-                          ToolTip="에뮬레이터 쪽 쓰기(워크플로우, 태그 탭 수정)도 보인다" />
-                <CheckBox x:Name="ShowReadsBox" Style="{StaticResource Nx.Switch}" Margin="12,0,0,0" MinHeight="33" Content="읽기"
+                          ToolTip="에뮬레이터 쪽 쓰기(워크플로우, 태그 탭 수정)도 표시" />
+                <nexa:SwitchWidget x:Name="ShowReadsBox" Margin="0,0,12,8" MinHeight="33" Content="읽기"
                           Checked="OnShowReadsChanged" Unchecked="OnShowReadsChanged"
-                          ToolTip="클라이언트가 읽은 주소와 돌려준 값도 요청 블록마다 한 줄씩 보인다. 켜 둔 동안만 모은다" />
+                          ToolTip="클라이언트가 읽은 주소와 돌려준 값도 요청 블록마다 한 줄씩 표시. 켜 둔 동안만 기록" />
               </WrapPanel>
             </DockPanel>
 
@@ -1424,7 +1259,7 @@
                 <DockPanel Margin="0,0,0,8">
                   <TextBlock Text="통신 이상 넣기" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Style="{StaticResource Nx.Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                             Text="클라이언트의 시간 초과·재시도·재연결 처리를 본다. 고른 장치에만 넣고, 장치를 다시 시작하면 꺼진다." />
+                             Text="클라이언트의 시간 초과, 재시도, 재연결 처리 확인용. 고른 장치에만 적용, 장치를 다시 시작하면 해제." />
                 </DockPanel>
                 <WrapPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
@@ -1438,21 +1273,21 @@
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="태그" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultTagBox" Width="200" AutomationProperties.Name="통신 이상 태그"
-                             ToolTip="이 태그(블록)와 주소가 겹치는 읽기·쓰기만 고른다: 일괄(0401·1401), 랜덤(0403·1402), 다중 블록(0406·1406). 랜덤·다중 블록은 적힌 장치 중 하나라도 겹치면 고른다. 비우면 주소로 고르지 않는다." />
+                             ToolTip="이 태그(블록)와 주소가 겹치는 읽기·쓰기에만 적용: 일괄(0401·1401), 랜덤(0403·1402), 다중 블록(0406·1406). 랜덤·다중 블록은 적힌 장치 중 하나라도 겹치면 적용. 비우면 모든 주소." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="지연(ms)" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultDelayBox" Width="70" Text="0" AutomationProperties.Name="응답 지연(ms)"
-                             ToolTip="고른 요청의 응답을 늦게 보낸다. 쓰기는 바로 메모리에 들어가고 응답만 늦다." />
+                             ToolTip="고른 요청의 응답만 늦게 보내기. 쓰기 값은 메모리에 바로 반영." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="응답" Style="{StaticResource Nx.FormLabel}" />
                     <ComboBox x:Name="FaultResponseBox" Width="120" SelectedIndex="0" AutomationProperties.Name="통신 이상 응답">
                       <ComboBoxItem Content="정상" ToolTip="시뮬레이터 응답 그대로(지연만 넣을 때)" />
-                      <ComboBoxItem Content="오류 코드" ToolTip="요청을 처리하지 않고 이상 종료 코드로 응답한다(쓰기는 메모리에 들어가지 않는다)" />
-                      <ComboBoxItem Content="응답 안 함" ToolTip="요청을 버린다. 클라이언트는 시간 초과를 겪는다" />
-                      <ComboBoxItem Content="깨진 응답" ToolTip="시뮬레이터 응답의 데이터 바이트를 뒤집어 보낸다(데이터가 없는 쓰기 응답은 서브헤더를 깨뜨린다). 쓰기는 메모리에 들어간다" />
-                      <ComboBoxItem Content="절반 뒤 끊기" ToolTip="시뮬레이터 응답의 앞 절반만 보내고 그 연결을 끊는다(프레임이 끊긴 채 오는 것)" />
+                      <ComboBoxItem Content="오류 코드" ToolTip="요청을 처리하지 않고 이상 종료 코드로 응답(쓰기 값은 메모리에 반영 안 함)" />
+                      <ComboBoxItem Content="응답 안 함" ToolTip="요청 버리기. 클라이언트에는 시간 초과 발생" />
+                      <ComboBoxItem Content="깨진 응답" ToolTip="시뮬레이터 응답의 데이터 바이트를 뒤집어 보내기(데이터가 없는 쓰기 응답은 서브헤더를 깨뜨림). 쓰기 값은 메모리에 반영" />
+                      <ComboBoxItem Content="절반 뒤 끊기" ToolTip="시뮬레이터 응답의 앞 절반만 보내고 연결 끊기(잘린 프레임)" />
                     </ComboBox>
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
@@ -1463,43 +1298,43 @@
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="횟수" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultCountBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 횟수"
-                             ToolTip="고른 요청 중 앞의 몇 번에만 넣는다. 0이면 끌 때까지 계속(재시도 확인은 1)." />
+                             ToolTip="고른 요청 중 앞의 몇 번에만 넣을지. 0이면 끌 때까지 계속(재시도 확인은 1)." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="명령" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultCommandsBox" Width="110" FontFamily="{StaticResource Nx.MonoFont}" AutomationProperties.Name="통신 이상 명령"
-                             ToolTip="이 MC 명령만 고른다. 16진 4자리를 쉼표로(예: 0401, 1406). 비우면 명령으로 고르지 않는다." />
+                             ToolTip="이 MC 명령에만 적용. 16진 4자리를 쉼표로(예: 0401, 1406). 비우면 모든 명령." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="확률(%)" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultProbabilityBox" Width="48" Text="100" AutomationProperties.Name="통신 이상 확률(%)"
-                             ToolTip="고른 요청마다 이 확률로만 넣는다(1~100). 횟수는 실제로 넣은 것만 센다." />
+                             ToolTip="고른 요청마다 이 확률로 넣기(1~100). 횟수는 실제로 넣은 것만 계산." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="시작(초)" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultStartBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 시작(초 뒤)"
-                             ToolTip="적용하고 이만큼 지난 뒤부터 넣는다. 0이면 바로." />
+                             ToolTip="적용하고 이만큼 지난 뒤부터 넣기. 0이면 바로." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="동안(초)" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultDurationBox" Width="56" Text="0" AutomationProperties.Name="통신 이상 동안(초)"
-                             ToolTip="넣기 시작해 이만큼만 넣고 멈춘다(주기 끊기도 같다). 0이면 끌 때까지." />
+                             ToolTip="이만큼만 넣고 멈추기(주기 끊기도 동일). 0이면 끌 때까지." />
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                     <TextBlock Text="끊기(초)" Style="{StaticResource Nx.FormLabel}" />
                     <TextBox x:Name="FaultDisconnectBox" Width="56" Text="0" AutomationProperties.Name="주기 끊기(초)"
-                             ToolTip="이 간격마다 모든 클라이언트 연결을 끊는다. 0이면 끊지 않는다." />
+                             ToolTip="이 간격마다 모든 클라이언트 연결 끊기. 0이면 끊지 않음." />
                   </StackPanel>
                 </WrapPanel>
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Style="{StaticResource Nx.PrimaryButton}" Content="적용" Click="OnApplyFaults" />
+                    <Button nexa:Appearance.Variant="Primary" Content="적용" Click="OnApplyFaults" />
                     <Button Content="모두 끄기" Click="OnClearFaults" Margin="8,0,0,0" />
                     <Button Content="지금 끊기" Click="OnDisconnectClients" Margin="8,0,0,0"
-                            ToolTip="클라이언트 연결을 지금 끊는다. 새 접속은 받는다(다시 붙는지 본다)." />
+                            ToolTip="클라이언트 연결을 지금 끊기. 새 접속은 허용(재연결 확인용)." />
                   </StackPanel>
                   <TextBlock x:Name="FaultStateText" Style="{StaticResource Nx.Muted}" TextWrapping="Wrap" VerticalAlignment="Center"
-                             Text="지금 넣는 이상이 없다." />
+                             Text="지금 넣는 이상 없음" />
                 </DockPanel>
               </StackPanel>
             </Border>
@@ -1508,84 +1343,40 @@
             <TextBlock Grid.Row="2" x:Name="CommEmptyText" Panel.ZIndex="1" Style="{StaticResource Nx.Muted}" Margin="24,50,24,8" HorizontalAlignment="Center"
                        VerticalAlignment="Top" TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" IsHitTestVisible="False" />
             <Border Grid.Row="2" Style="{StaticResource Nx.Card}" Padding="0" ClipToBounds="True">
-              <DataGrid x:Name="CommGrid" nexa:TableAppearance.EmptyText="" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected"
+              <DataGrid x:Name="CommGrid" nexa:TableAppearance.EmptyText="" CanUserSortColumns="False" BorderThickness="0" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnCommSelected"
                         ContextMenuOpening="OnLogMenuOpening">
                 <DataGrid.ContextMenu>
-                  <ContextMenu Style="{StaticResource Nx.ContextMenu}">
+                  <ContextMenu>
                     <MenuItem x:Name="FindCommAddressItem" Header="이 주소로 찾기" Click="OnFindCommAddress">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE721;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Search}" /></MenuItem.Icon>
                     </MenuItem>
                     <MenuItem x:Name="ShowCommTagItem" Header="태그 탭에서 보기" Click="OnShowCommTag">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8EC;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static controls:EmulatorIcons.Tag}" /></MenuItem.Icon>
                     </MenuItem>
                     <Separator />
                     <MenuItem Header="줄 복사" InputGestureText="Ctrl+C" Click="OnCopyCommRow">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Copy}" /></MenuItem.Icon>
                     </MenuItem>
                     <MenuItem x:Name="CopyCommDataItem" Header="데이터 복사" Click="OnCopyCommData">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE8C8;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Copy}" /></MenuItem.Icon>
                     </MenuItem>
                     <Separator />
                     <MenuItem Header="CSV로 저장…" Click="OnExportComm">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74E;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Save}" /></MenuItem.Icon>
                     </MenuItem>
                     <MenuItem Header="모두 지우기" Click="OnClearComm">
-                      <MenuItem.Icon><TextBlock Style="{StaticResource Nx.Icon}" Text="&#xE74D;" /></MenuItem.Icon>
+                      <MenuItem.Icon><nexa:IconWidget Data="{x:Static nexa:Icons.Delete}" /></MenuItem.Icon>
                     </MenuItem>
                   </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                  <DataGridTemplateColumn Header="시각" Width="124">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Time}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="장치" Width="96">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding DeviceName}" Style="{StaticResource Cell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="구분" Width="90">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <Border Style="{StaticResource CommPill}">
-                          <TextBlock Text="{Binding KindText}" FontSize="{StaticResource Nx.FontCaption}" FontWeight="SemiBold" />
-                        </Border>
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="주소" Width="SizeToCells" MinWidth="110">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Address}" Style="{StaticResource MonoCell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="태그" Width="*" MinWidth="110">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Tags}" Style="{StaticResource Cell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="크기" Width="70">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Size}" Style="{StaticResource MonoCell}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
-                  <DataGridTemplateColumn Header="데이터 미리보기" Width="2*" MinWidth="130">
-                    <DataGridTemplateColumn.CellTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Preview}" Style="{StaticResource MonoCell}" Foreground="{DynamicResource Nx.TextMuted}" />
-                      </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="124" nexa:TableAppearance.TextKind="Code" />
+                  <DataGridTextColumn Header="장치" Binding="{Binding DeviceName}" Width="100" />
+                  <nexa:TableStatusColumn Header="구분" Binding="{Binding KindText}" ToneBinding="{Binding BadgeTone}" Width="110" />
+                  <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="SizeToCells" nexa:TableAppearance.TextKind="Code" MinWidth="110" />
+                  <DataGridTextColumn Header="태그" Binding="{Binding Tags}" Width="*" MinWidth="110" />
+                  <DataGridTextColumn Header="크기" Binding="{Binding Size}" Width="64" nexa:TableAppearance.TextKind="Number" />
+                  <DataGridTextColumn Header="데이터 미리보기" Binding="{Binding Preview}" Width="2*" nexa:TableAppearance.TextKind="Code" MinWidth="130" />
                 </DataGrid.Columns>
               </DataGrid>
             </Border>
@@ -1618,7 +1409,7 @@
                   <DockPanel Grid.Column="2">
                     <TextBlock DockPanel.Dock="Top" Text="태그 파싱 결과" Style="{StaticResource Nx.Muted}" Margin="0,0,0,6" />
                     <Border CornerRadius="6" BorderBrush="{DynamicResource Nx.Border}" BorderThickness="1" ClipToBounds="True">
-                      <DataGrid x:Name="ParseGrid" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="30">
+                      <DataGrid x:Name="ParseGrid" BorderThickness="0" AutoGenerateColumns="False" IsReadOnly="True">
                         <DataGrid.Columns>
                           <DataGridTemplateColumn Header="항목" Width="1.2*">
                             <DataGridTemplateColumn.CellTemplate>
@@ -1630,9 +1421,9 @@
                               </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                           </DataGridTemplateColumn>
-                          <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="SizeToCells" MinWidth="80" ElementStyle="{StaticResource MonoCell}" />
-                          <DataGridTextColumn Header="타입" Binding="{Binding Type}" Width="SizeToCells" MinWidth="70" ElementStyle="{StaticResource MutedCell}" />
-                          <DataGridTextColumn Header="값" Binding="{Binding Value}" Width="1.5*" ElementStyle="{StaticResource MonoCell}" />
+                          <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="SizeToCells" MinWidth="80" nexa:TableAppearance.TextKind="Code" />
+                          <DataGridTextColumn Header="타입" Binding="{Binding Type}" Width="SizeToCells" MinWidth="70" nexa:TableAppearance.TextKind="Muted" />
+                          <DataGridTextColumn Header="값" Binding="{Binding Value}" Width="1.5*" nexa:TableAppearance.TextKind="Code" />
                         </DataGrid.Columns>
                       </DataGrid>
                     </Border>

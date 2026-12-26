@@ -65,10 +65,10 @@ namespace NexaEmulator.Desktop
         private void ShowFaultState(CommFaults faults, string? error)
         {
             // 접어 둬도 켜져 있는 것이 보이게 도구 줄 단추에 적는다.
-            FaultToggleText.Text = faults.IsActive ? "통신 이상 켜짐" : "통신 이상";
-            AutomationProperties.SetName(FaultToggleButton, FaultToggleText.Text);
-            if (faults.IsActive) FaultToggleIcon.SetResourceReference(TextBlock.ForegroundProperty, "Nx.Warning");
-            else FaultToggleIcon.ClearValue(TextBlock.ForegroundProperty);
+            FaultToggleButton.Content = faults.IsActive ? "통신 이상 켜짐" : "통신 이상";
+            AutomationProperties.SetName(FaultToggleButton, (string)FaultToggleButton.Content);
+            if (faults.IsActive) FaultToggleButton.SetResourceReference(ForegroundProperty, "Nx.Warning");
+            else FaultToggleButton.ClearValue(ForegroundProperty);
             if (faults.IsActive) FaultCard.Visibility = Visibility.Visible;
             FaultStateText.SetResourceReference(TextBlock.ForegroundProperty, error is null ? "Nx.TextMuted" : "Nx.Danger");
             FaultStateText.Text = error != null ? "! " + error : faults.IsActive ? "지금: " + faults.Describe() : "지금 넣는 이상 없음";
