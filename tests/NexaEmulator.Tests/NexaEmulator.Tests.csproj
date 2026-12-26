@@ -109,6 +109,7 @@
     <Compile Include="NoticeLogTests.cs" />
     <Compile Include="ProgramInfoTests.cs" />
     <Compile Include="TagWatchTests.cs" />
+    <Compile Include="ToolRowPanelTests.cs" />
     <Compile Include="TypeScaleTests.cs" />
     <Compile Include="LifecycleTests.cs" />
     <Compile Include="LogFileTests.cs" />

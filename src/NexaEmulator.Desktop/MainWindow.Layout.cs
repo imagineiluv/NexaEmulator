@@ -82,6 +82,17 @@ namespace NexaEmulator.Desktop
             column.MaxWidth = Math.Max(column.MinWidth, Math.Min(limit, width - rest));
         }
 
+        /// <summary>떠 있는 도구 막대에 글까지 다 보이는 너비.</summary>
+        private const double WideCanvas = 530;
+
+        // 캔버스가 좁으면 도구 막대의 단추를 그림만 남겨 "노드 추가"까지 다 보이게 한다.
+        private void OnCanvasAreaSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var wide = e.NewSize.Width >= WideCanvas;
+            FitButton.Content = wide ? "화면 맞춤" : null;
+            LayoutButton.Content = wide ? "자동 배치" : null;
+        }
+
         private void OnSideSplitterReset(object sender, MouseButtonEventArgs e) => SideColumn.Width = new GridLength(DefaultSideWidth);
 
         private void OnInspectorSplitterReset(object sender, MouseButtonEventArgs e) => InspectorColumn.Width = new GridLength(DefaultInspectorWidth);

@@ -84,7 +84,7 @@ try {
 
     # ── 정상: 시나리오 예제를 띄움 ──
     Restart $settings
-    $notice.Hide()
+    $notice.Close()
     $devices = $w.FindName('DeviceList')
     $devices.SelectedIndex = 1
     Pump 400
@@ -137,7 +137,7 @@ try {
     }
 
     # ── 조회 실패: 읽지 못하는 설정 파일 ──
-    if (Want 'load-failed') { Restart $broken; Shot 'load-failed'; $notice.Hide() }
+    if (Want 'load-failed') { Restart $broken; Shot 'load-failed'; $notice.Close() }
 
     # ── 알람: 장치 하나가 포트를 열지 못함 ──
     if (Want 'alarm-port-busy') {

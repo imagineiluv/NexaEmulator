@@ -50,7 +50,19 @@
         <Setter Property="Padding" Value="2" />
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
+      <!-- 서로 붙은 것과 상태 줄처럼 낮은 곳의 초점 테두리. 바깥에 그리면 잘리므로 안쪽에 그린다. -->
+      <Style x:Key="FocusInside">
+        <Setter Property="Control.Template">
+          <Setter.Value>
+            <ControlTemplate>
+              <Rectangle RadiusX="3" RadiusY="3" StrokeThickness="2" SnapsToDevicePixels="True"
+                         Stroke="{DynamicResource {x:Static nexa:ThemeKeys.FocusRing}}" />
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
       <Style x:Key="Segment" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusInside}" />
         <Setter Property="Foreground" Value="{DynamicResource {x:Static nexa:ThemeKeys.MutedText}}" />
         <Setter Property="Padding" Value="10,0" />
         <Setter Property="MinHeight" Value="26" />
@@ -68,9 +80,6 @@
                 <Trigger Property="IsChecked" Value="True">
                   <Setter TargetName="Face" Property="Background" Value="{DynamicResource {x:Static nexa:ThemeKeys.Selected}}" />
                   <Setter Property="Foreground" Value="{DynamicResource {x:Static nexa:ThemeKeys.SelectedText}}" />
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                  <Setter TargetName="Face" Property="Background" Value="{DynamicResource {x:Static nexa:ThemeKeys.Hover}}" />
                 </Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>
@@ -387,7 +396,7 @@
         </StackPanel>
         <TextBlock DockPanel.Dock="Right" x:Name="LastEventText" FontSize="{StaticResource Nx.FontSmall}" Foreground="{DynamicResource Nx.TextMuted}" VerticalAlignment="Center" />
         <Grid DockPanel.Dock="Right" Margin="0,0,16,0" VerticalAlignment="Center">
-          <Button x:Name="NoticeButton" nexa:Appearance.FillMode="Flat" Padding="8,2" Click="OnNoticeButton"
+          <Button x:Name="NoticeButton" nexa:Appearance.FillMode="Flat" Padding="8,2" MinHeight="26" FocusVisualStyle="{StaticResource FocusInside}" Click="OnNoticeButton"
                   AutomationProperties.Name="알림 목록" ToolTip="알림 목록(상태 줄에 지나간 알림, 경고, 오류)">
             <StackPanel Orientation="Horizontal">
               <nexa:IconWidget Data="{x:Static controls:EmulatorIcons.Bell}" Size="14" />
@@ -626,7 +635,7 @@
         <TabItem Header="워크플로우">
           <Grid x:Name="EditorPanel">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" MinWidth="300" />
+              <ColumnDefinition Width="*" MinWidth="370" />
               <ColumnDefinition x:Name="InspectorColumn" Width="320" MinWidth="280" MaxWidth="560" />
             </Grid.ColumnDefinitions>
 
@@ -639,21 +648,23 @@
                   <TextBox x:Name="WorkflowNameBox" AutomationProperties.Name="워크플로우 이름" Style="{StaticResource Nx.TitleBox}" TextChanged="OnWorkflowNameChanged" HorizontalAlignment="Left"
                            MinWidth="240" ToolTip="워크플로우 이름(누르면 수정)" />
                 </DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-                  <nexa:ButtonWidget FillMode="Subtle" x:Name="CheckButton" Click="OnCheckWorkflow" ToolTip="컴파일 오류와 태그 경고 확인" Content="검사" Icon="{x:Static nexa:Icons.Check}" />
-                  <nexa:ButtonWidget FillMode="Subtle" x:Name="SaveButton" Click="OnSaveWorkflow" Margin="8,0,0,0" ToolTip="파일에 저장하고 바로 적용 (Ctrl+S)" Content="저장" Icon="{x:Static nexa:Icons.Save}" />
-                  <nexa:ButtonWidget FillMode="Subtle" x:Name="PauseWorkflowButton" Click="OnTogglePauseWorkflow" Margin="8,0,0,0" AutomationProperties.Name="워크플로우 정지"
-                          ToolTip="진행 중인 실행과 자동 실행(트리거) 모두 정지" Content="정지" Icon="{x:Static controls:EmulatorIcons.Stop}" />
-                  <nexa:ButtonWidget x:Name="RunButton" Variant="Primary" Click="OnRunWorkflow" Margin="8,0,0,0" Padding="16,6"
-                          ToolTip="트리거와 관계없이 지금 한 번 실행" Content="실행" Icon="{x:Static nexa:Icons.Play}" />
-                </StackPanel>
-                <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
+                <controls:ToolRowPanel KeepWidth="140">
+                  <TextBlock x:Name="WorkflowInfoText" Style="{StaticResource Nx.Muted}" Margin="7,0,0,0" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" common:TrimmedToolTip.IsEnabled="True" />
+                  <StackPanel Orientation="Horizontal">
+                    <nexa:ButtonWidget FillMode="Subtle" x:Name="CheckButton" Click="OnCheckWorkflow" ToolTip="컴파일 오류와 태그 경고 확인" Content="검사" Icon="{x:Static nexa:Icons.Check}" />
+                    <nexa:ButtonWidget FillMode="Subtle" x:Name="SaveButton" Click="OnSaveWorkflow" Margin="8,0,0,0" ToolTip="파일에 저장하고 바로 적용 (Ctrl+S)" Content="저장" Icon="{x:Static nexa:Icons.Save}" />
+                    <nexa:ButtonWidget FillMode="Subtle" x:Name="PauseWorkflowButton" Click="OnTogglePauseWorkflow" Margin="8,0,0,0" AutomationProperties.Name="워크플로우 정지"
+                            ToolTip="진행 중인 실행과 자동 실행(트리거) 모두 정지" Content="정지" Icon="{x:Static controls:EmulatorIcons.Stop}" />
+                    <nexa:ButtonWidget x:Name="RunButton" Variant="Primary" Click="OnRunWorkflow" Margin="8,0,0,0" Padding="16,6"
+                            ToolTip="트리거와 관계없이 지금 한 번 실행" Content="실행" Icon="{x:Static nexa:Icons.Play}" />
+                  </StackPanel>
+                </controls:ToolRowPanel>
               </DockPanel>
 
               <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Nx.Border}"
                       Background="{DynamicResource Nx.Canvas}">
-                <Grid>
+                <Grid SizeChanged="OnCanvasAreaSizeChanged">
                   <ScrollViewer x:Name="CanvasScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                 ScrollChanged="OnCanvasScrollChanged" PreviewMouseWheel="OnCanvasWheel">
                     <controls:WorkflowCanvas x:Name="FlowCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" ContextMenuOpening="OnCanvasMenuOpening">
@@ -701,8 +712,8 @@
                       <TextBlock x:Name="ZoomText" Text="100%" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="{StaticResource Nx.FontSmall}" />
                       <nexa:ButtonWidget FillMode="Flat" Icon="{x:Static controls:EmulatorIcons.ZoomIn}" AutomationProperties.Name="크게" ToolTip="크게 (Ctrl+휠)" Click="OnZoomIn" />
                       <Border Style="{StaticResource ToolbarSeparator}" />
-                      <nexa:ButtonWidget FillMode="Flat" Click="OnFitCanvas" ToolTip="노드가 모두 보이게 맞추기" Content="화면 맞춤" Icon="{x:Static controls:EmulatorIcons.Fit}" />
-                      <nexa:ButtonWidget FillMode="Flat" Click="OnLayout" ToolTip="연결 순서대로 노드 다시 놓기" Content="자동 배치" Icon="{x:Static controls:EmulatorIcons.Layout}" />
+                      <nexa:ButtonWidget x:Name="FitButton" FillMode="Flat" Click="OnFitCanvas" AutomationProperties.Name="화면 맞춤" ToolTip="화면 맞춤: 노드가 모두 보이게 맞추기" Content="화면 맞춤" Icon="{x:Static controls:EmulatorIcons.Fit}" />
+                      <nexa:ButtonWidget x:Name="LayoutButton" FillMode="Flat" Click="OnLayout" AutomationProperties.Name="자동 배치" ToolTip="자동 배치: 연결 순서대로 노드 다시 놓기" Content="자동 배치" Icon="{x:Static controls:EmulatorIcons.Layout}" />
                       <Border Style="{StaticResource ToolbarSeparator}" />
                       <nexa:ButtonWidget x:Name="AddNodeButton" Variant="Primary" Icon="{x:Static nexa:Icons.Add}" Click="OnShowNodeTypes"
                               AutomationProperties.Name="노드 추가" ToolTip="노드 추가: 고른 노드 뒤에 놓고 비어 있는 첫 포트에 연결" />
@@ -716,29 +727,31 @@
                       <Border.Effect>
                         <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.18" />
                       </Border.Effect>
-                      <StackPanel>
-                        <TextBlock Text="노드 추가" Style="{StaticResource Nx.Muted}" FontWeight="SemiBold" Margin="10,6,0,6" />
-                        <ItemsControl x:Name="NodeTypeList">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                              <Button nexa:Appearance.FillMode="Flat" HorizontalContentAlignment="Stretch" Click="OnAddNodeOfType"
-                                      Padding="10,8">
-                                <DockPanel>
-                                  <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="7" Background="{DynamicResource Nx.AccentSoft}"
-                                          Margin="0,0,12,0" VerticalAlignment="Top">
-                                    <nexa:IconWidget Data="{Binding Glyph, Converter={x:Static controls:EmulatorIcons.FromGlyph}}" HorizontalAlignment="Center"
-                                               Foreground="{DynamicResource Nx.Accent}" />
-                                  </Border>
-                                  <StackPanel>
-                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding Description}" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" TextWrapping="Wrap" />
-                                  </StackPanel>
-                                </DockPanel>
-                              </Button>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </StackPanel>
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="노드 추가" Style="{StaticResource Nx.Muted}" FontWeight="SemiBold" Margin="10,6,0,6" />
+                        <ScrollViewer x:Name="NodeTypeScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                          <ItemsControl x:Name="NodeTypeList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <Button nexa:Appearance.FillMode="Flat" HorizontalContentAlignment="Stretch" Click="OnAddNodeOfType"
+                                        Padding="10,8">
+                                  <DockPanel>
+                                    <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="7" Background="{DynamicResource Nx.AccentSoft}"
+                                            Margin="0,0,12,0" VerticalAlignment="Top">
+                                      <nexa:IconWidget Data="{Binding Glyph, Converter={x:Static controls:EmulatorIcons.FromGlyph}}" HorizontalAlignment="Center"
+                                                 Foreground="{DynamicResource Nx.Accent}" />
+                                    </Border>
+                                    <StackPanel>
+                                      <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                                      <TextBlock Text="{Binding Description}" FontSize="{StaticResource Nx.FontCaption}" Foreground="{DynamicResource Nx.TextMuted}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                  </DockPanel>
+                                </Button>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </ScrollViewer>
+                      </DockPanel>
                     </Border>
                   </Popup>
                 </Grid>
@@ -1004,13 +1017,13 @@
                   </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="124" nexa:TableAppearance.TextKind="Code" />
-                  <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" />
-                  <DataGridTextColumn Header="워크플로우" Binding="{Binding Workflow}" Width="2.2*" MinWidth="150" />
-                  <DataGridTextColumn Header="실행" Binding="{Binding RunId}" Width="100" nexa:TableAppearance.TextKind="Code" />
-                  <nexa:TableStatusColumn Header="단계" Binding="{Binding Kind}" ToneBinding="{Binding BadgeTone}" Width="110" />
+                  <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="124" MinWidth="120" nexa:TableAppearance.TextKind="Code" />
+                  <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" MinWidth="70" />
+                  <DataGridTextColumn Header="워크플로우" Binding="{Binding Workflow}" Width="2.2*" MinWidth="130" />
+                  <DataGridTextColumn Header="실행" Binding="{Binding RunId}" Width="100" MinWidth="64" nexa:TableAppearance.TextKind="Code" />
+                  <nexa:TableStatusColumn Header="단계" Binding="{Binding Kind}" ToneBinding="{Binding BadgeTone}" Width="110" MinWidth="110" />
                   <DataGridTextColumn Header="노드" Binding="{Binding Node}" Width="*" nexa:TableAppearance.TextKind="Code" MinWidth="80" />
-                  <DataGridTextColumn Header="결과" Binding="{Binding StatusText}" Width="90" />
+                  <DataGridTextColumn Header="결과" Binding="{Binding StatusText}" Width="90" MinWidth="64" />
                   <DataGridTextColumn Header="내용" Binding="{Binding Message}" Width="3*" nexa:TableAppearance.TextKind="Muted" MinWidth="120" />
                 </DataGrid.Columns>
               </DataGrid>
@@ -1021,8 +1034,18 @@
         <!-- ── 태그 ── -->
         <TabItem Header="태그">
           <DockPanel Margin="16,12,16,12">
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+            <controls:ToolRowPanel DockPanel.Dock="Top" Margin="0,0,0,12" KeepWidth="300">
+              <DockPanel>
+                <Grid DockPanel.Dock="Left" Width="300" VerticalAlignment="Top">
+                  <TextBox x:Name="TagSearchBox" nexa:Appearance.Placeholder="블록, 항목, 주소 검색…" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
+                  <nexa:IconWidget Data="{x:Static nexa:Icons.Search}" Size="14" Margin="11,0,0,0" HorizontalAlignment="Left"
+                             Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
+                </Grid>
+                <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                           Text="값 칸을 수정하면 장치 메모리에 바로 쓰기"
+                           ToolTip="값 칸을 수정하면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓰기(클라이언트가 읽는 값). 값은 클라이언트가 받는 모양(Multiplier 적용)." />
+              </DockPanel>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right">
                 <nexa:ButtonWidget FillMode="Subtle" x:Name="TagListButton" Click="OnTagListMenu" Margin="0,0,8,0" AutomationProperties.Name="태그 값 목록"
                         ToolTip="보이는 행의 값을 표(엑셀)로 꺼내기, 수정한 표를 미리 본 뒤 넣기" Icon="{x:Static controls:EmulatorIcons.List}">
                   <StackPanel Orientation="Horizontal">
@@ -1054,15 +1077,7 @@
                 <nexa:ButtonWidget FillMode="Subtle" x:Name="SaveMemoryButton" Click="OnSaveMemory" ToolTip="지금 블록 값을 모두 파일(*.memory.json)로 저장" Content="상태 저장…" Icon="{x:Static nexa:Icons.Save}" />
                 <nexa:ButtonWidget FillMode="Subtle" x:Name="LoadMemoryButton" Click="OnLoadMemory" Margin="8,0,0,0" ToolTip="저장한 블록 값을 장치 메모리에 쓰기(에뮬레이터 쪽 쓰기)" Content="상태 불러오기…" Icon="{x:Static controls:EmulatorIcons.Import}" />
               </StackPanel>
-              <Grid DockPanel.Dock="Left" Width="300" VerticalAlignment="Top">
-                <TextBox x:Name="TagSearchBox" nexa:Appearance.Placeholder="블록, 항목, 주소 검색…" AutomationProperties.Name="태그 검색" Padding="30,6,8,6" TextChanged="OnTagSearchChanged" />
-                <nexa:IconWidget Data="{x:Static nexa:Icons.Search}" Size="14" Margin="11,0,0,0" HorizontalAlignment="Left"
-                           Foreground="{DynamicResource Nx.TextSubtle}" IsHitTestVisible="False" />
-              </Grid>
-              <TextBlock Style="{StaticResource Nx.Muted}" VerticalAlignment="Center" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
-                         Text="값 칸을 수정하면 장치 메모리에 바로 쓰기"
-                         ToolTip="값 칸을 수정하면 에뮬레이터 쪽 쓰기로 장치 메모리에 쓰기(클라이언트가 읽는 값). 값은 클라이언트가 받는 모양(Multiplier 적용)." />
-            </DockPanel>
+            </controls:ToolRowPanel>
             <Border DockPanel.Dock="Bottom" x:Name="TagWarningsCard" Margin="4,8,0,0">
               <DockPanel>
                 <nexa:IconWidget DockPanel.Dock="Left" x:Name="TagWarningsIcon" Data="{x:Static nexa:Icons.Info}" Margin="0,1,10,0"
@@ -1134,13 +1149,13 @@
                     </ContextMenu>
                   </DataGrid.ContextMenu>
                   <DataGrid.Columns>
-                    <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" nexa:TableAppearance.TextKind="Code" />
-                    <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" nexa:TableAppearance.TextKind="Muted" />
+                    <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="132" MinWidth="120" nexa:TableAppearance.TextKind="Code" />
+                    <DataGridTextColumn Header="장치" Binding="{Binding Device}" Width="100" MinWidth="70" nexa:TableAppearance.TextKind="Muted" />
                     <DataGridTextColumn Header="항목" Binding="{Binding Tag}" Width="1.5*" MinWidth="90" />
                     <DataGridTextColumn x:Name="WatchIoNameColumn" Header="IOName" Binding="{Binding IoNames}" Width="1.2*" MinWidth="90" nexa:TableAppearance.TextKind="Muted" />
                     <DataGridTextColumn Header="이전 값" Binding="{Binding OldValue}" Width="*" MinWidth="80" nexa:TableAppearance.TextKind="Code" />
                     <DataGridTextColumn Header="새 값" Binding="{Binding NewValue}" Width="*" MinWidth="80" nexa:TableAppearance.TextKind="Code" />
-                    <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" nexa:TableAppearance.TextKind="Muted" />
+                    <DataGridTextColumn Header="쓴 쪽" Binding="{Binding Source}" Width="110" MinWidth="80" nexa:TableAppearance.TextKind="Muted" />
                   </DataGrid.Columns>
                 </DataGrid>
               </DockPanel>
@@ -1160,20 +1175,10 @@
               <RowDefinition Height="270" MinHeight="140" />
             </Grid.RowDefinitions>
 
-            <!-- 좁으면 거르기 칸이 다음 줄로 넘어간다. 오른쪽 단추는 위에 붙는다. -->
-            <DockPanel Margin="0,0,0,12">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                <nexa:ButtonWidget FillMode="Subtle" x:Name="FaultToggleButton" Click="OnToggleFaultPanel" Margin="0,0,8,0"
-                        ToolTip="응답 지연, 오류 응답, 응답 안 함, 연결 끊기 넣기" Content="통신 이상" Icon="{x:Static nexa:Icons.Warning}" />
-                <nexa:ButtonWidget FillMode="Subtle" x:Name="PauseCommButton" Click="OnPauseComm" ToolTip="새 기록을 표에 넣지 않고 모아 두기" Content="일시정지" Icon="{x:Static controls:EmulatorIcons.Pause}" />
-                <nexa:ButtonWidget FillMode="Subtle" Click="OnExportComm" Margin="8,0,0,0" ToolTip="지금 보이는 줄을 CSV로 저장" Content="내보내기" Icon="{x:Static controls:EmulatorIcons.Export}" />
-                <nexa:ButtonWidget x:Name="LogFolderButton" Click="OnOpenLogFolder" FillMode="Flat" Margin="4,0,0,0"
-                        Icon="{x:Static nexa:Icons.FolderOpen}" AutomationProperties.Name="기록 파일 폴더 열기" ToolTip="기록 파일 폴더 열기" />
-                <nexa:ButtonWidget FillMode="Subtle" Click="OnClearComm" Margin="8,0,0,0" Content="지우기" Icon="{x:Static nexa:Icons.Delete}" />
-              </StackPanel>
-
+            <!-- 한 줄에 다 들어가지 않으면 단추가 다음 줄로 내려간다. -->
+            <controls:ToolRowPanel Margin="0,0,0,12">
               <!-- 좁은 창에서 다음 줄로 넘어가도 줄 사이가 붙지 않게 항목마다 아래 8을 두고 바깥에서 뺀다. -->
-              <WrapPanel Orientation="Horizontal" Margin="0,0,0,-8">
+              <WrapPanel Orientation="Horizontal" Margin="0,0,0,-8" VerticalAlignment="Top">
                 <Grid Width="180" Margin="0,0,12,8">
                   <TextBox x:Name="CommSearchBox" nexa:Appearance.Placeholder="주소, 태그, HEX 검색…" AutomationProperties.Name="통신 기록 검색" Padding="30,6,8,6" TextChanged="OnCommFilterChanged" />
                   <nexa:IconWidget Data="{x:Static nexa:Icons.Search}" Size="14" Margin="11,0,0,0" HorizontalAlignment="Left"
@@ -1210,7 +1215,16 @@
                           Checked="OnShowReadsChanged" Unchecked="OnShowReadsChanged"
                           ToolTip="클라이언트가 읽은 주소와 돌려준 값도 요청 블록마다 한 줄씩 표시. 켜 둔 동안만 기록" />
               </WrapPanel>
-            </DockPanel>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="FaultToggleButton" Click="OnToggleFaultPanel" Margin="0,0,8,0"
+                        ToolTip="응답 지연, 오류 응답, 응답 안 함, 연결 끊기 넣기" Content="통신 이상" Icon="{x:Static nexa:Icons.Warning}" />
+                <nexa:ButtonWidget FillMode="Subtle" x:Name="PauseCommButton" Click="OnPauseComm" ToolTip="새 기록을 표에 넣지 않고 모아 두기" Content="일시정지" Icon="{x:Static controls:EmulatorIcons.Pause}" />
+                <nexa:ButtonWidget FillMode="Subtle" Click="OnExportComm" Margin="8,0,0,0" ToolTip="지금 보이는 줄을 CSV로 저장" Content="내보내기" Icon="{x:Static controls:EmulatorIcons.Export}" />
+                <nexa:ButtonWidget x:Name="LogFolderButton" Click="OnOpenLogFolder" FillMode="Flat" Margin="4,0,0,0"
+                        Icon="{x:Static nexa:Icons.FolderOpen}" AutomationProperties.Name="기록 파일 폴더 열기" ToolTip="기록 파일 폴더 열기" />
+                <nexa:ButtonWidget FillMode="Subtle" Click="OnClearComm" Margin="8,0,0,0" Content="지우기" Icon="{x:Static nexa:Icons.Delete}" />
+              </StackPanel>
+            </controls:ToolRowPanel>
 
             <!-- 통신 이상 넣기(도구 줄의 "통신 이상"으로 펼친다): 중계가 고른 요청에 지연·오류 응답·응답 안 함·깨진 응답·부분 응답을 넣고, 주기마다 연결을 끊는다. -->
             <Border Grid.Row="1" x:Name="FaultCard" Style="{StaticResource Nx.Card}" Padding="16,12" Margin="0,0,0,12" Visibility="Collapsed">
@@ -1329,12 +1343,12 @@
                   </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="124" nexa:TableAppearance.TextKind="Code" />
-                  <DataGridTextColumn Header="장치" Binding="{Binding DeviceName}" Width="100" />
-                  <nexa:TableStatusColumn Header="구분" Binding="{Binding KindText}" ToneBinding="{Binding BadgeTone}" Width="110" />
+                  <DataGridTextColumn Header="시각" Binding="{Binding Time}" Width="124" MinWidth="120" nexa:TableAppearance.TextKind="Code" />
+                  <DataGridTextColumn Header="장치" Binding="{Binding DeviceName}" Width="100" MinWidth="70" />
+                  <nexa:TableStatusColumn Header="구분" Binding="{Binding KindText}" ToneBinding="{Binding BadgeTone}" Width="110" MinWidth="110" />
                   <DataGridTextColumn Header="주소" Binding="{Binding Address}" Width="SizeToCells" nexa:TableAppearance.TextKind="Code" MinWidth="110" />
                   <DataGridTextColumn Header="태그" Binding="{Binding Tags}" Width="*" MinWidth="110" />
-                  <DataGridTextColumn Header="크기" Binding="{Binding Size}" Width="64" nexa:TableAppearance.TextKind="Number" />
+                  <DataGridTextColumn Header="크기" Binding="{Binding Size}" Width="64" MinWidth="56" nexa:TableAppearance.TextKind="Number" />
                   <DataGridTextColumn Header="데이터 미리보기" Binding="{Binding Preview}" Width="2*" nexa:TableAppearance.TextKind="Code" MinWidth="130" />
                 </DataGrid.Columns>
               </DataGrid>
