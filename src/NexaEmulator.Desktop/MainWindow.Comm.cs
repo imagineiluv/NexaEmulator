@@ -12,6 +12,8 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using Microsoft.Win32;
+using NexaEmulator.Desktop.Controls;
+using NexaFramework.Design.Wpf;
 using NexaEmulator.Desktop.ViewModels;
 using NexaEmulator.Runtime;
 using NexaEmulator.Tags;
@@ -86,7 +88,7 @@ namespace NexaEmulator.Desktop
             var folder = _logFiles?.Folder;
             if (folder is null)
             {
-                SetStatus("기록 파일을 쓰지 않는다. 장치를 띄우지 않았거나 설정에서 logs.enabled가 false다.");
+                SetStatus("기록 파일 없음. 장치 실행과 설정의 logs.enabled 확인.");
                 return;
             }
 
@@ -96,7 +98,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
             {
-                Notify(NoticeLevel.Error, "기록 폴더를 열지 못했다", folder + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "기록 폴더 열기 실패", folder + Environment.NewLine + ex.Message);
             }
         }
 
@@ -145,7 +147,7 @@ namespace NexaEmulator.Desktop
         private void OnCommFilterChanged(object sender, RoutedEventArgs e)
         {
             if (_commView is null) return;
-            CommSearchHint.Visibility = CommSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
             _commView.Refresh();
         }
 
@@ -156,8 +158,8 @@ namespace NexaEmulator.Desktop
             CommEmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
             if (!empty) return;
             var filtered = CommAllChip.IsChecked != true || CommSearchBox.Text.Trim().Length > 0;
-            if (filtered && _comm.Count > 0) CommEmptyText.Text = "거르기에 맞는 기록이 없다. \"전체\"를 누르거나 찾는 글을 지우면 모두 보인다.";
-            else if (_commPaused) CommEmptyText.Text = "일시정지했다. \"다시 보기\"를 누르면 그동안 모은 기록이 보인다.";
+            if (filtered && _comm.Count > 0) CommEmptyText.Text = "맞는 기록 없음. \"전체\"를 누르거나 검색어를 지우면 모두 표시.";
+            else if (_commPaused) CommEmptyText.Text = "일시정지 중. \"다시 보기\"를 누르면 그동안 모은 기록 표시.";
             else CommEmptyText.Text = CommRow.DescribeEmpty(_devices.Select(d => d.Runtime.Device).OfType<PlcDevice>());
         }
 
@@ -176,9 +178,9 @@ namespace NexaEmulator.Desktop
 
         private void UpdatePauseButton()
         {
-            PauseCommIcon.Text = _commPaused ? IconGlyphs.Play : IconGlyphs.Pause;
-            PauseCommText.Text = _commPaused ? "다시 보기" + (_commPending.Count > 0 ? " (" + _commPending.Count + "줄 대기)" : string.Empty) : "일시정지";
-            AutomationProperties.SetName(PauseCommButton, PauseCommText.Text);
+            PauseCommButton.Icon = _commPaused ? Icons.Play : EmulatorIcons.Pause;
+            PauseCommButton.Content = _commPaused ? "다시 보기" + (_commPending.Count > 0 ? " (" + _commPending.Count + "줄 대기)" : string.Empty) : "일시정지";
+            AutomationProperties.SetName(PauseCommButton, (string)PauseCommButton.Content);
         }
 
         private void OnExportComm(object sender, RoutedEventArgs e)
@@ -201,7 +203,7 @@ namespace NexaEmulator.Desktop
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Notify(NoticeLevel.Error, "내보내지 못했다", dialog.FileName + Environment.NewLine + ex.Message);
+                Notify(NoticeLevel.Error, "내보내기 실패", dialog.FileName + Environment.NewLine + ex.Message);
             }
         }
 
@@ -236,7 +238,7 @@ namespace NexaEmulator.Desktop
             var muted = Res("Nx.TextMuted");
             if (row is null)
             {
-                HexText.Inlines.Add(new Run("위 표에서 줄을 고르면 쓰거나 읽은 값을 보인다.") { Foreground = muted, FontFamily = FontFamily });
+                HexText.Inlines.Add(new Run("위 표에서 줄을 고르면 쓰거나 읽은 값 표시") { Foreground = muted, FontFamily = FontFamily });
                 return;
             }
 
